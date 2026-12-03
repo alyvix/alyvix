@@ -1,0 +1,170 @@
+# Session protocol
+
+One runtime process runs one test case. The program that starts it is its **host**: the editor, the
+server, or an extension. The host and the runtime talk with the messages described here. The
+`alyvix run` command of a terminal uses the same code inside one process and needs no host.
+
+The schemas of every message are in
+[`schemas/session-protocol.schema.json`](schemas/session-protocol.schema.json). This document says
+how they are used.
+
+## Transport
+
+- The host starts `alyvix session --stdio` and owns its standard input and output. No network port
+  is opened.
+- Messages are JSON-RPC 2.0 objects in UTF-8. Each one is sent as a header and a body, as in the
+  Language Server Protocol:
+
+  ```text
+  Content-Length: 87\r\n
+  \r\n
+  {"jsonrpc":"2.0","id":1,"method":"initialize","params":{...}}
+  ```
+
+  `Content-Length` is the number of bytes of the body. No other header is used.
+- Standard error carries nothing of the protocol. The runtime may write diagnostics there; a host
+  stores or drops them and never parses them.
+- A **command** is a request of the host: it has an `id` (a whole number, growing) and gets exactly
+  one response. An **event** is a notification of the runtime: it has no `id` and gets no answer.
+  The runtime sends no requests; the host sends no notifications.
+- Secrets travel only in the `secrets` property of `run` and `debug`. They are never on the command
+  line, in the environment or in an event.
+
+## A session
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant R as Runtime process
+    H->>R: initialize (protocol version, host name)
+    R-->>H: result (protocol version, runtime version, capabilities)
+    H->>R: load (path of the .alyvix file)
+    R-->>H: result (testcase, layout, code, problems)
+    H->>R: run (arguments, secrets, options)
+    R-->>H: result (run id)
+    R--)H: event run.started
+    loop for each span
+        R--)H: event span.started
+        R--)H: event value.changed, log, screenshot.captured
+        R--)H: event span.finished
+    end
+    R--)H: event run.finished (exit, report path)
+    H->>R: shutdown
+    R-->>H: result
+    Note over R: the process ends
+```
+
+_A plain run. The answer to `run` comes at once with the run id; everything that happens during the
+run arrives as events, and `run.finished` is always the last event of a run._
+
+## States
+
+```mermaid
+stateDiagram-v2
+    [*] --> Created
+    Created --> Idle: initialize
+    Idle --> Idle: load, save, validate, set_breakpoints
+    Idle --> Running: run, debug
+    Running --> Paused: breakpoint, step done, pause, until node reached
+    Paused --> Running: resume, step_over, step_into, step_out
+    Paused --> Recording: record.start
+    Idle --> Recording: record.start
+    Recording --> Paused: record.stop (after a run)
+    Recording --> Idle: record.stop (new recording)
+    Running --> Idle: run.finished
+    Paused --> Idle: stop or break, then run.finished
+    Idle --> [*]: shutdown
+```
+
+_The states of a session and the commands that change them. A command that is not allowed in the
+current state gets an error with the code `wrong_state`. Inspecting (`inspect.start`) is possible
+whenever a browser is open: in `Paused` and in `Recording`._
+
+- `initialize` must be the first command. When the host asks for a protocol version the runtime
+  does not speak, the answer is the error `protocol_version_not_supported` and the process ends.
+  This document describes protocol version 1.
+- `stop` ends the run and still runs the `exit` graph. `break` ends it and runs `fail`, then
+  `exit`. Both are answered at once; the run is over when `run.finished` arrives.
+- `debug` is `run` with breakpoints. With `until`, the run pauses before that node: this is how
+  "record from here" brings the browser to the right place before `record.start`.
+- `shutdown` in any state stops what is running, closes the browser and ends the process. A host
+  that gets no answer within its own time limit kills the process tree.
+
+## Commands
+
+| Command | Allowed in | What it does |
+| --- | --- | --- |
+| `initialize` | Created | Agrees on the protocol version; returns versions and capabilities |
+| `load` | Idle | Opens a test case or a report file and returns its content as JSON |
+| `save` | Idle, Paused | Writes the test case file from the JSON the host sends |
+| `validate` | any | Full validation of the loaded test case, or of the one sent; lists problems, required capabilities and the measures declared in code |
+| `run` | Idle | Starts a run |
+| `debug` | Idle | Starts a run that stops at breakpoints |
+| `pause` | Running | Pauses before the next node |
+| `resume`, `step_over`, `step_into`, `step_out` | Paused | Continue |
+| `stop`, `break` | Running, Paused | End the run (see above) |
+| `set_breakpoints` | any | Replaces all breakpoints: nodes, and lines of code files |
+| `get_variables`, `set_variable`, `evaluate_pin` | Paused | Read and change values |
+| `record.start`, `record.stop` | Idle, Paused / Recording | Recording of browser actions as nodes |
+| `inspect.start`, `inspect.stop` | Paused, Recording | Picking of elements in the page |
+| `inspect.pick` | Paused, Recording | Candidates for the element at a point |
+| `inspect.test_locator` | Paused, Recording | Counts and highlights the matches of a locator |
+| `capture.screenshot` | Paused, Recording | Takes a picture of the page for a vision node |
+| `vision.test` | Paused, Recording | Tries the components of a vision node on a picture |
+| `shutdown` | any | Ends the process |
+
+The runtime keeps the test case it loaded. The editor works on the JSON it received and sends it
+back with `save`, or with `validate` to check an edit that is not saved yet. A run always uses the
+last test case that was loaded or saved.
+
+## Events
+
+| Event | When |
+| --- | --- |
+| `run.started` | A run begins |
+| `span.started` | A span opens. Spans that never run (`not_executed`) have no such event |
+| `span.finished` | A span is complete: the same object that is written to `spans.jsonl` |
+| `value.changed` | A variable changed, an output was set, a text was read |
+| `log` | A line of the run log or of the browser console |
+| `screenshot.captured` | A picture was written to the session folder |
+| `paused`, `resumed` | The run stopped at a node, or continues |
+| `debug.attach` | A breakpoint in a code file was reached: the host opens the file in the IDE of the user and attaches it to the given port |
+| `code.changed` | A code file was edited outside, in the workspace folder |
+| `record.action` | One recorded action, as a node |
+| `inspect.candidates` | The user picked an element in the page |
+| `run.finished` | The run is over; always the last event of a run |
+
+Events of one run arrive in the order they happened. `span.finished` of a child comes before the
+one of its parent.
+
+## Errors
+
+A failed command gets a JSON-RPC error object. The codes from -32700 to -32600 have their JSON-RPC
+meaning (the message could not be read, the method does not exist, the parameters do not follow the
+schema). Every other error has the code -32000 and a stable name in `data.code`:
+
+| `data.code` | Meaning |
+| --- | --- |
+| `protocol_version_not_supported` | `initialize` asked for another protocol version |
+| `wrong_state` | The command is not allowed in the current state |
+| `file_not_found`, `file_not_readable` | `load` or `save` could not use the path |
+| `archive_invalid` | The file is not an Alyvix archive, or it is damaged or unsafe |
+| `format_too_new` | The file was written by a newer version; the message names it |
+| `testcase_invalid` | The test case has errors; `data.problems` lists them |
+| `capability_missing` | The test case needs something this process cannot give |
+| `not_found` | A node, pin, variable or file named by the command does not exist |
+| `internal_error` | Anything else; the details are in a `log` event, not in the message |
+
+`message` is always safe to show to a user: it holds no stack trace, no internal path and no
+library name.
+
+A failure **of the test case** is not an error of the protocol: the run ends normally and
+`run.finished` reports the exit `failed` with its own `error_code`.
+
+## Versions
+
+The protocol version is a whole number. It grows when a message changes in a way an older program
+would not understand. Adding an optional property to a result or to an event does not need a new
+version; this is the only place where a reader must accept properties it does not know, and the
+schemas of this version do not allow them, so a host and a runtime of the same version always agree
+exactly.

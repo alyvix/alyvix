@@ -10,7 +10,9 @@ none of them has a private copy of the rules.
 schemas/     JSON Schemas (draft 2020-12) of every JSON file inside an Alyvix archive,
              and of the node descriptors
 nodes/       the descriptor of every node type, one file for each category
-fixtures/    examples: valid test cases and reports, and documents that must be refused
+fixtures/    examples: valid test cases and reports, messages of a session, and documents that
+             must be refused
+session-protocol.md   how a host (editor, server) talks to the runtime process
 ```
 
 ## Archives and schemas

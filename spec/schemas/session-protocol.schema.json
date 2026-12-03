@@ -1,0 +1,646 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alyvix.com/spec/1/session-protocol.schema.json",
+  "title": "Messages between a host and the Alyvix runtime process",
+  "description": "JSON-RPC 2.0. A command is a request of the host; an event is a notification of the runtime. The definitions are named params:<command>, result:<command> and event:<event>. See session-protocol.md.",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "type": "integer", "minimum": 1 },
+        "method": { "type": "string", "minLength": 1 },
+        "params": { "type": "object" }
+      },
+      "required": ["jsonrpc", "id", "method", "params"],
+      "additionalProperties": false
+    },
+    "response": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "type": ["integer", "null"], "minimum": 1 },
+        "result": { "type": "object" },
+        "error": { "$ref": "#/$defs/error" }
+      },
+      "required": ["jsonrpc", "id"],
+      "additionalProperties": false,
+      "oneOf": [{ "required": ["result"] }, { "required": ["error"] }]
+    },
+    "notification": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "method": { "type": "string", "minLength": 1 },
+        "params": { "type": "object" }
+      },
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "A JSON-RPC code (-32700 to -32600) or -32000 for every error of the runtime.",
+          "type": "integer"
+        },
+        "message": {
+          "description": "Safe to show to a user. Technical details go to the log event.",
+          "type": "string"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "description": "Stable code of the error, for example wrong_state or testcase_invalid.",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$"
+            },
+            "problems": { "type": "array", "items": { "$ref": "#/$defs/problem" } }
+          },
+          "required": ["code"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["code", "message"],
+      "additionalProperties": false
+    },
+    "empty": {
+      "type": "object",
+      "additionalProperties": false
+    },
+    "nodeReference": {
+      "type": "object",
+      "properties": {
+        "graph": {
+          "description": "main, fail, exit, or the id of a function.",
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "node": { "$ref": "common.schema.json#/$defs/identifier" }
+      },
+      "required": ["graph", "node"],
+      "additionalProperties": false
+    },
+    "problem": {
+      "description": "One finding of the validation.",
+      "type": "object",
+      "properties": {
+        "severity": { "enum": ["error", "warning"] },
+        "code": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "message": { "type": "string" },
+        "graph": { "$ref": "common.schema.json#/$defs/identifier" },
+        "node": { "$ref": "common.schema.json#/$defs/identifier" },
+        "pin": { "$ref": "common.schema.json#/$defs/identifier" }
+      },
+      "required": ["severity", "code", "message"],
+      "additionalProperties": false
+    },
+    "codeFiles": {
+      "description": "Source files of the code folder of the archive, by path inside it, for example code/n7.py.",
+      "type": "object",
+      "propertyNames": { "pattern": "^code/(lib/)?[A-Za-z0-9_]+\\.py$" },
+      "additionalProperties": { "type": "string" }
+    },
+    "variable": {
+      "type": "object",
+      "properties": {
+        "name": { "$ref": "common.schema.json#/$defs/identifier" },
+        "function": {
+          "description": "Id of the function for a variable with function scope.",
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "type": { "$ref": "common.schema.json#/$defs/dataType" },
+        "value": { "description": "A secret is \"***\"; an image is null." }
+      },
+      "required": ["name", "type", "value"],
+      "additionalProperties": false
+    },
+    "runOptions": {
+      "type": "object",
+      "properties": {
+        "arguments": {
+          "description": "Values of the parameters that are not secrets, by name.",
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/identifier" }
+        },
+        "secrets": {
+          "description": "Values of the secret parameters, by name. This is the only place where a secret travels.",
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/identifier" },
+          "additionalProperties": { "type": "string" }
+        },
+        "headed": {
+          "description": "Show the browser window. Refused by a host that has no display.",
+          "type": "boolean"
+        },
+        "until": {
+          "description": "Run up to this node, then pause before it. Used by \"record from here\".",
+          "$ref": "#/$defs/nodeReference"
+        },
+        "trigger": { "enum": ["manual", "schedule", "editor"] },
+        "testcase_name": {
+          "description": "Name written in the report: the file name without extension, or the name stored by the server.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "report_dir": {
+          "description": "Folder where the report file is written. Missing: no report file, the host takes the events.",
+          "type": "string"
+        },
+        "store_screenshots": {
+          "description": "False: no run screenshot is taken, whatever the test case says. A server sets it from its global setting.",
+          "type": "boolean"
+        }
+      },
+      "required": ["trigger", "testcase_name"],
+      "additionalProperties": false
+    },
+    "candidate": {
+      "description": "A locator that finds the inspected element.",
+      "type": "object",
+      "properties": {
+        "locator": { "$ref": "common.schema.json#/$defs/locator" },
+        "count": { "description": "Elements it matches now.", "type": "integer", "minimum": 0 },
+        "unique": { "type": "boolean" },
+        "score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "reason": { "type": "string" }
+      },
+      "required": ["locator", "count", "unique", "score", "reason"],
+      "additionalProperties": false
+    },
+    "visionMatch": {
+      "type": "object",
+      "properties": {
+        "component_id": { "type": "string" },
+        "found": { "type": "boolean" },
+        "rect": { "$ref": "common.schema.json#/$defs/rect" },
+        "score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "text": { "type": "string" }
+      },
+      "required": ["component_id", "found"],
+      "additionalProperties": false
+    },
+
+    "params:initialize": {
+      "type": "object",
+      "properties": {
+        "protocol_version": { "type": "integer", "minimum": 1 },
+        "host": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "version": { "type": "string", "minLength": 1 }
+          },
+          "required": ["name", "version"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["protocol_version", "host"],
+      "additionalProperties": false
+    },
+    "result:initialize": {
+      "type": "object",
+      "properties": {
+        "protocol_version": { "type": "integer", "minimum": 1 },
+        "runtime_version": { "type": "string" },
+        "platform": { "enum": ["windows", "linux", "macos"] },
+        "capabilities": {
+          "description": "What this process can give to nodes on this machine.",
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/capability" },
+          "uniqueItems": true
+        }
+      },
+      "required": ["protocol_version", "runtime_version", "platform", "capabilities"],
+      "additionalProperties": false
+    },
+
+    "params:load": {
+      "type": "object",
+      "properties": {
+        "path": { "description": "A .alyvix test case or report file.", "type": "string" }
+      },
+      "required": ["path"],
+      "additionalProperties": false
+    },
+    "result:load": {
+      "type": "object",
+      "properties": {
+        "kind": { "enum": ["testcase", "report"] },
+        "manifest": { "type": "object" },
+        "testcase": { "$ref": "testcase.schema.json" },
+        "layout": { "$ref": "layout.schema.json" },
+        "screenshots": { "$ref": "screenshots-index.schema.json" },
+        "code": { "$ref": "#/$defs/codeFiles" },
+        "problems": { "type": "array", "items": { "$ref": "#/$defs/problem" } }
+      },
+      "required": ["kind", "manifest", "testcase", "layout", "code", "problems"],
+      "additionalProperties": false
+    },
+
+    "params:save": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string" },
+        "testcase": { "$ref": "testcase.schema.json" },
+        "layout": { "$ref": "layout.schema.json" },
+        "code": { "$ref": "#/$defs/codeFiles" },
+        "new_identity": {
+          "description": "True for \"save as new test case\": the file gets a new testcase_id.",
+          "type": "boolean"
+        }
+      },
+      "required": ["path", "testcase", "layout", "code"],
+      "additionalProperties": false
+    },
+    "result:save": {
+      "type": "object",
+      "properties": {
+        "manifest": { "$ref": "manifest.schema.json#/$defs/testcase" }
+      },
+      "required": ["manifest"],
+      "additionalProperties": false
+    },
+
+    "params:validate": {
+      "description": "Without a test case: the loaded one is checked.",
+      "type": "object",
+      "properties": {
+        "testcase": { "$ref": "testcase.schema.json" },
+        "code": { "$ref": "#/$defs/codeFiles" }
+      },
+      "additionalProperties": false,
+      "dependentRequired": { "code": ["testcase"] }
+    },
+    "result:validate": {
+      "type": "object",
+      "properties": {
+        "problems": { "type": "array", "items": { "$ref": "#/$defs/problem" } },
+        "required_capabilities": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/capability" },
+          "uniqueItems": true
+        },
+        "declared_measures": {
+          "description": "Measures declared inside code nodes, found by reading the code.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "graph": { "$ref": "common.schema.json#/$defs/identifier" },
+              "node": { "$ref": "common.schema.json#/$defs/identifier" },
+              "name": { "type": "string", "minLength": 1 }
+            },
+            "required": ["graph", "node", "name"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["problems", "required_capabilities", "declared_measures"],
+      "additionalProperties": false
+    },
+
+    "params:run": { "$ref": "#/$defs/runOptions" },
+    "result:run": {
+      "type": "object",
+      "properties": { "run_id": { "$ref": "common.schema.json#/$defs/uuid" } },
+      "required": ["run_id"],
+      "additionalProperties": false
+    },
+    "params:debug": {
+      "description": "A run that stops at breakpoints. The options are the ones of run, in options.",
+      "type": "object",
+      "properties": {
+        "options": { "$ref": "#/$defs/runOptions" },
+        "stop_on_entry": { "type": "boolean" }
+      },
+      "required": ["options"],
+      "additionalProperties": false
+    },
+    "result:debug": { "$ref": "#/$defs/result:run" },
+
+    "params:pause": { "$ref": "#/$defs/empty" },
+    "result:pause": { "$ref": "#/$defs/empty" },
+    "params:resume": { "$ref": "#/$defs/empty" },
+    "result:resume": { "$ref": "#/$defs/empty" },
+    "params:step_over": { "$ref": "#/$defs/empty" },
+    "result:step_over": { "$ref": "#/$defs/empty" },
+    "params:step_into": { "$ref": "#/$defs/empty" },
+    "result:step_into": { "$ref": "#/$defs/empty" },
+    "params:step_out": { "$ref": "#/$defs/empty" },
+    "result:step_out": { "$ref": "#/$defs/empty" },
+    "params:stop": { "$ref": "#/$defs/empty" },
+    "result:stop": { "$ref": "#/$defs/empty" },
+    "params:break": { "$ref": "#/$defs/empty" },
+    "result:break": { "$ref": "#/$defs/empty" },
+
+    "params:set_breakpoints": {
+      "description": "Replaces every breakpoint of the session.",
+      "type": "object",
+      "properties": {
+        "nodes": { "type": "array", "items": { "$ref": "#/$defs/nodeReference" } },
+        "code": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "file": { "type": "string", "pattern": "^code/(lib/)?[A-Za-z0-9_]+\\.py$" },
+              "line": { "type": "integer", "minimum": 1 }
+            },
+            "required": ["file", "line"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["nodes", "code"],
+      "additionalProperties": false
+    },
+    "result:set_breakpoints": { "$ref": "#/$defs/empty" },
+
+    "params:get_variables": { "$ref": "#/$defs/empty" },
+    "result:get_variables": {
+      "type": "object",
+      "properties": {
+        "variables": { "type": "array", "items": { "$ref": "#/$defs/variable" } }
+      },
+      "required": ["variables"],
+      "additionalProperties": false
+    },
+    "params:set_variable": {
+      "type": "object",
+      "properties": {
+        "name": { "$ref": "common.schema.json#/$defs/identifier" },
+        "function": { "$ref": "common.schema.json#/$defs/identifier" },
+        "value": {}
+      },
+      "required": ["name", "value"],
+      "additionalProperties": false
+    },
+    "result:set_variable": { "$ref": "#/$defs/empty" },
+
+    "params:evaluate_pin": {
+      "type": "object",
+      "properties": {
+        "graph": { "$ref": "common.schema.json#/$defs/identifier" },
+        "node": { "$ref": "common.schema.json#/$defs/identifier" },
+        "pin": { "$ref": "common.schema.json#/$defs/identifier" },
+        "direction": { "enum": ["input", "output"] }
+      },
+      "required": ["graph", "node", "pin", "direction"],
+      "additionalProperties": false
+    },
+    "result:evaluate_pin": {
+      "type": "object",
+      "properties": {
+        "type": { "$ref": "common.schema.json#/$defs/dataType" },
+        "value": { "description": "A secret is \"***\"; an image is null." }
+      },
+      "required": ["type", "value"],
+      "additionalProperties": false
+    },
+
+    "params:record.start": {
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "The recorded nodes are meant to follow this node. Missing: a new recording from an empty browser.",
+          "$ref": "#/$defs/nodeReference"
+        },
+        "url": {
+          "description": "Start URL of a new recording.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "result:record.start": { "$ref": "#/$defs/empty" },
+    "params:record.stop": { "$ref": "#/$defs/empty" },
+    "result:record.stop": { "$ref": "#/$defs/empty" },
+
+    "params:inspect.start": { "$ref": "#/$defs/empty" },
+    "result:inspect.start": { "$ref": "#/$defs/empty" },
+    "params:inspect.stop": { "$ref": "#/$defs/empty" },
+    "result:inspect.stop": { "$ref": "#/$defs/empty" },
+    "params:inspect.pick": {
+      "description": "Asks the candidates for the element at a point of the page, in device pixels of the viewport.",
+      "type": "object",
+      "properties": {
+        "x": { "type": "integer", "minimum": 0 },
+        "y": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["x", "y"],
+      "additionalProperties": false
+    },
+    "result:inspect.pick": {
+      "type": "object",
+      "properties": {
+        "candidates": { "type": "array", "items": { "$ref": "#/$defs/candidate" } },
+        "rect": { "$ref": "common.schema.json#/$defs/rect" }
+      },
+      "required": ["candidates"],
+      "additionalProperties": false
+    },
+    "params:inspect.test_locator": {
+      "type": "object",
+      "properties": { "locator": { "$ref": "common.schema.json#/$defs/locator" } },
+      "required": ["locator"],
+      "additionalProperties": false
+    },
+    "result:inspect.test_locator": {
+      "description": "The matches are also highlighted in the page.",
+      "type": "object",
+      "properties": {
+        "count": { "type": "integer", "minimum": 0 },
+        "rects": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/rect" } }
+      },
+      "required": ["count", "rects"],
+      "additionalProperties": false
+    },
+
+    "params:capture.screenshot": {
+      "type": "object",
+      "properties": {
+        "scope": { "enum": ["viewport", "full_page"] }
+      },
+      "additionalProperties": false
+    },
+    "result:capture.screenshot": {
+      "type": "object",
+      "properties": {
+        "path": { "description": "A PNG file in the session folder.", "type": "string" },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "context": { "$ref": "screenshots-index.schema.json#/$defs/captureContext" }
+      },
+      "required": ["path", "width", "height", "context"],
+      "additionalProperties": false
+    },
+
+    "params:vision.test": {
+      "description": "Runs the detection of a vision.object node once, before it is saved.",
+      "type": "object",
+      "properties": {
+        "image_path": {
+          "description": "A picture in the session folder. Missing: the current page.",
+          "type": "string"
+        },
+        "config": {
+          "description": "The config of the vision.object node, as in its descriptor.",
+          "type": "object"
+        }
+      },
+      "required": ["config"],
+      "additionalProperties": false
+    },
+    "result:vision.test": {
+      "type": "object",
+      "properties": {
+        "found": { "type": "boolean" },
+        "matches": { "type": "array", "items": { "$ref": "#/$defs/visionMatch" } },
+        "duration_ms": { "$ref": "common.schema.json#/$defs/milliseconds" }
+      },
+      "required": ["found", "matches", "duration_ms"],
+      "additionalProperties": false
+    },
+
+    "params:shutdown": { "$ref": "#/$defs/empty" },
+    "result:shutdown": { "$ref": "#/$defs/empty" },
+
+    "event:run.started": {
+      "type": "object",
+      "properties": {
+        "run_id": { "$ref": "common.schema.json#/$defs/uuid" },
+        "testcase_id": { "$ref": "common.schema.json#/$defs/uuid" },
+        "started_at": { "$ref": "common.schema.json#/$defs/utcDateTime" }
+      },
+      "required": ["run_id", "testcase_id", "started_at"],
+      "additionalProperties": false
+    },
+    "event:span.started": {
+      "type": "object",
+      "properties": {
+        "span_id": { "type": "integer", "minimum": 1 },
+        "parent_span_id": { "type": ["integer", "null"], "minimum": 1 },
+        "kind": { "enum": ["run", "graph", "function_call", "group", "node", "detail"] },
+        "ref": { "$ref": "report.schema.json#/$defs/spanReference" },
+        "name": { "type": "string", "minLength": 1 },
+        "iteration": { "type": "array", "items": { "type": ["integer", "string"] } },
+        "start_offset_us": { "$ref": "report.schema.json#/$defs/microseconds" }
+      },
+      "required": [
+        "span_id",
+        "parent_span_id",
+        "kind",
+        "ref",
+        "name",
+        "iteration",
+        "start_offset_us"
+      ],
+      "additionalProperties": false
+    },
+    "event:span.finished": {
+      "description": "The whole span, as it is written to spans.jsonl. A not_executed span has no started event.",
+      "$ref": "report.schema.json#/$defs/span"
+    },
+    "event:value.changed": { "$ref": "report.schema.json#/$defs/value" },
+    "event:log": { "$ref": "report.schema.json#/$defs/log" },
+    "event:paused": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "enum": ["breakpoint", "code_breakpoint", "step", "pause", "entry", "until"]
+        },
+        "graph": { "$ref": "common.schema.json#/$defs/identifier" },
+        "node": { "$ref": "common.schema.json#/$defs/identifier" },
+        "call_stack": {
+          "description": "The flow.call_function nodes that lead here, outermost first.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/nodeReference" }
+        }
+      },
+      "required": ["reason", "graph", "node", "call_stack"],
+      "additionalProperties": false
+    },
+    "event:resumed": { "$ref": "#/$defs/empty" },
+    "event:screenshot.captured": {
+      "type": "object",
+      "properties": {
+        "path": { "description": "A PNG file in the session folder.", "type": "string" },
+        "role": { "enum": ["definition", "on_success", "on_failure", "annotation"] },
+        "span_id": { "type": "integer", "minimum": 1 },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["path", "role", "width", "height"],
+      "additionalProperties": false
+    },
+    "event:record.action": {
+      "description": "One recorded action as a node. replaces: the node updates the previous one (several fills of one field).",
+      "type": "object",
+      "properties": {
+        "node": { "$ref": "testcase.schema.json#/$defs/node" },
+        "replaces": { "$ref": "common.schema.json#/$defs/identifier" },
+        "screenshot": {
+          "type": "object",
+          "properties": {
+            "path": { "type": "string" },
+            "width": { "type": "integer", "minimum": 1 },
+            "height": { "type": "integer", "minimum": 1 },
+            "control_rect": { "$ref": "common.schema.json#/$defs/rect" },
+            "context": { "$ref": "screenshots-index.schema.json#/$defs/captureContext" }
+          },
+          "required": ["path", "width", "height", "context"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["node"],
+      "additionalProperties": false
+    },
+    "event:inspect.candidates": {
+      "description": "The user picked an element in the page while inspecting.",
+      "type": "object",
+      "properties": {
+        "candidates": { "type": "array", "items": { "$ref": "#/$defs/candidate" } },
+        "rect": { "$ref": "common.schema.json#/$defs/rect" }
+      },
+      "required": ["candidates"],
+      "additionalProperties": false
+    },
+    "event:debug.attach": {
+      "description": "A breakpoint in code was reached: the host opens the file in the IDE of the user and attaches it to the port.",
+      "type": "object",
+      "properties": {
+        "file": { "description": "Absolute path of the file in the workspace folder.", "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "port": { "description": "Loopback port of the debug server.", "type": "integer", "minimum": 1, "maximum": 65535 }
+      },
+      "required": ["file", "line", "port"],
+      "additionalProperties": false
+    },
+    "event:code.changed": {
+      "description": "A code file was changed in the workspace folder, for example in the IDE of the user.",
+      "type": "object",
+      "properties": {
+        "file": { "type": "string", "pattern": "^code/(lib/)?[A-Za-z0-9_]+\\.py$" },
+        "content": { "type": "string" }
+      },
+      "required": ["file", "content"],
+      "additionalProperties": false
+    },
+    "event:run.finished": {
+      "type": "object",
+      "properties": {
+        "run_id": { "$ref": "common.schema.json#/$defs/uuid" },
+        "exit": { "$ref": "report.schema.json#/$defs/exit" },
+        "state": { "enum": [0, 1, 2, 3] },
+        "duration_us": { "$ref": "report.schema.json#/$defs/microseconds" },
+        "error_code": { "$ref": "report.schema.json#/$defs/errorCode" },
+        "error_message": { "type": "string" },
+        "report_path": { "type": "string" }
+      },
+      "required": ["run_id", "exit", "state", "duration_us"],
+      "additionalProperties": false
+    }
+  }
+}
