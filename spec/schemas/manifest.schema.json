@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alyvix.com/spec/1/manifest.schema.json",
+  "title": "manifest.json of an Alyvix archive",
+  "description": "The mimetype entry of the archive says which of the two definitions applies.",
+  "$defs": {
+    "testcase": {
+      "description": "manifest.json of a test case archive (application/vnd.alyvix.testcase+zip).",
+      "type": "object",
+      "properties": {
+        "format": { "$ref": "common.schema.json#/$defs/formatVersion" },
+        "testcase_id": {
+          "description": "UUID version 7, created once. A copy keeps it; \"save as new test case\" creates another.",
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "logic_sha256": {
+          "description": "Hash of what runs: testcase.json, code, templates, files, requirements.",
+          "$ref": "common.schema.json#/$defs/sha256"
+        },
+        "content_sha256": {
+          "description": "Hash of the whole content: the logic plus layout.json and the screenshots.",
+          "$ref": "common.schema.json#/$defs/sha256"
+        },
+        "required_capabilities": {
+          "description": "Union of the capabilities of every node in the file.",
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/capability" },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "format",
+        "testcase_id",
+        "logic_sha256",
+        "content_sha256",
+        "required_capabilities"
+      ],
+      "additionalProperties": false
+    },
+    "report": {
+      "description": "manifest.json of a report archive (application/vnd.alyvix.report+zip).",
+      "type": "object",
+      "properties": {
+        "format": { "$ref": "common.schema.json#/$defs/formatVersion" },
+        "run_id": {
+          "description": "UUID version 7 of the run.",
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "testcase_id": { "$ref": "common.schema.json#/$defs/uuid" },
+        "logic_sha256": { "$ref": "common.schema.json#/$defs/sha256" },
+        "content_sha256": { "$ref": "common.schema.json#/$defs/sha256" }
+      },
+      "required": ["format", "run_id", "testcase_id", "logic_sha256", "content_sha256"],
+      "additionalProperties": false
+    }
+  }
+}

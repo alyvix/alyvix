@@ -1,0 +1,23 @@
+{
+  "testcase_name": "portal_login",
+  "hostname": "monitor01",
+  "user": "alyvix",
+  "runtime_version": "0.1.0",
+  "platform": "linux",
+  "trigger": "manual",
+  "arguments": { "base_url": "https://example.com", "password": "***" },
+  "started_at": "2026-12-03T08:20:00.000Z",
+  "utc_offset_minutes": 60,
+  "duration_us": 10412000,
+  "exit": "failed",
+  "state": 3,
+  "error_code": "web_timeout",
+  "error_message": "The page did not finish loading within 10 seconds.",
+  "browser": {
+    "engine": "chromium",
+    "version": "143.0.7499.4",
+    "headless": true,
+    "viewport": { "width": 1280, "height": 800 },
+    "device_scale_factor": 1
+  }
+}

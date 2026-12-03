@@ -29,10 +29,12 @@ alyvix = "alyvix.cli:main"
 
 [dependency-groups]
 dev = [
+    "jsonschema==4.26.0",
     "mypy==2.4.1",
     "pip-audit==2.10.1",
     "pytest==9.2.0",
     "ruff==0.17.6",
+    "types-jsonschema==4.26.0.20261006",
 ]
 
 [tool.maturin]

@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "settings": {
+    "browser": {
+      "engine": "chromium",
+      "viewport": { "width": 1280, "height": 800 },
+      "device_scale_factor": 1,
+      "locale": "en-US"
+    },
+    "screenshots": { "on_success": false, "on_failure": true, "definition": true },
+    "artifacts": { "video": "on_failure", "network_log": "on_failure", "diagnostic_trace": "off" },
+    "measures": { "default_detail": "basic", "timing_source": "browser", "declared_from_code": true }
+  },
+  "parameters": [],
+  "variables": [],
+  "graphs": {
+    "main": { "nodes": [{ "id": "n1", "type": "flow.start" }], "edges": [] },
+    "fail": { "nodes": [{ "id": "f1", "type": "flow.start" }], "edges": [] },
+    "exit": { "nodes": [{ "id": "e1", "type": "flow.start" }], "edges": [] }
+  },
+  "functions": {}
+}

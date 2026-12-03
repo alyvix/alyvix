@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alyvix.com/spec/1/common.schema.json",
+  "title": "Definitions shared by the Alyvix schemas",
+  "$defs": {
+    "identifier": {
+      "description": "Id of a node, pin, group, function, variable, parameter or screenshot.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+      "maxLength": 64
+    },
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "formatVersion": {
+      "description": "Version of the file format. A reader refuses a number higher than its own.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "utcDateTime": {
+      "description": "ISO 8601 in UTC, with milliseconds, for example 2026-12-03T08:15:30.250Z.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"
+    },
+    "capability": {
+      "description": "What a node needs from the host that runs it.",
+      "enum": ["browser", "desktop", "network", "filesystem"]
+    },
+    "dataType": {
+      "description": "A type of the type system. A list or a map holds one scalar type; a map is written map<string,T> without spaces.",
+      "type": "string",
+      "pattern": "^(?:(?:boolean|integer|float|string|duration|datetime|image|rect|point|locator|measure|secret|any)|list<(?:boolean|integer|float|string|duration|datetime|image|rect|point|locator|measure|secret|any)>|map<string,(?:boolean|integer|float|string|duration|datetime|image|rect|point|locator|measure|secret|any)>)$"
+    },
+    "parameterType": {
+      "description": "Types a parameter of the test case can have: the ones that can be typed by a person or sent by a server.",
+      "enum": ["boolean", "integer", "float", "string", "duration", "datetime", "secret"]
+    },
+    "milliseconds": {
+      "type": "number",
+      "minimum": 0
+    },
+    "detailLevel": {
+      "description": "How much is collected inside a measured node.",
+      "enum": ["none", "basic", "web_vitals", "network", "full"]
+    },
+    "timingSource": {
+      "enum": ["browser", "wall"]
+    },
+    "rect": {
+      "description": "A rectangle in device pixels of an image.",
+      "type": "object",
+      "properties": {
+        "x": { "type": "integer" },
+        "y": { "type": "integer" },
+        "width": { "type": "integer", "minimum": 0 },
+        "height": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["x", "y", "width", "height"],
+      "additionalProperties": false
+    },
+    "measureSettings": {
+      "description": "Measure of a node, group, function or event graph. Missing limits come from the test case settings.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "warning_ms": { "$ref": "#/$defs/milliseconds" },
+        "critical_ms": { "$ref": "#/$defs/milliseconds" },
+        "detail": { "$ref": "#/$defs/detailLevel" },
+        "rollup": {
+          "description": "For a scope with children: first child start to last child end, or the sum of the children.",
+          "enum": ["wall_clock", "sum_of_children"]
+        },
+        "children": {
+          "description": "False on a scope: measure the scope and not its single nodes.",
+          "type": "boolean"
+        },
+        "always_reported": {
+          "description": "The measure belongs to the stable set that the Nagios output prints.",
+          "type": "boolean"
+        }
+      },
+      "required": ["enabled"],
+      "additionalProperties": false
+    },
+    "textMatch": {
+      "description": "A text to match: a plain string or a regular expression.",
+      "oneOf": [
+        { "type": "string" },
+        {
+          "type": "object",
+          "properties": {
+            "pattern": { "type": "string" },
+            "flags": { "type": "string", "pattern": "^[ims]*$" }
+          },
+          "required": ["pattern"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "locator": {
+      "description": "How an element of a page is found. The field names are the ones of Alyvix 4, with one name per meaning.",
+      "type": "object",
+      "properties": {
+        "strategy": {
+          "enum": [
+            "role",
+            "text",
+            "label",
+            "placeholder",
+            "alt",
+            "title",
+            "test_id",
+            "css",
+            "xpath",
+            "frame"
+          ]
+        },
+        "role": { "type": "string", "minLength": 1 },
+        "name": {
+          "description": "Accessible name for role; the text itself for text, label, placeholder, alt and title.",
+          "$ref": "#/$defs/textMatch"
+        },
+        "value": {
+          "description": "The selector for css, xpath and frame; the id for test_id.",
+          "type": "string",
+          "minLength": 1
+        },
+        "description": { "$ref": "#/$defs/textMatch" },
+        "exact": { "type": "boolean" },
+        "checked": { "type": "boolean" },
+        "disabled": { "type": "boolean" },
+        "selected": { "type": "boolean" },
+        "expanded": { "type": "boolean" },
+        "pressed": { "type": "boolean" },
+        "include_hidden": { "type": "boolean" },
+        "level": { "type": "integer", "minimum": 1 },
+        "visible": { "type": "boolean" },
+        "has_text": { "$ref": "#/$defs/textMatch" },
+        "has_not_text": { "$ref": "#/$defs/textMatch" },
+        "has": { "$ref": "#/$defs/locator" },
+        "has_not": { "$ref": "#/$defs/locator" },
+        "and": { "$ref": "#/$defs/locator" },
+        "or": { "$ref": "#/$defs/locator" },
+        "nth": {
+          "description": "Index among the matches; a negative number counts from the end.",
+          "type": "integer"
+        },
+        "frame": {
+          "description": "True when the matched element is a frame and the child locator is searched inside it.",
+          "type": "boolean"
+        },
+        "locator": {
+          "description": "Child locator, searched inside this one.",
+          "$ref": "#/$defs/locator"
+        },
+        "candidates": {
+          "description": "Other locators found for the same element, best first.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "locator": { "$ref": "#/$defs/locator" },
+              "score": { "type": "number", "minimum": 0, "maximum": 1 }
+            },
+            "required": ["locator", "score"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["strategy"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "strategy": { "const": "role" } } },
+          "then": { "required": ["role"] }
+        },
+        {
+          "if": {
+            "properties": {
+              "strategy": { "enum": ["text", "label", "placeholder", "alt", "title"] }
+            }
+          },
+          "then": { "required": ["name"] }
+        },
+        {
+          "if": {
+            "properties": { "strategy": { "enum": ["test_id", "css", "xpath", "frame"] } }
+          },
+          "then": { "required": ["value"] }
+        },
+        {
+          "if": { "properties": { "strategy": { "const": "frame" } } },
+          "then": { "required": ["locator"] }
+        }
+      ]
+    }
+  }
+}

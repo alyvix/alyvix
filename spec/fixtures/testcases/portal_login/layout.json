@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "graphs": {
+    "main": {
+      "orientation": "vertical",
+      "viewport": { "x": 0, "y": 0, "zoom": 1 },
+      "nodes": {
+        "n1": { "x": 0, "y": 0 },
+        "n2": { "x": 0, "y": 120 },
+        "n3": { "x": 0, "y": 280, "orientation": "horizontal" }
+      },
+      "groups": { "g1": { "collapsed": false } }
+    },
+    "fail": { "orientation": "vertical", "nodes": { "f1": { "x": 0, "y": 0 } } },
+    "exit": { "orientation": "vertical", "nodes": { "e1": { "x": 0, "y": 0 } } }
+  },
+  "functions": {}
+}

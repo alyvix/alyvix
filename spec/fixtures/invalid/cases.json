@@ -1,0 +1,138 @@
+[
+  {
+    "schema": "testcase.schema.json",
+    "reason": "the fail event graph is missing",
+    "document": {
+      "format": 1,
+      "settings": {
+        "browser": {
+          "engine": "chromium",
+          "viewport": { "width": 1280, "height": 800 },
+          "device_scale_factor": 1,
+          "locale": "en-US"
+        },
+        "screenshots": { "on_success": false, "on_failure": true, "definition": true },
+        "artifacts": { "video": "off", "network_log": "off", "diagnostic_trace": "off" },
+        "measures": {
+          "default_detail": "basic",
+          "timing_source": "browser",
+          "declared_from_code": true
+        }
+      },
+      "parameters": [],
+      "variables": [],
+      "graphs": {
+        "main": { "nodes": [], "edges": [] },
+        "exit": { "nodes": [], "edges": [] }
+      },
+      "functions": {}
+    }
+  },
+  {
+    "schema": "testcase.schema.json#/$defs/parameter",
+    "reason": "a secret parameter has a default value",
+    "document": { "name": "password", "type": "secret", "default": "not-allowed" }
+  },
+  {
+    "schema": "testcase.schema.json#/$defs/parameter",
+    "reason": "an image is not a parameter type",
+    "document": { "name": "picture", "type": "image" }
+  },
+  {
+    "schema": "testcase.schema.json#/$defs/edge",
+    "reason": "a pin reference has three parts",
+    "document": { "kind": "exec", "from": ["n1", "then", "extra"], "to": ["n2", "in"] }
+  },
+  {
+    "schema": "testcase.schema.json#/$defs/inputSource",
+    "reason": "an input has two sources",
+    "document": { "value": 1, "param": "base_url" }
+  },
+  {
+    "schema": "testcase.schema.json#/$defs/node",
+    "reason": "the node type has no category",
+    "document": { "id": "n1", "type": "click" }
+  },
+  {
+    "schema": "testcase.schema.json#/$defs/variable",
+    "reason": "a list of lists is not a type of format 1",
+    "document": { "name": "matrix", "type": "list<list<integer>>" }
+  },
+  {
+    "schema": "common.schema.json#/$defs/locator",
+    "reason": "a role locator has no role",
+    "document": { "strategy": "role", "name": "Sign in" }
+  },
+  {
+    "schema": "common.schema.json#/$defs/locator",
+    "reason": "a css locator uses the old alias instead of value",
+    "document": { "strategy": "css", "selector": "#login" }
+  },
+  {
+    "schema": "common.schema.json#/$defs/locator",
+    "reason": "a frame locator has no child locator",
+    "document": { "strategy": "frame", "value": "iframe#content" }
+  },
+  {
+    "schema": "manifest.schema.json#/$defs/testcase",
+    "reason": "a hash is written in upper case",
+    "document": {
+      "format": 1,
+      "testcase_id": "019ae5c2-7b3a-7c1e-9f4d-3a5b6c7d8e02",
+      "logic_sha256": "ABCDEF0000000000000000000000000000000000000000000000000000000000",
+      "content_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "required_capabilities": []
+    }
+  },
+  {
+    "schema": "manifest.schema.json#/$defs/testcase",
+    "reason": "the manifest holds a name, which is the file name and nothing else",
+    "document": {
+      "format": 1,
+      "name": "portal_login",
+      "testcase_id": "019ae5c2-7b3a-7c1e-9f4d-3a5b6c7d8e02",
+      "logic_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "content_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "required_capabilities": []
+    }
+  },
+  {
+    "schema": "layout.schema.json",
+    "reason": "a node has no position",
+    "document": {
+      "format": 1,
+      "graphs": { "main": { "orientation": "vertical", "nodes": { "n1": { "x": 0 } } } },
+      "functions": {}
+    }
+  },
+  {
+    "schema": "report.schema.json#/$defs/span",
+    "reason": "a span that ran has no times",
+    "document": {
+      "span_id": 2,
+      "parent_span_id": 1,
+      "kind": "node",
+      "ref": { "graph": "main", "node": "n2" },
+      "name": "open_login",
+      "iteration": [],
+      "status": "ok"
+    }
+  },
+  {
+    "schema": "report.schema.json#/$defs/run",
+    "reason": "the exit of a run is a span status that a run cannot have",
+    "document": {
+      "testcase_name": "portal_login",
+      "hostname": "monitor01",
+      "runtime_version": "0.1.0",
+      "platform": "linux",
+      "trigger": "manual",
+      "arguments": {},
+      "started_at": "2026-12-03T08:20:00.000Z",
+      "utc_offset_minutes": 60,
+      "duration_us": 1000,
+      "exit": "not_executed",
+      "state": 0
+    }
+  }
+]

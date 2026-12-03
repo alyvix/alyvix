@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alyvix.com/spec/1/screenshots-index.schema.json",
+  "title": "assets/screenshots/index.json: the definition screenshots of a test case",
+  "description": "A node names its screenshot with screenshot_id. This file says in which store and frame the picture is, and how it was captured.",
+  "type": "object",
+  "properties": {
+    "format": { "$ref": "common.schema.json#/$defs/formatVersion" },
+    "screenshots": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/screenshot" }
+    }
+  },
+  "required": ["format", "screenshots"],
+  "additionalProperties": false,
+  "$defs": {
+    "screenshot": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/identifier" },
+        "store": {
+          "description": "File name of the screenshot store, in the same folder.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+\\.axs$"
+        },
+        "frame": {
+          "description": "Index of the frame in the store.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "control_rect": {
+          "description": "Where the control of the node is in the picture, when the node acts on one element.",
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "captured_at": { "$ref": "common.schema.json#/$defs/utcDateTime" },
+        "context": { "$ref": "#/$defs/captureContext" }
+      },
+      "required": ["id", "store", "frame", "width", "height", "context"],
+      "additionalProperties": false
+    },
+    "captureContext": {
+      "description": "What must be the same at run time for a vision node to find what was drawn on this picture.",
+      "type": "object",
+      "properties": {
+        "viewport": {
+          "type": "object",
+          "properties": {
+            "width": { "type": "integer", "minimum": 1 },
+            "height": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["width", "height"],
+          "additionalProperties": false
+        },
+        "device_scale_factor": { "type": "number", "exclusiveMinimum": 0 },
+        "browser_engine": { "enum": ["chromium", "firefox", "webkit"] },
+        "browser_version": { "type": "string" },
+        "color_scheme": { "enum": ["light", "dark"] },
+        "locale": { "type": "string" },
+        "operating_system": { "enum": ["windows", "linux", "macos"] },
+        "font_rendering": {
+          "description": "Family of text rasterisation, for example directwrite, freetype, coretext.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "viewport",
+        "device_scale_factor",
+        "browser_engine",
+        "color_scheme",
+        "locale",
+        "operating_system",
+        "font_rendering"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

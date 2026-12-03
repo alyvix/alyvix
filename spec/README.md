@@ -1,0 +1,146 @@
+# Alyvix specification
+
+This folder is the contract between the products: the runtime executes a test case, the editor
+draws it, the server stores it, the report player replays a run. Each of them reads these files and
+none of them has a private copy of the rules.
+
+## What is here
+
+```text
+schemas/     JSON Schemas (draft 2020-12) of every JSON file inside an Alyvix archive
+fixtures/    examples: valid test cases and reports, and documents that must be refused
+```
+
+## Archives and schemas
+
+A test case and a report are ZIP archives with the extension `.alyvix`. The first entry,
+`mimetype`, says which of the two it is.
+
+```mermaid
+flowchart LR
+    subgraph tc ["Test case archive: application/vnd.alyvix.testcase+zip"]
+        TM["manifest.json"]
+        TT["testcase.json"]
+        TL["layout.json"]
+        TI["assets/screenshots/index.json"]
+    end
+    subgraph rp ["Report archive: application/vnd.alyvix.report+zip"]
+        RM["manifest.json"]
+        RR["run.json"]
+        RS["spans.jsonl"]
+        RV["values.jsonl"]
+        RL["log.jsonl"]
+    end
+    SM["manifest.schema.json"]
+    ST["testcase.schema.json"]
+    SL["layout.schema.json"]
+    SI["screenshots-index.schema.json"]
+    SR["report.schema.json"]
+    SC["common.schema.json"]
+    TM -->|"$defs/testcase"| SM
+    RM -->|"$defs/report"| SM
+    TT -->|"whole file"| ST
+    TL -->|"whole file"| SL
+    TI -->|"whole file"| SI
+    RR -->|"$defs/run"| SR
+    RS -->|"each line: $defs/span"| SR
+    RV -->|"each line: $defs/value"| SR
+    RL -->|"each line: $defs/log"| SR
+    SM -->|"uses"| SC
+    ST -->|"uses"| SC
+    SL -->|"uses"| SC
+    SI -->|"uses"| SC
+    SR -->|"uses"| SC
+```
+
+_Which schema checks which file. `common.schema.json` holds the definitions used by more than one
+schema: identifiers, hashes, the type system, measure settings and the locator._
+
+A report archive also holds a full copy of the test case under `testcase/`, checked by the test
+case schemas.
+
+## The model of a test case
+
+```mermaid
+erDiagram
+    TESTCASE ||--|| SETTINGS : "has"
+    TESTCASE ||--o{ PARAMETER : "inputs of the whole test case"
+    TESTCASE ||--o{ VARIABLE : "test case scope"
+    TESTCASE ||--|{ GRAPH : "main, fail, exit"
+    TESTCASE ||--o{ FUNCTION : "reusable graphs, by id"
+    FUNCTION ||--o{ VARIABLE : "function scope"
+    FUNCTION ||--o{ PIN_DEFINITION : "typed inputs and outputs"
+    GRAPH ||--o{ NODE : "contains"
+    GRAPH ||--o{ EDGE : "contains"
+    GRAPH ||--o{ GROUP : "contains"
+    FUNCTION ||--o{ NODE : "contains"
+    FUNCTION ||--o{ EDGE : "contains"
+    FUNCTION ||--o{ GROUP : "contains"
+    GROUP }o--o{ NODE : "names the nodes inside it"
+    EDGE }o--|| NODE : "from: node id and output pin"
+    EDGE }o--|| NODE : "to: node id and input pin"
+    NODE ||--o{ INPUT_SOURCE : "inputs, by pin id"
+    NODE ||--o| MEASURE_SETTINGS : "measure"
+    GROUP ||--o| MEASURE_SETTINGS : "measure"
+    GRAPH ||--o| MEASURE_SETTINGS : "measure"
+```
+
+_The objects of `testcase.json` and how they refer to each other. An edge names two pins, each as
+`[node id, pin id]`. An input that no data edge feeds takes its value from an input source: a
+literal, a parameter, a variable or a string template._
+
+## Rules the schemas fix
+
+The schemas are stricter than a general description, so every reader and writer agrees:
+
+- **Unknown properties are refused.** A new property is a new format version.
+- **One name per meaning in a locator.** `name` is the accessible name of a role and the text of
+  the text strategies; `value` is the selector of `css`, `xpath` and `frame` and the id of
+  `test_id`. The aliases that older files accept (`selector`, `css`, `xpath`) are not part of this
+  format.
+- **Types are written in one way.** `list<T>` and `map<string,T>` without spaces, one level deep.
+- **A secret parameter has no default.** The value of a secret is never in a file. In a report it
+  is the string `***`.
+- **`inputs` and `config` of a node.** `inputs` are data pins that no edge feeds. `config` holds
+  fixed settings that are not pins. This schema checks only their shape; the descriptor of the node
+  type says which names and types are allowed.
+- **A function declares its inputs and outputs** on the function object. Its entry and return nodes
+  show them as pins.
+- **Groups are not nested** in format 1.
+- **No name in the archive.** The name of a test case is its file name; `run.json` stores the name
+  the test case had during that run.
+- **Span ids** are whole numbers from 1, in creation order inside one run. A span that did not run
+  (`not_executed`) has no times; every other span has all of them.
+
+What the schemas cannot check is checked by the graph validation of the runtime: that an edge names
+pins that exist and have compatible types, that a `screenshot_id` exists in the index, that the
+manifest hashes and capabilities match the content.
+
+## Fixtures
+
+```text
+fixtures/testcases/minimal/           the smallest valid test case: three empty event graphs
+fixtures/testcases/portal_login/      the example of the format documentation
+fixtures/reports/portal_login_timeout/  a run of portal_login where the first step timed out
+fixtures/invalid/cases.json           documents that a schema must refuse, each with the reason
+```
+
+A fixture is the content of an archive as a folder, so that a change can be read in a diff.
+
+Two things are still missing from the fixtures and are added together with the code that produces
+them:
+
+- The hashes in the `manifest.json` files are zeros. They are replaced by the real values when the
+  archive writer exists.
+- `assets/screenshots/index.json` of `portal_login` names the store `definition.axs`, and the
+  report names a frame of `screenshots/run.axs`. The store files are added with the screenshot
+  codec.
+
+## Checking
+
+```sh
+pytest tests/test_spec_fixtures.py
+```
+
+The test checks that every schema is a valid schema, that every fixture is accepted, and that every
+document of `invalid/cases.json` is refused.

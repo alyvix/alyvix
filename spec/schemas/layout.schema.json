@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alyvix.com/spec/1/layout.schema.json",
+  "title": "layout.json: how the editor draws a test case",
+  "description": "Only for the editor. The runtime never reads this file, and a change here never changes what runs. A node or group without an entry is placed by the automatic layout.",
+  "type": "object",
+  "properties": {
+    "format": { "$ref": "common.schema.json#/$defs/formatVersion" },
+    "graphs": {
+      "description": "Layout of the event graphs, by graph id.",
+      "type": "object",
+      "properties": {
+        "main": { "$ref": "#/$defs/graphLayout" },
+        "fail": { "$ref": "#/$defs/graphLayout" },
+        "exit": { "$ref": "#/$defs/graphLayout" }
+      },
+      "additionalProperties": false
+    },
+    "functions": {
+      "description": "Layout of the function graphs, by function id.",
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/identifier" },
+      "additionalProperties": { "$ref": "#/$defs/graphLayout" }
+    }
+  },
+  "required": ["format", "graphs", "functions"],
+  "additionalProperties": false,
+  "$defs": {
+    "orientation": {
+      "description": "Direction of the execution flow: top to bottom, or left to right.",
+      "enum": ["vertical", "horizontal"]
+    },
+    "graphLayout": {
+      "type": "object",
+      "properties": {
+        "orientation": { "$ref": "#/$defs/orientation" },
+        "viewport": {
+          "description": "Last position and zoom of the canvas.",
+          "type": "object",
+          "properties": {
+            "x": { "type": "number" },
+            "y": { "type": "number" },
+            "zoom": { "type": "number", "exclusiveMinimum": 0 }
+          },
+          "required": ["x", "y", "zoom"],
+          "additionalProperties": false
+        },
+        "nodes": {
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/identifier" },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "x": { "type": "number" },
+              "y": { "type": "number" },
+              "orientation": {
+                "description": "Only when the node differs from its graph.",
+                "$ref": "#/$defs/orientation"
+              },
+              "width": {
+                "description": "For nodes the user can resize, such as comment boxes.",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "height": { "type": "number", "exclusiveMinimum": 0 }
+            },
+            "required": ["x", "y"],
+            "additionalProperties": false
+          }
+        },
+        "groups": {
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/identifier" },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "collapsed": { "type": "boolean" },
+              "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
+            },
+            "required": ["collapsed"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["orientation", "nodes"],
+      "additionalProperties": false
+    }
+  }
+}

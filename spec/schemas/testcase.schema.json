@@ -1,0 +1,308 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alyvix.com/spec/1/testcase.schema.json",
+  "title": "testcase.json: the logic of an Alyvix test case",
+  "description": "Graphs, nodes, edges, variables, parameters and settings. Nothing in this file is about drawing: positions are in layout.json. What a node type accepts in inputs and config is said by its descriptor, not by this schema.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "description": "The same number as in manifest.json.",
+      "$ref": "common.schema.json#/$defs/formatVersion"
+    },
+    "settings": { "$ref": "#/$defs/settings" },
+    "parameters": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/parameter" }
+    },
+    "variables": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/variable" }
+    },
+    "graphs": {
+      "description": "The three event graphs. main runs first, fail after an unhandled failure, exit always.",
+      "type": "object",
+      "properties": {
+        "main": { "$ref": "#/$defs/graph" },
+        "fail": { "$ref": "#/$defs/graph" },
+        "exit": { "$ref": "#/$defs/graph" }
+      },
+      "required": ["main", "fail", "exit"],
+      "additionalProperties": false
+    },
+    "functions": {
+      "description": "Reusable graphs, by id.",
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/identifier" },
+      "additionalProperties": { "$ref": "#/$defs/function" }
+    }
+  },
+  "required": ["format", "settings", "parameters", "variables", "graphs", "functions"],
+  "additionalProperties": false,
+  "$defs": {
+    "artifactPolicy": {
+      "enum": ["off", "on_failure", "always"]
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "browser": {
+          "type": "object",
+          "properties": {
+            "engine": { "enum": ["chromium", "firefox", "webkit"] },
+            "viewport": {
+              "type": "object",
+              "properties": {
+                "width": { "type": "integer", "minimum": 1 },
+                "height": { "type": "integer", "minimum": 1 }
+              },
+              "required": ["width", "height"],
+              "additionalProperties": false
+            },
+            "device_scale_factor": { "type": "number", "exclusiveMinimum": 0 },
+            "locale": { "type": "string", "minLength": 2 },
+            "timezone": { "type": "string", "minLength": 1 },
+            "color_scheme": { "enum": ["light", "dark"] }
+          },
+          "required": ["engine", "viewport", "device_scale_factor", "locale"],
+          "additionalProperties": false
+        },
+        "screenshots": {
+          "type": "object",
+          "properties": {
+            "on_success": { "type": "boolean" },
+            "on_failure": { "type": "boolean" },
+            "definition": { "type": "boolean" }
+          },
+          "required": ["on_success", "on_failure", "definition"],
+          "additionalProperties": false
+        },
+        "artifacts": {
+          "type": "object",
+          "properties": {
+            "video": { "$ref": "#/$defs/artifactPolicy" },
+            "network_log": { "$ref": "#/$defs/artifactPolicy" },
+            "diagnostic_trace": { "$ref": "#/$defs/artifactPolicy" }
+          },
+          "required": ["video", "network_log", "diagnostic_trace"],
+          "additionalProperties": false
+        },
+        "measures": {
+          "type": "object",
+          "properties": {
+            "default_detail": { "$ref": "common.schema.json#/$defs/detailLevel" },
+            "timing_source": { "$ref": "common.schema.json#/$defs/timingSource" },
+            "declared_from_code": {
+              "description": "Read the measures declared in code nodes, so that the ones not reached are reported as not executed.",
+              "type": "boolean"
+            },
+            "warning_ms": { "$ref": "common.schema.json#/$defs/milliseconds" },
+            "critical_ms": { "$ref": "common.schema.json#/$defs/milliseconds" }
+          },
+          "required": ["default_detail", "timing_source", "declared_from_code"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["browser", "screenshots", "artifacts", "measures"],
+      "additionalProperties": false
+    },
+    "parameter": {
+      "description": "A typed input of the whole test case. A secret has no default: its value is never in the file.",
+      "type": "object",
+      "properties": {
+        "name": { "$ref": "common.schema.json#/$defs/identifier" },
+        "type": { "$ref": "common.schema.json#/$defs/parameterType" },
+        "default": {},
+        "description": { "type": "string" }
+      },
+      "required": ["name", "type"],
+      "additionalProperties": false,
+      "if": { "properties": { "type": { "const": "secret" } } },
+      "then": { "properties": { "default": false } }
+    },
+    "variable": {
+      "type": "object",
+      "properties": {
+        "name": { "$ref": "common.schema.json#/$defs/identifier" },
+        "type": { "$ref": "common.schema.json#/$defs/dataType" },
+        "default": {},
+        "description": { "type": "string" }
+      },
+      "required": ["name", "type"],
+      "additionalProperties": false
+    },
+    "pinDefinition": {
+      "description": "A typed input or output of a function.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/identifier" },
+        "type": { "$ref": "common.schema.json#/$defs/dataType" },
+        "description": { "type": "string" }
+      },
+      "required": ["id", "type"],
+      "additionalProperties": false
+    },
+    "inputSource": {
+      "description": "Where a data input takes its value when no data edge feeds it.",
+      "oneOf": [
+        {
+          "description": "A literal.",
+          "type": "object",
+          "properties": { "value": {} },
+          "required": ["value"],
+          "additionalProperties": false
+        },
+        {
+          "description": "A parameter of the test case.",
+          "type": "object",
+          "properties": { "param": { "$ref": "common.schema.json#/$defs/identifier" } },
+          "required": ["param"],
+          "additionalProperties": false
+        },
+        {
+          "description": "A variable.",
+          "type": "object",
+          "properties": { "var": { "$ref": "common.schema.json#/$defs/identifier" } },
+          "required": ["var"],
+          "additionalProperties": false
+        },
+        {
+          "description": "A string template with ${name} places. Only text: logic belongs to nodes.",
+          "type": "object",
+          "properties": { "expr": { "type": "string" } },
+          "required": ["expr"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "node": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/identifier" },
+        "type": {
+          "description": "Id of the node descriptor, for example web.click.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+        },
+        "version": {
+          "description": "Version of the descriptor the node was saved with. Missing means 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "title": {
+          "description": "Label chosen by the user, shown instead of the title of the node type.",
+          "type": "string",
+          "maxLength": 200
+        },
+        "inputs": {
+          "description": "Data inputs that are not fed by an edge, by pin id.",
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/identifier" },
+          "additionalProperties": { "$ref": "#/$defs/inputSource" }
+        },
+        "config": {
+          "description": "Fixed settings of the node that are not pins. Their names and types are in the descriptor of the node type.",
+          "type": "object"
+        },
+        "measure": { "$ref": "common.schema.json#/$defs/measureSettings" },
+        "timeout_ms": {
+          "description": "Longest wait of the node. On a flow.call_function node it is the time budget of the whole call.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "on_failure": {
+          "description": "What happens on a failure when the \"on failure\" output is not connected. Missing means break.",
+          "enum": ["break", "continue"]
+        },
+        "screenshot_id": {
+          "description": "Definition screenshot of the node, an id of assets/screenshots/index.json.",
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "screenshots": {
+          "description": "Run screenshots of this node, when they differ from the test case settings.",
+          "type": "object",
+          "properties": {
+            "on_success": { "type": "boolean" },
+            "on_failure": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["id", "type"],
+      "additionalProperties": false
+    },
+    "pinReference": {
+      "description": "A pin of a node: [node id, pin id].",
+      "type": "array",
+      "prefixItems": [
+        { "$ref": "common.schema.json#/$defs/identifier" },
+        { "$ref": "common.schema.json#/$defs/identifier" }
+      ],
+      "items": false,
+      "minItems": 2
+    },
+    "edge": {
+      "description": "From an output pin to an input pin. An execution output has one edge; a data input has one source.",
+      "type": "object",
+      "properties": {
+        "kind": { "enum": ["exec", "data"] },
+        "from": { "$ref": "#/$defs/pinReference" },
+        "to": { "$ref": "#/$defs/pinReference" }
+      },
+      "required": ["kind", "from", "to"],
+      "additionalProperties": false
+    },
+    "group": {
+      "description": "A named box around nodes of one graph. It does not change the execution. Groups are not nested in format 1.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/identifier" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "nodes": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/identifier" },
+          "uniqueItems": true
+        },
+        "measure": { "$ref": "common.schema.json#/$defs/measureSettings" },
+        "budget_ms": {
+          "description": "Time budget of the whole group; each node inside gets what is left of it.",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": ["id", "name", "nodes"],
+      "additionalProperties": false
+    },
+    "graph": {
+      "type": "object",
+      "properties": {
+        "nodes": { "type": "array", "items": { "$ref": "#/$defs/node" } },
+        "edges": { "type": "array", "items": { "$ref": "#/$defs/edge" } },
+        "groups": { "type": "array", "items": { "$ref": "#/$defs/group" } },
+        "measure": { "$ref": "common.schema.json#/$defs/measureSettings" }
+      },
+      "required": ["nodes", "edges"],
+      "additionalProperties": false
+    },
+    "function": {
+      "description": "A graph with typed inputs and outputs. The outputs of its flow.function_entry node are the inputs; the inputs of its flow.return nodes are the outputs.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string" },
+        "inputs": { "type": "array", "items": { "$ref": "#/$defs/pinDefinition" } },
+        "outputs": { "type": "array", "items": { "$ref": "#/$defs/pinDefinition" } },
+        "variables": {
+          "description": "Variables with function scope.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/variable" }
+        },
+        "nodes": { "type": "array", "items": { "$ref": "#/$defs/node" } },
+        "edges": { "type": "array", "items": { "$ref": "#/$defs/edge" } },
+        "groups": { "type": "array", "items": { "$ref": "#/$defs/group" } },
+        "measure": { "$ref": "common.schema.json#/$defs/measureSettings" }
+      },
+      "required": ["name", "inputs", "outputs", "nodes", "edges"],
+      "additionalProperties": false
+    }
+  }
+}

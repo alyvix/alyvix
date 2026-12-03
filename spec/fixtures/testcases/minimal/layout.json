@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "graphs": {
+    "main": { "orientation": "vertical", "nodes": { "n1": { "x": 0, "y": 0 } } },
+    "fail": { "orientation": "vertical", "nodes": { "f1": { "x": 0, "y": 0 } } },
+    "exit": { "orientation": "vertical", "nodes": { "e1": { "x": 0, "y": 0 } } }
+  },
+  "functions": {}
+}

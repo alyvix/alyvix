@@ -105,6 +105,9 @@ native/                    Cargo workspace
   crates/alyvix-imgstore   screenshot store codec (also used by the server)
   crates/alyvix-py         PyO3 bindings: the alyvix._native module
   deny.toml                allowed licenses and advisory checks of the Rust dependencies
+spec/                      the file formats, see spec/README.md
+  schemas/                 JSON Schemas of the files inside a test case and a report archive
+  fixtures/                valid examples and documents that must be refused
 tests/                     Python tests
 .github/workflows/ci.yml   checks on Windows and Linux
 ```

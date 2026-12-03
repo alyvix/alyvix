@@ -1,0 +1,63 @@
+{
+  "format": 1,
+  "settings": {
+    "browser": {
+      "engine": "chromium",
+      "viewport": { "width": 1280, "height": 800 },
+      "device_scale_factor": 1,
+      "locale": "en-US"
+    },
+    "screenshots": { "on_success": false, "on_failure": true, "definition": true },
+    "artifacts": { "video": "on_failure", "network_log": "on_failure", "diagnostic_trace": "off" },
+    "measures": { "default_detail": "basic", "timing_source": "browser", "declared_from_code": true }
+  },
+  "parameters": [
+    { "name": "base_url", "type": "string", "default": "https://example.com" },
+    { "name": "password", "type": "secret" }
+  ],
+  "variables": [{ "name": "order_total", "type": "float", "default": 0 }],
+  "graphs": {
+    "main": {
+      "nodes": [
+        { "id": "n1", "type": "flow.start" },
+        {
+          "id": "n2",
+          "type": "web.goto",
+          "inputs": { "url": { "expr": "${base_url}/login" } },
+          "measure": {
+            "enabled": true,
+            "name": "open_login",
+            "warning_ms": 2000,
+            "critical_ms": 4000,
+            "detail": "web_vitals"
+          },
+          "timeout_ms": 10000,
+          "screenshot_id": "s0"
+        },
+        {
+          "id": "n3",
+          "type": "web.fill",
+          "inputs": {
+            "locator": { "value": { "strategy": "label", "name": "Password" } },
+            "value": { "param": "password" }
+          }
+        }
+      ],
+      "edges": [
+        { "kind": "exec", "from": ["n1", "then"], "to": ["n2", "in"] },
+        { "kind": "exec", "from": ["n2", "then"], "to": ["n3", "in"] }
+      ],
+      "groups": [
+        {
+          "id": "g1",
+          "name": "Login",
+          "nodes": ["n2", "n3"],
+          "measure": { "enabled": true, "rollup": "wall_clock" }
+        }
+      ]
+    },
+    "fail": { "nodes": [{ "id": "f1", "type": "flow.start" }], "edges": [] },
+    "exit": { "nodes": [{ "id": "e1", "type": "flow.start" }], "edges": [] }
+  },
+  "functions": {}
+}

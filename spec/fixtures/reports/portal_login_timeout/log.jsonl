@@ -1,0 +1,2 @@
+{"offset_us":120000,"source":"runtime","level":"info","message":"Browser started: chromium 143.0.7499.4, headless."}
+{"offset_us":10312000,"source":"runtime","level":"error","message":"web.goto timed out after 10000 ms.","span_id":4}
