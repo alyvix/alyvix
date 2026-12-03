@@ -1,0 +1,90 @@
+{
+  "category": "perf",
+  "nodes": [
+    {
+      "id": "perf.scope_begin",
+      "version": 1,
+      "title": "Measure begin",
+      "description": "Starts a custom measure around any nodes. The name and the limits are the measure settings of this node.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": ["then"] },
+      "data_inputs": [],
+      "data_outputs": [],
+      "measurable": true
+    },
+    {
+      "id": "perf.scope_end",
+      "version": 1,
+      "title": "Measure end",
+      "description": "Ends the custom measure started by a Measure begin node of the same graph.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": ["then"] },
+      "data_inputs": [],
+      "data_outputs": [{ "id": "measure", "type": "measure" }],
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "scope": { "type": "string", "description": "Id of the Measure begin node." }
+        },
+        "required": ["scope"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "perf.get_measure",
+      "version": 1,
+      "title": "Get measure",
+      "description": "Reads the measure of another node, group, function or event graph.",
+      "capabilities": [],
+      "data_inputs": [],
+      "data_outputs": [{ "id": "measure", "type": "measure" }],
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "graph": { "type": "string", "description": "main, fail, exit or a function id." },
+          "node": { "type": "string" },
+          "group": { "type": "string" }
+        },
+        "required": ["graph"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "perf.assert",
+      "version": 1,
+      "title": "Assert measure",
+      "description": "Compares a measure with limits. It sets the status of the measure and, when asked, fails over the critical limit.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": ["then", "on_failure"] },
+      "data_inputs": [
+        { "id": "measure", "type": "measure" },
+        { "id": "warning_ms", "type": "float", "optional": true },
+        { "id": "critical_ms", "type": "float", "optional": true },
+        { "id": "fail_on_critical", "type": "boolean", "default": true }
+      ],
+      "data_outputs": [{ "id": "status", "type": "string" }]
+    },
+    {
+      "id": "perf.watch_request",
+      "version": 1,
+      "title": "Watch request",
+      "description": "From here on, gives a name to the response time of the requests that match a URL pattern, as a detail of the node that causes them.",
+      "capabilities": ["browser"],
+      "exec": { "inputs": ["in"], "outputs": ["then"] },
+      "data_inputs": [
+        { "id": "name", "type": "string" },
+        { "id": "url_pattern", "type": "string", "widget": "pattern" },
+        {
+          "id": "method",
+          "type": "string",
+          "widget": "enum",
+          "values": ["any", "GET", "POST", "PUT", "PATCH", "DELETE"],
+          "default": "any"
+        },
+        { "id": "warning_ms", "type": "float", "optional": true },
+        { "id": "critical_ms", "type": "float", "optional": true }
+      ],
+      "data_outputs": []
+    }
+  ]
+}

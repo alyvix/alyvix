@@ -107,6 +107,7 @@ native/                    Cargo workspace
   deny.toml                allowed licenses and advisory checks of the Rust dependencies
 spec/                      the file formats, see spec/README.md
   schemas/                 JSON Schemas of the files inside a test case and a report archive
+  nodes/                   descriptors of every node type
   fixtures/                valid examples and documents that must be refused
 tests/                     Python tests
 .github/workflows/ci.yml   checks on Windows and Linux

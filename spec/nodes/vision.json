@@ -1,0 +1,754 @@
+{
+  "category": "vision",
+  "nodes": [
+    {
+      "id": "vision.object",
+      "version": 1,
+      "title": "Vision object",
+      "description": "Finds a group drawn on a screenshot: one main and any number of subs, each an image, a rectangle or a text. It measures the time until the group appears, disappears, or both.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "image",
+          "type": "image",
+          "optional": true,
+          "description": "The picture to search. Missing: the current page, watched until the time limit."
+        },
+        {
+          "id": "detection",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "appear",
+            "disappear",
+            "appear_disappear"
+          ],
+          "default": "appear"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "found",
+          "type": "boolean"
+        },
+        {
+          "id": "main_rect",
+          "type": "rect"
+        },
+        {
+          "id": "main_point",
+          "type": "point"
+        },
+        {
+          "id": "sub_rects",
+          "type": "list<rect>"
+        },
+        {
+          "id": "sub_points",
+          "type": "list<point>"
+        },
+        {
+          "id": "sub_texts",
+          "type": "list<string>"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "dynamic_pins": "vision_components_as_outputs",
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "components": {
+            "type": "array",
+            "items": {
+              "description": "One thing to find. The first component of the list is the main, the others are subs.",
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Stable id; pins of single subs are tied to it."
+                },
+                "name": {
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "image",
+                    "rectangle",
+                    "text"
+                  ]
+                },
+                "rect": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "integer"
+                    },
+                    "y": {
+                      "type": "integer"
+                    },
+                    "width": {
+                      "type": "integer",
+                      "minimum": 4
+                    },
+                    "height": {
+                      "type": "integer",
+                      "minimum": 4
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y",
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                },
+                "point": {
+                  "description": "Interaction point, relative to the top left corner of the rectangle. Missing: the center.",
+                  "type": "object",
+                  "properties": {
+                    "dx": {
+                      "type": "integer"
+                    },
+                    "dy": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "dx",
+                    "dy"
+                  ],
+                  "additionalProperties": false
+                },
+                "region": {
+                  "description": "Region of interest of a sub. An unlimited side reaches the edge of the picture.",
+                  "type": "object",
+                  "properties": {
+                    "rect": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "integer"
+                        },
+                        "y": {
+                          "type": "integer"
+                        },
+                        "width": {
+                          "type": "integer",
+                          "minimum": 4
+                        },
+                        "height": {
+                          "type": "integer",
+                          "minimum": 4
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "width",
+                        "height"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "unlimited": {
+                      "type": "object",
+                      "properties": {
+                        "left": {
+                          "type": "boolean"
+                        },
+                        "up": {
+                          "type": "boolean"
+                        },
+                        "right": {
+                          "type": "boolean"
+                        },
+                        "down": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "left",
+                        "up",
+                        "right",
+                        "down"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "rect",
+                    "unlimited"
+                  ],
+                  "additionalProperties": false
+                },
+                "image": {
+                  "type": "object",
+                  "properties": {
+                    "template": {
+                      "type": "string",
+                      "description": "File name in assets/templates."
+                    },
+                    "threshold": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "colors": {
+                      "type": "boolean",
+                      "description": "Also compare the colors, not only the shapes."
+                    }
+                  },
+                  "required": [
+                    "template",
+                    "threshold",
+                    "colors"
+                  ],
+                  "additionalProperties": false
+                },
+                "rectangle": {
+                  "type": "object",
+                  "properties": {
+                    "width": {
+                      "type": "object",
+                      "properties": {
+                        "min": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "max": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "min",
+                        "max"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "height": {
+                      "type": "object",
+                      "properties": {
+                        "min": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "max": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "min",
+                        "max"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "preset": {
+                      "enum": [
+                        "button",
+                        "box",
+                        "window"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                },
+                "text": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "enum": [
+                        "read",
+                        "check",
+                        "extract"
+                      ]
+                    },
+                    "language": {
+                      "type": "string"
+                    },
+                    "pattern": {
+                      "type": "string"
+                    },
+                    "extract": {
+                      "enum": [
+                        "number",
+                        "date",
+                        "time",
+                        "pattern_group"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "mode",
+                    "language"
+                  ],
+                  "additionalProperties": false
+                },
+                "expose_pins": {
+                  "type": "boolean",
+                  "description": "Show this sub as its own output pins."
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "rect"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "components"
+        ],
+        "additionalProperties": false
+      },
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "vision.find_image",
+      "version": 1,
+      "title": "Find image",
+      "description": "Finds every place where a template matches a picture.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "image",
+          "type": "image",
+          "optional": true,
+          "description": "The picture to search. Missing: the current page, watched until the time limit."
+        },
+        {
+          "id": "template",
+          "type": "image"
+        },
+        {
+          "id": "region",
+          "type": "rect",
+          "optional": true,
+          "description": "Region of interest. Missing: the whole picture."
+        },
+        {
+          "id": "threshold",
+          "type": "float",
+          "default": 0.7
+        },
+        {
+          "id": "colors",
+          "type": "boolean",
+          "default": true,
+          "advanced": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "found",
+          "type": "boolean"
+        },
+        {
+          "id": "rects",
+          "type": "list<rect>"
+        },
+        {
+          "id": "scores",
+          "type": "list<float>"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "vision.find_rectangles",
+      "version": 1,
+      "title": "Find rectangles",
+      "description": "Finds the rectangles of a size range in a picture.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "image",
+          "type": "image",
+          "optional": true,
+          "description": "The picture to search. Missing: the current page, watched until the time limit."
+        },
+        {
+          "id": "region",
+          "type": "rect",
+          "optional": true,
+          "description": "Region of interest. Missing: the whole picture."
+        },
+        {
+          "id": "min_width",
+          "type": "integer"
+        },
+        {
+          "id": "max_width",
+          "type": "integer"
+        },
+        {
+          "id": "min_height",
+          "type": "integer"
+        },
+        {
+          "id": "max_height",
+          "type": "integer"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "found",
+          "type": "boolean"
+        },
+        {
+          "id": "rects",
+          "type": "list<rect>"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "vision.read_text",
+      "version": 1,
+      "title": "Read text",
+      "description": "Reads the text of a region of a picture, checks it against a pattern, or extracts a value from it.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "image",
+          "type": "image",
+          "optional": true,
+          "description": "The picture to search. Missing: the current page, watched until the time limit."
+        },
+        {
+          "id": "region",
+          "type": "rect",
+          "optional": true,
+          "description": "Region of interest. Missing: the whole picture."
+        },
+        {
+          "id": "mode",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "read",
+            "check",
+            "extract"
+          ],
+          "default": "read"
+        },
+        {
+          "id": "language",
+          "type": "string",
+          "default": "eng"
+        },
+        {
+          "id": "pattern",
+          "type": "string",
+          "widget": "pattern",
+          "optional": true
+        },
+        {
+          "id": "extract",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "number",
+            "date",
+            "time",
+            "pattern_group"
+          ],
+          "optional": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "text",
+          "type": "string"
+        },
+        {
+          "id": "matched",
+          "type": "boolean"
+        },
+        {
+          "id": "value",
+          "type": "string"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "vision.click_at",
+      "version": 1,
+      "title": "Click at",
+      "description": "Clicks at a point of the page, or at the center of a rectangle.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "point",
+          "type": "point",
+          "optional": true,
+          "description": "Where to act. Missing: the center of the rectangle."
+        },
+        {
+          "id": "rect",
+          "type": "rect",
+          "optional": true
+        },
+        {
+          "id": "button",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "left",
+            "middle",
+            "right"
+          ],
+          "default": "left"
+        },
+        {
+          "id": "count",
+          "type": "integer",
+          "default": 1
+        },
+        {
+          "id": "modifiers",
+          "type": "list<string>",
+          "widget": "key_modifiers",
+          "default": [],
+          "advanced": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "timeout": false,
+      "measurable": true,
+      "screenshot": true
+    },
+    {
+      "id": "vision.move_to",
+      "version": 1,
+      "title": "Move to",
+      "description": "Moves the pointer to a point of the page, or to the center of a rectangle.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "point",
+          "type": "point",
+          "optional": true,
+          "description": "Where to act. Missing: the center of the rectangle."
+        },
+        {
+          "id": "rect",
+          "type": "rect",
+          "optional": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "timeout": false,
+      "measurable": true,
+      "screenshot": true
+    },
+    {
+      "id": "vision.drag",
+      "version": 1,
+      "title": "Drag",
+      "description": "Presses the pointer at one point, moves it to another and releases it.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "from_point",
+          "type": "point"
+        },
+        {
+          "id": "to_point",
+          "type": "point"
+        },
+        {
+          "id": "button",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "left",
+            "middle",
+            "right"
+          ],
+          "default": "left"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "timeout": false,
+      "measurable": true,
+      "screenshot": true
+    },
+    {
+      "id": "vision.type_keys",
+      "version": 1,
+      "title": "Type keys",
+      "description": "Types a text or presses keys where the keyboard focus is.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "text",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "id": "key",
+          "type": "string",
+          "widget": "key",
+          "optional": true
+        },
+        {
+          "id": "delay_ms",
+          "type": "integer",
+          "default": 0,
+          "advanced": true
+        },
+        {
+          "id": "sensitive",
+          "type": "boolean",
+          "default": false,
+          "description": "Mask the text in logs, reports and screenshots. A secret is always masked."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "timeout": false,
+      "measurable": true,
+      "screenshot": true
+    }
+  ]
+}

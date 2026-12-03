@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alyvix.com/spec/1/node-descriptor.schema.json",
+  "title": "Descriptors of Alyvix node types",
+  "description": "A file of spec/nodes holds the descriptors of one category. The editor palette and property panel, the dispatch table of the runtime, the graph validation, the script converter and the assistant tools all read these descriptors, so a new node type needs no new editor code.",
+  "type": "object",
+  "properties": {
+    "category": { "$ref": "#/$defs/category" },
+    "nodes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/descriptor" },
+      "minItems": 1
+    }
+  },
+  "required": ["category", "nodes"],
+  "additionalProperties": false,
+  "$defs": {
+    "category": {
+      "description": "Decides the color and the icon of a node.",
+      "enum": ["web", "vision", "flow", "data", "perf", "code", "util"]
+    },
+    "pinType": {
+      "description": "A type of the type system, or a type variable (one capital letter) that the editor resolves from the connected pins: T, list<T>, map<string,T>.",
+      "type": "string",
+      "pattern": "^(?:[A-Z]|list<[A-Z]>|map<string,[A-Z]>|(?:boolean|integer|float|string|duration|datetime|image|rect|point|locator|measure|secret|any)|list<(?:boolean|integer|float|string|duration|datetime|image|rect|point|locator|measure|secret|any)>|map<string,(?:boolean|integer|float|string|duration|datetime|image|rect|point|locator|measure|secret|any)>)$"
+    },
+    "widget": {
+      "description": "Editor shown for the literal value of an input that is not connected. Missing: the default editor of the type.",
+      "enum": [
+        "text",
+        "multiline",
+        "enum",
+        "url",
+        "key",
+        "key_modifiers",
+        "locator",
+        "pattern",
+        "javascript",
+        "json",
+        "file",
+        "duration"
+      ]
+    },
+    "dataPin": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/identifier" },
+        "type": { "$ref": "#/$defs/pinType" },
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "widget": { "$ref": "#/$defs/widget" },
+        "values": {
+          "description": "The allowed values, for the enum widget.",
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "default": {
+          "description": "Literal used when the input has no edge and no source. An input without a default must be given."
+        },
+        "optional": {
+          "description": "True when the input may stay empty although it has no default.",
+          "type": "boolean"
+        },
+        "advanced": {
+          "description": "Hidden in the node body until the user opens the advanced part.",
+          "type": "boolean"
+        }
+      },
+      "required": ["id", "type"],
+      "additionalProperties": false,
+      "if": { "properties": { "widget": { "const": "enum" } }, "required": ["widget"] },
+      "then": { "required": ["values"] },
+      "else": { "properties": { "values": false } }
+    },
+    "descriptor": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The type written in the node of a test case, for example web.click.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+        },
+        "version": {
+          "description": "Raised when the pins or the config of the type change. The runtime keeps a migration for each step.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "title": { "type": "string", "minLength": 1 },
+        "description": {
+          "description": "One sentence, shown in the palette and given to the assistant.",
+          "type": "string",
+          "minLength": 1
+        },
+        "capabilities": {
+          "description": "What the node needs from the host that runs it.",
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/capability" },
+          "uniqueItems": true
+        },
+        "exec": {
+          "description": "Execution pins. A node without this property is pure: it runs when a node that needs its outputs runs.",
+          "type": "object",
+          "properties": {
+            "inputs": {
+              "type": "array",
+              "items": { "$ref": "common.schema.json#/$defs/identifier" },
+              "uniqueItems": true
+            },
+            "outputs": {
+              "description": "An output named on_failure means the node can fail and the failure can be handled there.",
+              "type": "array",
+              "items": { "$ref": "common.schema.json#/$defs/identifier" },
+              "uniqueItems": true
+            }
+          },
+          "required": ["inputs", "outputs"],
+          "additionalProperties": false
+        },
+        "data_inputs": { "type": "array", "items": { "$ref": "#/$defs/dataPin" } },
+        "data_outputs": { "type": "array", "items": { "$ref": "#/$defs/dataPin" } },
+        "type_variables": {
+          "description": "Limits a type variable of the pins to some types. A variable that is not listed takes any type.",
+          "type": "object",
+          "propertyNames": { "pattern": "^[A-Z]$" },
+          "additionalProperties": {
+            "type": "array",
+            "items": { "$ref": "common.schema.json#/$defs/dataType" },
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        },
+        "dynamic_pins": {
+          "description": "Pins that are not listed here because they depend on the test case.",
+          "enum": [
+            "function_inputs_as_outputs",
+            "function_outputs_as_inputs",
+            "function_signature",
+            "code_signature",
+            "config_cases_as_exec_outputs",
+            "config_count_as_exec_outputs",
+            "config_count_as_inputs",
+            "config_keys_as_inputs",
+            "template_names_as_inputs",
+            "vision_components_as_outputs"
+          ]
+        },
+        "config_schema": {
+          "description": "JSON Schema of the config object of the node: fixed settings that are not pins. Missing: the node has no config.",
+          "type": "object",
+          "properties": {
+            "type": { "const": "object" },
+            "properties": { "type": "object" },
+            "required": { "type": "array", "items": { "type": "string" } },
+            "additionalProperties": { "const": false }
+          },
+          "required": ["type", "properties", "additionalProperties"]
+        },
+        "measurable": {
+          "description": "The node can be a measure and has a measure data output.",
+          "type": "boolean"
+        },
+        "screenshot": {
+          "description": "The node can have a definition screenshot and run screenshots.",
+          "type": "boolean"
+        },
+        "timeout": {
+          "description": "The node waits and takes timeout_ms.",
+          "type": "boolean"
+        },
+        "editor_only": {
+          "description": "The runtime ignores the node.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "title",
+        "description",
+        "capabilities",
+        "data_inputs",
+        "data_outputs"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

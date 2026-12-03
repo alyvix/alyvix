@@ -1,0 +1,1726 @@
+{
+  "category": "web",
+  "nodes": [
+    {
+      "id": "web.goto",
+      "version": 1,
+      "title": "Go to",
+      "description": "Opens a URL in the current page.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "url",
+          "type": "string",
+          "widget": "url"
+        },
+        {
+          "id": "wait_until",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "domcontentloaded",
+            "load",
+            "networkidle"
+          ],
+          "default": "domcontentloaded"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.expect_url",
+      "version": 1,
+      "title": "Expect URL",
+      "description": "Waits until the page is at a URL or at a URL pattern. The hash and a final slash are ignored.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "url",
+          "type": "string",
+          "widget": "url"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.click",
+      "version": 1,
+      "title": "Click",
+      "description": "Clicks an element.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "button",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "left",
+            "middle",
+            "right"
+          ],
+          "default": "left"
+        },
+        {
+          "id": "modifiers",
+          "type": "list<string>",
+          "widget": "key_modifiers",
+          "default": [],
+          "advanced": true
+        },
+        {
+          "id": "position",
+          "type": "point",
+          "optional": true,
+          "advanced": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.dblclick",
+      "version": 1,
+      "title": "Double click",
+      "description": "Clicks an element two times.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "button",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "left",
+            "middle",
+            "right"
+          ],
+          "default": "left"
+        },
+        {
+          "id": "modifiers",
+          "type": "list<string>",
+          "widget": "key_modifiers",
+          "default": [],
+          "advanced": true
+        },
+        {
+          "id": "position",
+          "type": "point",
+          "optional": true,
+          "advanced": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.hover",
+      "version": 1,
+      "title": "Hover",
+      "description": "Moves the pointer over an element.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "modifiers",
+          "type": "list<string>",
+          "widget": "key_modifiers",
+          "default": [],
+          "advanced": true
+        },
+        {
+          "id": "position",
+          "type": "point",
+          "optional": true,
+          "advanced": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.fill",
+      "version": 1,
+      "title": "Fill",
+      "description": "Replaces the content of a field with a value.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "value",
+          "type": "string"
+        },
+        {
+          "id": "sensitive",
+          "type": "boolean",
+          "default": false,
+          "description": "Mask the value in logs, reports and screenshots. A secret is always masked."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.type",
+      "version": 1,
+      "title": "Type",
+      "description": "Types a text key by key into an element.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "value",
+          "type": "string"
+        },
+        {
+          "id": "delay_ms",
+          "type": "integer",
+          "default": 0
+        },
+        {
+          "id": "sensitive",
+          "type": "boolean",
+          "default": false,
+          "description": "Mask the value in logs, reports and screenshots. A secret is always masked."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.press",
+      "version": 1,
+      "title": "Press key",
+      "description": "Presses a key or a key combination, on an element or on the page.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator",
+          "optional": true
+        },
+        {
+          "id": "key",
+          "type": "string",
+          "widget": "key"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.check",
+      "version": 1,
+      "title": "Check",
+      "description": "Checks a checkbox or a radio button.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.uncheck",
+      "version": 1,
+      "title": "Uncheck",
+      "description": "Removes the check of a checkbox.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.select",
+      "version": 1,
+      "title": "Select option",
+      "description": "Chooses options of a drop-down list by value or by label.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "values",
+          "type": "list<string>"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.wait_for",
+      "version": 1,
+      "title": "Wait for",
+      "description": "Waits until an element is in a state.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "state",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "visible",
+            "hidden",
+            "attached",
+            "detached"
+          ],
+          "default": "visible"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.assert_visible",
+      "version": 1,
+      "title": "Assert visible",
+      "description": "Fails unless an element becomes visible.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "visible",
+          "type": "boolean",
+          "default": true,
+          "advanced": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.assert_text",
+      "version": 1,
+      "title": "Assert text",
+      "description": "Fails unless the text of an element matches.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "expected",
+          "type": "string"
+        },
+        {
+          "id": "match",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "contains",
+            "equals",
+            "pattern"
+          ],
+          "default": "contains"
+        },
+        {
+          "id": "ignore_case",
+          "type": "boolean",
+          "default": false,
+          "advanced": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.assert_value",
+      "version": 1,
+      "title": "Assert value",
+      "description": "Fails unless the value of a field is the expected one.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "expected",
+          "type": "string"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.assert_checked",
+      "version": 1,
+      "title": "Assert checked",
+      "description": "Fails unless a checkbox or a radio button is in the expected state.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "checked",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.assert_snapshot",
+      "version": 1,
+      "title": "Assert snapshot",
+      "description": "Fails unless the accessibility tree of an element matches a stored snapshot.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "expected",
+          "type": "string",
+          "widget": "multiline"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.reload",
+      "version": 1,
+      "title": "Reload",
+      "description": "Loads the current page again.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "wait_until",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "domcontentloaded",
+            "load",
+            "networkidle"
+          ],
+          "default": "domcontentloaded"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.back",
+      "version": 1,
+      "title": "Back",
+      "description": "Goes to the previous page of the history.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "wait_until",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "domcontentloaded",
+            "load",
+            "networkidle"
+          ],
+          "default": "domcontentloaded"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.forward",
+      "version": 1,
+      "title": "Forward",
+      "description": "Goes to the next page of the history.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "wait_until",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "domcontentloaded",
+            "load",
+            "networkidle"
+          ],
+          "default": "domcontentloaded"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.get_text",
+      "version": 1,
+      "title": "Get text",
+      "description": "Reads the text of an element.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "text",
+          "type": "string"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.get_value",
+      "version": 1,
+      "title": "Get value",
+      "description": "Reads the value of a field.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "value",
+          "type": "string"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.get_attribute",
+      "version": 1,
+      "title": "Get attribute",
+      "description": "Reads an attribute of an element.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "name",
+          "type": "string"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "value",
+          "type": "string"
+        },
+        {
+          "id": "found",
+          "type": "boolean"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.count",
+      "version": 1,
+      "title": "Count",
+      "description": "Counts the elements that match a locator. It does not wait and does not fail when there is none.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "count",
+          "type": "integer"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "timeout": false,
+      "measurable": true,
+      "screenshot": true
+    },
+    {
+      "id": "web.screenshot",
+      "version": 1,
+      "title": "Screenshot",
+      "description": "Takes a picture of the page, of the full page or of one element.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "scope",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "viewport",
+            "full_page",
+            "element"
+          ],
+          "default": "viewport"
+        },
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator",
+          "optional": true
+        },
+        {
+          "id": "mask",
+          "type": "list<locator>",
+          "default": [],
+          "advanced": true,
+          "description": "Elements covered by a box in the picture."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "image",
+          "type": "image"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.upload_file",
+      "version": 1,
+      "title": "Upload file",
+      "description": "Gives a file to a file input. The file is a parameter value or a file of the test case assets.",
+      "capabilities": [
+        "browser",
+        "filesystem"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "file",
+          "type": "string",
+          "widget": "file"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.download",
+      "version": 1,
+      "title": "Download",
+      "description": "Clicks an element and waits for the download it starts.",
+      "capabilities": [
+        "browser",
+        "filesystem"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "path",
+          "type": "string"
+        },
+        {
+          "id": "file_name",
+          "type": "string"
+        },
+        {
+          "id": "size_bytes",
+          "type": "integer"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.evaluate",
+      "version": 1,
+      "title": "Evaluate JavaScript",
+      "description": "Runs a JavaScript expression in the page and gives its result.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "expression",
+          "type": "string",
+          "widget": "javascript"
+        },
+        {
+          "id": "argument",
+          "type": "any",
+          "optional": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "any"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.new_page",
+      "version": 1,
+      "title": "New page",
+      "description": "Opens a new page (tab) and makes it the current one.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "url",
+          "type": "string",
+          "widget": "url",
+          "optional": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "page_index",
+          "type": "integer"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.switch_page",
+      "version": 1,
+      "title": "Switch page",
+      "description": "Makes another open page the current one, by index or by a part of its URL or title.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "page_index",
+          "type": "integer",
+          "optional": true
+        },
+        {
+          "id": "url_or_title",
+          "type": "string",
+          "optional": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "page_index",
+          "type": "integer"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "screenshot": false,
+      "measurable": true,
+      "timeout": true
+    },
+    {
+      "id": "web.close_page",
+      "version": 1,
+      "title": "Close page",
+      "description": "Closes the current page.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then"
+        ]
+      },
+      "data_inputs": [],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "timeout": false,
+      "screenshot": false,
+      "measurable": true
+    },
+    {
+      "id": "web.close_browser",
+      "version": 1,
+      "title": "Close browser",
+      "description": "Closes the browser and every page.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then"
+        ]
+      },
+      "data_inputs": [],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "timeout": false,
+      "screenshot": false,
+      "measurable": true
+    },
+    {
+      "id": "web.set_viewport",
+      "version": 1,
+      "title": "Set viewport",
+      "description": "Changes the size of the page.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "width",
+          "type": "integer"
+        },
+        {
+          "id": "height",
+          "type": "integer"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "timeout": false,
+      "measurable": false,
+      "screenshot": false
+    },
+    {
+      "id": "web.emulate",
+      "version": 1,
+      "title": "Emulate",
+      "description": "Changes device, locale, time zone or color scheme of the browser context.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "device",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "id": "locale",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "id": "timezone",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "id": "color_scheme",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "light",
+            "dark"
+          ],
+          "optional": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "timeout": false,
+      "measurable": false,
+      "screenshot": false
+    },
+    {
+      "id": "web.dialog",
+      "version": 1,
+      "title": "Dialog",
+      "description": "Says what to do with the next dialog of the page: accept it or dismiss it.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "action",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "accept",
+            "dismiss"
+          ],
+          "default": "accept"
+        },
+        {
+          "id": "prompt_text",
+          "type": "string",
+          "optional": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "message",
+          "type": "string"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "timeout": false,
+      "measurable": false,
+      "screenshot": false
+    },
+    {
+      "id": "web.drag_and_drop",
+      "version": 1,
+      "title": "Drag and drop",
+      "description": "Drags an element onto another element.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "source",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "target",
+          "type": "locator",
+          "widget": "locator"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.scroll",
+      "version": 1,
+      "title": "Scroll",
+      "description": "Scrolls an element into view, or scrolls the page by a distance.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator",
+          "optional": true
+        },
+        {
+          "id": "delta_x",
+          "type": "integer",
+          "default": 0
+        },
+        {
+          "id": "delta_y",
+          "type": "integer",
+          "default": 0
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.focus",
+      "version": 1,
+      "title": "Focus",
+      "description": "Gives the keyboard focus to an element.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.request",
+      "version": 1,
+      "title": "HTTP request",
+      "description": "Makes an HTTP call outside the page, with its own cookies.",
+      "capabilities": [
+        "network"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "method",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "HEAD"
+          ],
+          "default": "GET"
+        },
+        {
+          "id": "url",
+          "type": "string",
+          "widget": "url"
+        },
+        {
+          "id": "headers",
+          "type": "map<string,string>",
+          "default": {},
+          "advanced": true
+        },
+        {
+          "id": "body",
+          "type": "string",
+          "widget": "multiline",
+          "optional": true
+        },
+        {
+          "id": "expected_status",
+          "type": "integer",
+          "optional": true,
+          "description": "When set, another status is a failure."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "status",
+          "type": "integer"
+        },
+        {
+          "id": "body",
+          "type": "string"
+        },
+        {
+          "id": "headers",
+          "type": "map<string,string>"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "screenshot": false,
+      "measurable": true,
+      "timeout": true
+    },
+    {
+      "id": "web.totp",
+      "version": 1,
+      "title": "One-time code",
+      "description": "Computes the current time-based one-time password of a secret.",
+      "capabilities": [],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "secret",
+          "type": "secret"
+        },
+        {
+          "id": "digits",
+          "type": "integer",
+          "default": 6,
+          "advanced": true
+        },
+        {
+          "id": "period_s",
+          "type": "integer",
+          "default": 30,
+          "advanced": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "code",
+          "type": "secret"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "timeout": false,
+      "measurable": false,
+      "screenshot": false
+    }
+  ]
+}

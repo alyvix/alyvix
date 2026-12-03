@@ -7,7 +7,9 @@ none of them has a private copy of the rules.
 ## What is here
 
 ```text
-schemas/     JSON Schemas (draft 2020-12) of every JSON file inside an Alyvix archive
+schemas/     JSON Schemas (draft 2020-12) of every JSON file inside an Alyvix archive,
+             and of the node descriptors
+nodes/       the descriptor of every node type, one file for each category
 fixtures/    examples: valid test cases and reports, and documents that must be refused
 ```
 
@@ -116,6 +118,56 @@ What the schemas cannot check is checked by the graph validation of the runtime:
 pins that exist and have compatible types, that a `screenshot_id` exists in the index, that the
 manifest hashes and capabilities match the content.
 
+## Node descriptors
+
+A node of a test case names its type (`web.click`). The descriptor of that type, in `nodes/`, says
+everything a program must know about it: title and description, execution pins, data inputs and
+outputs with their types, defaults and editors, the capabilities it needs, and whether it can be
+measured, wait, or have screenshots.
+
+```mermaid
+flowchart LR
+    DESC["nodes/*.json: descriptors"]
+    PAL["Editor: palette and property panel"]
+    VAL["Runtime: graph validation"]
+    RUN["Runtime: dispatch to the implementation"]
+    CONV["Converter: script to graph"]
+    ASSIST["Assistant tools: which nodes exist and what they take"]
+    DESC -->|"titles, pins, editors"| PAL
+    DESC -->|"pin types, required inputs, config schema"| VAL
+    DESC -->|"node type id"| RUN
+    DESC -->|"node type id and inputs"| CONV
+    DESC -->|"descriptions"| ASSIST
+```
+
+_Who reads the descriptors. Because all of them read the same files, a new node type needs a
+descriptor and an implementation, and no change to the editor._
+
+| File | Category | Node types |
+| --- | --- | --- |
+| `nodes/web.json` | Browser actions | 40 |
+| `nodes/vision.json` | Computer vision and text reading on page pictures | 8 |
+| `nodes/flow.json` | Start, functions, branches, loops, failures | 16 |
+| `nodes/data.json` | Variables, lists, maps, text, numbers, conversions | 45 |
+| `nodes/perf.json` | Custom measures | 5 |
+| `nodes/code.json` | Python code and whole scripts | 2 |
+| `nodes/util.json` | Log, report outputs, secrets | 3 |
+
+Rules of a descriptor:
+
+- **Execution pins.** `exec` lists them. A node without `exec` is pure. An output called
+  `on_failure` means the node can fail and the failure can be handled there.
+- **Data inputs.** An input with a `default` may stay empty. An input without one must get a value,
+  unless it is `optional`.
+- **Type variables.** A pin type can be `T`, `list<T>` or `map<string,T>`: the editor resolves `T`
+  from what is connected. `type_variables` limits `T` to some types (numbers for `math.add`).
+- **Pins that depend on the test case** are not listed; `dynamic_pins` says where they come from
+  (the signature of a function or of a Python file, a count or a list of keys in the config, the
+  names of a text template, the components of a vision object).
+- **`config_schema`** is the JSON Schema of the `config` object of a node of this type: fixed
+  settings that are not pins, such as the name of a variable or the components of a vision object.
+- **`version`** is raised when pins or config change; the runtime then keeps a migration.
+
 ## Fixtures
 
 ```text
@@ -139,8 +191,10 @@ them:
 ## Checking
 
 ```sh
-pytest tests/test_spec_fixtures.py
+pytest tests/test_spec_fixtures.py tests/test_spec_nodes.py
 ```
 
-The test checks that every schema is a valid schema, that every fixture is accepted, and that every
-document of `invalid/cases.json` is refused.
+The first test checks that every schema is a valid schema, that every fixture is accepted, and that
+every document of `invalid/cases.json` is refused. The second checks that the descriptors follow
+their schema, that the catalog of the first release is complete, and that the nodes of the fixtures
+use only pins and settings their descriptor has.

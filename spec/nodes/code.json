@@ -1,0 +1,32 @@
+{
+  "category": "code",
+  "nodes": [
+    {
+      "id": "code.python",
+      "version": 1,
+      "title": "Python code",
+      "description": "A custom node written in Python, in code/<node id>.py. Its data pins are read from the signature of the function.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": ["then", "on_failure"] },
+      "data_inputs": [],
+      "data_outputs": [{ "id": "measure", "type": "measure" }],
+      "dynamic_pins": "code_signature",
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "code.script",
+      "version": 1,
+      "title": "Script",
+      "description": "A whole Python script or test file as one node, in code/<node id>.py.",
+      "capabilities": ["browser"],
+      "exec": { "inputs": ["in"], "outputs": ["then", "on_failure"] },
+      "data_inputs": [],
+      "data_outputs": [{ "id": "measure", "type": "measure" }],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    }
+  ]
+}

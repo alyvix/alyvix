@@ -4,17 +4,11 @@
 """The schemas of `spec/schemas` accept the valid fixtures and refuse the invalid ones."""
 
 import json
-from pathlib import Path
 from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
-from referencing import Registry, Resource
-
-SPEC = Path(__file__).resolve().parent.parent / "spec"
-SCHEMAS = SPEC / "schemas"
-FIXTURES = SPEC / "fixtures"
-SCHEMA_BASE = "https://alyvix.com/spec/1/"
+from specs import FIXTURES, SCHEMA_BASE, load_json, schema_documents, validator_for
 
 # Which schema checks which file of a fixture folder. A `.jsonl` file is checked line by line.
 TESTCASE_FILES = {
@@ -34,23 +28,6 @@ MIMETYPES = {
     "testcases": "application/vnd.alyvix.testcase+zip",
     "reports": "application/vnd.alyvix.report+zip",
 }
-
-
-def load_json(path: Path) -> Any:
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def schema_documents() -> dict[str, Any]:
-    return {path.name: load_json(path) for path in sorted(SCHEMAS.glob("*.schema.json"))}
-
-
-def validator_for(reference: str) -> Draft202012Validator:
-    """Build a validator for a schema file, or for one definition inside a schema file."""
-    registry: Registry[Any] = Registry().with_resources(
-        (document["$id"], Resource.from_contents(document))
-        for document in schema_documents().values()
-    )
-    return Draft202012Validator({"$ref": SCHEMA_BASE + reference}, registry=registry)
 
 
 def fixture_documents() -> list[tuple[str, str, Any]]:

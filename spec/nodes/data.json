@@ -1,0 +1,1211 @@
+{
+  "category": "data",
+  "nodes": [
+    {
+      "id": "data.get_variable",
+      "version": 1,
+      "title": "Get variable",
+      "description": "Reads a variable. The output has the type of the variable.",
+      "capabilities": [],
+      "data_inputs": [],
+      "data_outputs": [
+        {
+          "id": "value",
+          "type": "T"
+        }
+      ],
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "variable": {
+            "type": "string",
+            "description": "Name of the variable."
+          }
+        },
+        "required": [
+          "variable"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "data.set_variable",
+      "version": 1,
+      "title": "Set variable",
+      "description": "Writes a variable and gives the new value on its output.",
+      "capabilities": [],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "value",
+          "type": "T"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "value",
+          "type": "T"
+        }
+      ],
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "variable": {
+            "type": "string",
+            "description": "Name of the variable."
+          }
+        },
+        "required": [
+          "variable"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "data.get_parameter",
+      "version": 1,
+      "title": "Get parameter",
+      "description": "Reads a parameter of the test case. The output has the type of the parameter.",
+      "capabilities": [],
+      "data_inputs": [],
+      "data_outputs": [
+        {
+          "id": "value",
+          "type": "T"
+        }
+      ],
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "parameter": {
+            "type": "string",
+            "description": "Name of the parameter."
+          }
+        },
+        "required": [
+          "parameter"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "data.literal",
+      "version": 1,
+      "title": "Literal",
+      "description": "A fixed value of a chosen type.",
+      "capabilities": [],
+      "data_inputs": [],
+      "data_outputs": [
+        {
+          "id": "value",
+          "type": "T"
+        }
+      ],
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "Type of the value."
+          },
+          "value": {}
+        },
+        "required": [
+          "type",
+          "value"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "data.make_list",
+      "version": 1,
+      "title": "Make list",
+      "description": "Builds a list from its inputs, named item_0, item_1 and so on.",
+      "capabilities": [],
+      "data_inputs": [],
+      "data_outputs": [
+        {
+          "id": "list",
+          "type": "list<T>"
+        }
+      ],
+      "dynamic_pins": "config_count_as_inputs",
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "data.make_map",
+      "version": 1,
+      "title": "Make map",
+      "description": "Builds a map with one input for each key.",
+      "capabilities": [],
+      "data_inputs": [],
+      "data_outputs": [
+        {
+          "id": "map",
+          "type": "map<string,T>"
+        }
+      ],
+      "dynamic_pins": "config_keys_as_inputs",
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "list.get",
+      "version": 1,
+      "title": "List item",
+      "description": "Gives the item at an index. A negative index counts from the end.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "list",
+          "type": "list<T>"
+        },
+        {
+          "id": "index",
+          "type": "integer"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "item",
+          "type": "T"
+        }
+      ]
+    },
+    {
+      "id": "list.append",
+      "version": 1,
+      "title": "Append to list",
+      "description": "Gives a new list with one more item at the end.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "list",
+          "type": "list<T>"
+        },
+        {
+          "id": "item",
+          "type": "T"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "list",
+          "type": "list<T>"
+        }
+      ]
+    },
+    {
+      "id": "list.length",
+      "version": 1,
+      "title": "List length",
+      "description": "Gives the number of items of a list.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "list",
+          "type": "list<T>"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "length",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "id": "map.get",
+      "version": 1,
+      "title": "Map value",
+      "description": "Gives the value of a key, or the default when the key is missing.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "map",
+          "type": "map<string,T>"
+        },
+        {
+          "id": "key",
+          "type": "string"
+        },
+        {
+          "id": "default",
+          "type": "T",
+          "optional": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "value",
+          "type": "T"
+        },
+        {
+          "id": "found",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": "map.keys",
+      "version": 1,
+      "title": "Map keys",
+      "description": "Gives the keys of a map, in their order.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "map",
+          "type": "map<string,T>"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "keys",
+          "type": "list<string>"
+        }
+      ]
+    },
+    {
+      "id": "string.format",
+      "version": 1,
+      "title": "Format",
+      "description": "Fills a template: each ${name} of the template is an input with that name. Any type is written as text.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "template",
+          "type": "string",
+          "widget": "multiline"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "text",
+          "type": "string"
+        }
+      ],
+      "dynamic_pins": "template_names_as_inputs"
+    },
+    {
+      "id": "string.concat",
+      "version": 1,
+      "title": "Concatenate",
+      "description": "Joins its inputs, named text_0, text_1 and so on, with a separator.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "separator",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "text",
+          "type": "string"
+        }
+      ],
+      "dynamic_pins": "config_count_as_inputs",
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 2
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "string.replace",
+      "version": 1,
+      "title": "Replace",
+      "description": "Replaces every match of a text, or of a regular expression, with another text.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "text",
+          "type": "string"
+        },
+        {
+          "id": "search",
+          "type": "string"
+        },
+        {
+          "id": "replacement",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "id": "regex",
+          "type": "boolean",
+          "default": false,
+          "advanced": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "text",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "id": "string.split",
+      "version": 1,
+      "title": "Split",
+      "description": "Cuts a text at every separator.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "text",
+          "type": "string"
+        },
+        {
+          "id": "separator",
+          "type": "string"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "parts",
+          "type": "list<string>"
+        }
+      ]
+    },
+    {
+      "id": "string.regex_match",
+      "version": 1,
+      "title": "Matches pattern",
+      "description": "Says whether a regular expression is found in a text.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "text",
+          "type": "string"
+        },
+        {
+          "id": "pattern",
+          "type": "string",
+          "widget": "pattern"
+        },
+        {
+          "id": "ignore_case",
+          "type": "boolean",
+          "default": false,
+          "advanced": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "matched",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": "string.regex_extract",
+      "version": 1,
+      "title": "Extract by pattern",
+      "description": "Gives the first match of a regular expression, or one of its groups.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "text",
+          "type": "string"
+        },
+        {
+          "id": "pattern",
+          "type": "string",
+          "widget": "pattern"
+        },
+        {
+          "id": "group",
+          "type": "integer",
+          "default": 0
+        },
+        {
+          "id": "ignore_case",
+          "type": "boolean",
+          "default": false,
+          "advanced": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "value",
+          "type": "string"
+        },
+        {
+          "id": "found",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": "string.length",
+      "version": 1,
+      "title": "Text length",
+      "description": "Gives the number of characters of a text.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "text",
+          "type": "string"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "length",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "id": "math.add",
+      "version": 1,
+      "title": "Add",
+      "description": "Adds two numbers.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "a",
+          "type": "T"
+        },
+        {
+          "id": "b",
+          "type": "T"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "T"
+        }
+      ],
+      "type_variables": {
+        "T": [
+          "integer",
+          "float",
+          "duration"
+        ]
+      }
+    },
+    {
+      "id": "math.sub",
+      "version": 1,
+      "title": "Subtract",
+      "description": "Subtracts the second number from the first.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "a",
+          "type": "T"
+        },
+        {
+          "id": "b",
+          "type": "T"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "T"
+        }
+      ],
+      "type_variables": {
+        "T": [
+          "integer",
+          "float",
+          "duration"
+        ]
+      }
+    },
+    {
+      "id": "math.mul",
+      "version": 1,
+      "title": "Multiply",
+      "description": "Multiplies two numbers.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "a",
+          "type": "T"
+        },
+        {
+          "id": "b",
+          "type": "T"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "T"
+        }
+      ],
+      "type_variables": {
+        "T": [
+          "integer",
+          "float",
+          "duration"
+        ]
+      }
+    },
+    {
+      "id": "math.min",
+      "version": 1,
+      "title": "Minimum",
+      "description": "Gives the smaller of two numbers.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "a",
+          "type": "T"
+        },
+        {
+          "id": "b",
+          "type": "T"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "T"
+        }
+      ],
+      "type_variables": {
+        "T": [
+          "integer",
+          "float",
+          "duration"
+        ]
+      }
+    },
+    {
+      "id": "math.max",
+      "version": 1,
+      "title": "Maximum",
+      "description": "Gives the larger of two numbers.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "a",
+          "type": "T"
+        },
+        {
+          "id": "b",
+          "type": "T"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "T"
+        }
+      ],
+      "type_variables": {
+        "T": [
+          "integer",
+          "float",
+          "duration"
+        ]
+      }
+    },
+    {
+      "id": "math.div",
+      "version": 1,
+      "title": "Divide",
+      "description": "Divides the first number by the second. The consumer fails on a division by zero.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "a",
+          "type": "float"
+        },
+        {
+          "id": "b",
+          "type": "float"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "float"
+        }
+      ]
+    },
+    {
+      "id": "math.mod",
+      "version": 1,
+      "title": "Remainder",
+      "description": "Gives the remainder of a whole division.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "a",
+          "type": "integer"
+        },
+        {
+          "id": "b",
+          "type": "integer"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "id": "math.round",
+      "version": 1,
+      "title": "Round",
+      "description": "Rounds a number to a number of decimal digits.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "value",
+          "type": "float"
+        },
+        {
+          "id": "digits",
+          "type": "integer",
+          "default": 0
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "float"
+        }
+      ]
+    },
+    {
+      "id": "compare.eq",
+      "version": 1,
+      "title": "Equal",
+      "description": "True when the two values are equal.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "a",
+          "type": "T"
+        },
+        {
+          "id": "b",
+          "type": "T"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": "compare.ne",
+      "version": 1,
+      "title": "Not equal",
+      "description": "True when the two values differ.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "a",
+          "type": "T"
+        },
+        {
+          "id": "b",
+          "type": "T"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": "compare.lt",
+      "version": 1,
+      "title": "Less than",
+      "description": "True when the first value is smaller.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "a",
+          "type": "T"
+        },
+        {
+          "id": "b",
+          "type": "T"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "boolean"
+        }
+      ],
+      "type_variables": {
+        "T": [
+          "integer",
+          "float",
+          "duration",
+          "string",
+          "datetime"
+        ]
+      }
+    },
+    {
+      "id": "compare.le",
+      "version": 1,
+      "title": "Less or equal",
+      "description": "True when the first value is smaller or equal.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "a",
+          "type": "T"
+        },
+        {
+          "id": "b",
+          "type": "T"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "boolean"
+        }
+      ],
+      "type_variables": {
+        "T": [
+          "integer",
+          "float",
+          "duration",
+          "string",
+          "datetime"
+        ]
+      }
+    },
+    {
+      "id": "compare.gt",
+      "version": 1,
+      "title": "Greater than",
+      "description": "True when the first value is larger.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "a",
+          "type": "T"
+        },
+        {
+          "id": "b",
+          "type": "T"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "boolean"
+        }
+      ],
+      "type_variables": {
+        "T": [
+          "integer",
+          "float",
+          "duration",
+          "string",
+          "datetime"
+        ]
+      }
+    },
+    {
+      "id": "compare.ge",
+      "version": 1,
+      "title": "Greater or equal",
+      "description": "True when the first value is larger or equal.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "a",
+          "type": "T"
+        },
+        {
+          "id": "b",
+          "type": "T"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "boolean"
+        }
+      ],
+      "type_variables": {
+        "T": [
+          "integer",
+          "float",
+          "duration",
+          "string",
+          "datetime"
+        ]
+      }
+    },
+    {
+      "id": "logic.and",
+      "version": 1,
+      "title": "And",
+      "description": "True when both inputs are true.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "a",
+          "type": "boolean"
+        },
+        {
+          "id": "b",
+          "type": "boolean"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": "logic.or",
+      "version": 1,
+      "title": "Or",
+      "description": "True when at least one input is true.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "a",
+          "type": "boolean"
+        },
+        {
+          "id": "b",
+          "type": "boolean"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": "logic.not",
+      "version": 1,
+      "title": "Not",
+      "description": "True when the input is false.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "value",
+          "type": "boolean"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": "convert.to_string",
+      "version": 1,
+      "title": "To string",
+      "description": "Writes a value as text. A secret is not accepted: use Reveal secret.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "value",
+          "type": "T"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "text",
+          "type": "string"
+        }
+      ],
+      "type_variables": {
+        "T": [
+          "boolean",
+          "integer",
+          "float",
+          "duration",
+          "datetime",
+          "string"
+        ]
+      }
+    },
+    {
+      "id": "convert.to_integer",
+      "version": 1,
+      "title": "To integer",
+      "description": "Reads a whole number from a text, or cuts the decimals of a number. The consumer fails on a text that is not a number.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "value",
+          "type": "T"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "integer"
+        }
+      ],
+      "type_variables": {
+        "T": [
+          "string",
+          "float",
+          "boolean",
+          "duration"
+        ]
+      }
+    },
+    {
+      "id": "convert.to_float",
+      "version": 1,
+      "title": "To float",
+      "description": "Reads a number from a text. The consumer fails on a text that is not a number.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "value",
+          "type": "T"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "float"
+        }
+      ],
+      "type_variables": {
+        "T": [
+          "string",
+          "integer",
+          "duration"
+        ]
+      }
+    },
+    {
+      "id": "convert.to_boolean",
+      "version": 1,
+      "title": "To boolean",
+      "description": "Reads true or false from a text, or tests a number against zero.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "value",
+          "type": "T"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "boolean"
+        }
+      ],
+      "type_variables": {
+        "T": [
+          "string",
+          "integer",
+          "float"
+        ]
+      }
+    },
+    {
+      "id": "json.parse",
+      "version": 1,
+      "title": "Parse JSON",
+      "description": "Reads a JSON text. The consumer fails on a text that is not JSON.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "text",
+          "type": "string",
+          "widget": "json"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "value",
+          "type": "any"
+        }
+      ]
+    },
+    {
+      "id": "json.get",
+      "version": 1,
+      "title": "JSON value",
+      "description": "Gives the value at a path such as items[0].name.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "value",
+          "type": "any"
+        },
+        {
+          "id": "path",
+          "type": "string"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "value",
+          "type": "any"
+        },
+        {
+          "id": "found",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": "time.now",
+      "version": 1,
+      "title": "Now",
+      "description": "Gives the current date and time in UTC.",
+      "capabilities": [],
+      "data_inputs": [],
+      "data_outputs": [
+        {
+          "id": "value",
+          "type": "datetime"
+        }
+      ]
+    },
+    {
+      "id": "time.format",
+      "version": 1,
+      "title": "Format time",
+      "description": "Writes a date and time as text.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "value",
+          "type": "datetime"
+        },
+        {
+          "id": "format",
+          "type": "string",
+          "default": "%Y-%m-%d %H:%M:%S"
+        },
+        {
+          "id": "timezone",
+          "type": "string",
+          "default": "UTC",
+          "advanced": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "text",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "id": "random.integer",
+      "version": 1,
+      "title": "Random integer",
+      "description": "Gives a random whole number between two limits, both included.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "min",
+          "type": "integer",
+          "default": 0
+        },
+        {
+          "id": "max",
+          "type": "integer"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "value",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "id": "random.string",
+      "version": 1,
+      "title": "Random string",
+      "description": "Gives a random text of a length, made of the characters of an alphabet.",
+      "capabilities": [],
+      "data_inputs": [
+        {
+          "id": "length",
+          "type": "integer",
+          "default": 8
+        },
+        {
+          "id": "alphabet",
+          "type": "string",
+          "default": "abcdefghijklmnopqrstuvwxyz0123456789",
+          "advanced": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "value",
+          "type": "string"
+        }
+      ]
+    }
+  ]
+}

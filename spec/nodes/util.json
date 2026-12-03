@@ -1,0 +1,46 @@
+{
+  "category": "util",
+  "nodes": [
+    {
+      "id": "util.log",
+      "version": 1,
+      "title": "Log",
+      "description": "Writes a line to the log of the run.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": ["then"] },
+      "data_inputs": [
+        { "id": "message", "type": "string" },
+        {
+          "id": "level",
+          "type": "string",
+          "widget": "enum",
+          "values": ["debug", "info", "warning", "error"],
+          "default": "info"
+        }
+      ],
+      "data_outputs": []
+    },
+    {
+      "id": "util.set_output",
+      "version": 1,
+      "title": "Set output",
+      "description": "Stores a named value that is shown in the report of the run.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": ["then"] },
+      "data_inputs": [
+        { "id": "name", "type": "string" },
+        { "id": "value", "type": "T" }
+      ],
+      "data_outputs": []
+    },
+    {
+      "id": "util.reveal_secret",
+      "version": 1,
+      "title": "Reveal secret",
+      "description": "Turns a secret into a plain string. From then on the value is not masked; a server can forbid this node.",
+      "capabilities": [],
+      "data_inputs": [{ "id": "secret", "type": "secret" }],
+      "data_outputs": [{ "id": "text", "type": "string" }]
+    }
+  ]
+}

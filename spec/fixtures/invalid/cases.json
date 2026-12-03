@@ -106,6 +106,28 @@
     }
   },
   {
+    "schema": "node-descriptor.schema.json#/$defs/dataPin",
+    "reason": "an enum pin of a descriptor has no values",
+    "document": { "id": "button", "type": "string", "widget": "enum", "default": "left" }
+  },
+  {
+    "schema": "node-descriptor.schema.json#/$defs/dataPin",
+    "reason": "a pin of a descriptor has a type variable inside a list of lists",
+    "document": { "id": "items", "type": "list<list<T>>" }
+  },
+  {
+    "schema": "node-descriptor.schema.json#/$defs/descriptor",
+    "reason": "a descriptor has no description",
+    "document": {
+      "id": "web.click",
+      "version": 1,
+      "title": "Click",
+      "capabilities": ["browser"],
+      "data_inputs": [],
+      "data_outputs": []
+    }
+  },
+  {
     "schema": "report.schema.json#/$defs/span",
     "reason": "a span that ran has no times",
     "document": {

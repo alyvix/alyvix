@@ -1,0 +1,227 @@
+{
+  "category": "flow",
+  "nodes": [
+    {
+      "id": "flow.start",
+      "version": 1,
+      "title": "Start",
+      "description": "Where an event graph begins. Each event graph has exactly one.",
+      "capabilities": [],
+      "exec": { "inputs": [], "outputs": ["then"] },
+      "data_inputs": [],
+      "data_outputs": []
+    },
+    {
+      "id": "flow.function_entry",
+      "version": 1,
+      "title": "Function entry",
+      "description": "Where a function begins. Its data outputs are the inputs of the function.",
+      "capabilities": [],
+      "exec": { "inputs": [], "outputs": ["then"] },
+      "data_inputs": [],
+      "data_outputs": [],
+      "dynamic_pins": "function_inputs_as_outputs"
+    },
+    {
+      "id": "flow.return",
+      "version": 1,
+      "title": "Return",
+      "description": "Ends a function. Its data inputs are the outputs of the function.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": [] },
+      "data_inputs": [],
+      "data_outputs": [],
+      "dynamic_pins": "function_outputs_as_inputs"
+    },
+    {
+      "id": "flow.call_function",
+      "version": 1,
+      "title": "Call function",
+      "description": "Runs a function of the test case. Its pins are the inputs and outputs of that function; timeout_ms is the time budget of the whole call.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": ["then", "on_failure"] },
+      "data_inputs": [],
+      "data_outputs": [{ "id": "measure", "type": "measure" }],
+      "dynamic_pins": "function_signature",
+      "config_schema": {
+        "type": "object",
+        "properties": { "function": { "type": "string", "description": "Id of the function." } },
+        "required": ["function"],
+        "additionalProperties": false
+      },
+      "measurable": true,
+      "timeout": true
+    },
+    {
+      "id": "flow.if",
+      "version": 1,
+      "title": "If",
+      "description": "Continues on one of two outputs, depending on a condition.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": ["true", "false"] },
+      "data_inputs": [{ "id": "condition", "type": "boolean" }],
+      "data_outputs": []
+    },
+    {
+      "id": "flow.switch",
+      "version": 1,
+      "title": "Switch",
+      "description": "Continues on the output whose case is equal to the value, or on default.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": ["default"] },
+      "data_inputs": [{ "id": "value", "type": "string" }],
+      "data_outputs": [],
+      "dynamic_pins": "config_cases_as_exec_outputs",
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "cases": {
+            "description": "One execution output for each case, named case_0, case_1 and so on.",
+            "type": "array",
+            "items": { "type": "string" },
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        },
+        "required": ["cases"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "flow.sequence",
+      "version": 1,
+      "title": "Sequence",
+      "description": "Runs its outputs one after the other, named then_0, then_1 and so on.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": [] },
+      "data_inputs": [],
+      "data_outputs": [],
+      "dynamic_pins": "config_count_as_exec_outputs",
+      "config_schema": {
+        "type": "object",
+        "properties": { "count": { "type": "integer", "minimum": 2 } },
+        "required": ["count"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "flow.for_each",
+      "version": 1,
+      "title": "For each",
+      "description": "Runs the body once for each item of a list. The index is the iteration key of the measures inside.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": ["body", "completed"] },
+      "data_inputs": [{ "id": "items", "type": "list<T>" }],
+      "data_outputs": [
+        { "id": "item", "type": "T" },
+        { "id": "index", "type": "integer" }
+      ]
+    },
+    {
+      "id": "flow.for_range",
+      "version": 1,
+      "title": "For range",
+      "description": "Runs the body for each whole number from start up to, but not including, end.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": ["body", "completed"] },
+      "data_inputs": [
+        { "id": "start", "type": "integer", "default": 0 },
+        { "id": "end", "type": "integer" },
+        { "id": "step", "type": "integer", "default": 1, "advanced": true }
+      ],
+      "data_outputs": [{ "id": "index", "type": "integer" }]
+    },
+    {
+      "id": "flow.while",
+      "version": 1,
+      "title": "While",
+      "description": "Runs the body while the condition is true. It fails when the highest number of iterations is passed.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": ["body", "completed", "on_failure"] },
+      "data_inputs": [
+        { "id": "condition", "type": "boolean" },
+        { "id": "max_iterations", "type": "integer", "default": 1000, "advanced": true }
+      ],
+      "data_outputs": [{ "id": "index", "type": "integer" }]
+    },
+    {
+      "id": "flow.break_loop",
+      "version": 1,
+      "title": "Break loop",
+      "description": "Leaves the nearest loop; the flow continues on its completed output.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": [] },
+      "data_inputs": [],
+      "data_outputs": []
+    },
+    {
+      "id": "flow.try",
+      "version": 1,
+      "title": "Try",
+      "description": "Runs the body; on a failure inside it runs on_error; in both cases it then runs finally.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": ["body", "on_error", "finally"] },
+      "data_inputs": [],
+      "data_outputs": [
+        { "id": "error_code", "type": "string" },
+        { "id": "error_message", "type": "string" }
+      ]
+    },
+    {
+      "id": "flow.fail",
+      "version": 1,
+      "title": "Fail",
+      "description": "Stops the graph with a failure and a message.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": [] },
+      "data_inputs": [
+        { "id": "message", "type": "string" },
+        { "id": "code", "type": "string", "default": "user_failure", "advanced": true }
+      ],
+      "data_outputs": []
+    },
+    {
+      "id": "flow.delay",
+      "version": 1,
+      "title": "Delay",
+      "description": "Waits for a fixed time.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": ["then"] },
+      "data_inputs": [{ "id": "duration", "type": "duration", "widget": "duration" }],
+      "data_outputs": []
+    },
+    {
+      "id": "flow.comment",
+      "version": 1,
+      "title": "Comment",
+      "description": "A text box on the canvas.",
+      "capabilities": [],
+      "data_inputs": [],
+      "data_outputs": [],
+      "config_schema": {
+        "type": "object",
+        "properties": { "text": { "type": "string" } },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "editor_only": true
+    },
+    {
+      "id": "flow.reroute",
+      "version": 1,
+      "title": "Reroute",
+      "description": "A point that an edge passes through, to keep a large graph readable. The config says whether it carries an execution edge or a data edge.",
+      "capabilities": [],
+      "exec": { "inputs": ["in"], "outputs": ["then"] },
+      "data_inputs": [{ "id": "value", "type": "T", "optional": true }],
+      "data_outputs": [{ "id": "value", "type": "T" }],
+      "config_schema": {
+        "type": "object",
+        "properties": { "kind": { "enum": ["exec", "data"] } },
+        "required": ["kind"],
+        "additionalProperties": false
+      },
+      "editor_only": true
+    }
+  ]
+}
