@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# Native module copied next to the sources by an editable install
+/alyvix/_native*.pyd
+/alyvix/_native*.so
+/alyvix/_native*.dylib
+
+# Build output
+target/
+dist/
+build/

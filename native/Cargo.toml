@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[workspace]
+resolver = "3"
+members = [
+    "crates/alyvix-format",
+    "crates/alyvix-imgstore",
+    "crates/alyvix-py",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+# abi3-py312: one extension module for every Python from 3.12 on.
+pyo3 = { version = "0.30.1", features = ["abi3-py312"] }

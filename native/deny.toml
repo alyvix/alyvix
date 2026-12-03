@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Rules for the Rust dependencies, checked with `cargo deny check`.
+
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+# Licenses that can be combined with GPL-3.0-or-later. A new license is added here only after
+# checking it against the GNU license list.
+allow = [
+    "Apache-2.0",
+    # The exception only adds permissions; used by a build-time dependency of PyO3.
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# The crates of this workspace are not published; their license is set in the workspace.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "alyvix-alpha"
+description = "Web monitoring and automation with performance measures"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+# The version is read from the Cargo workspace (native/Cargo.toml).
+dynamic = ["version"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Topic :: Software Development :: Testing",
+    "Topic :: System :: Monitoring",
+]
+
+[project.scripts]
+alyvix = "alyvix.cli:main"
+
+[dependency-groups]
+dev = [
+    "mypy==2.4.1",
+    "pip-audit==2.10.1",
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+]
+
+[tool.maturin]
+manifest-path = "native/crates/alyvix-py/Cargo.toml"
+module-name = "alyvix._native"
+python-source = "."
+include = [{ path = "LICENSE", format = "sdist" }]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["native"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "S", "C4", "PTH", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests use plain asserts and start the command line as a child process.
+"tests/*" = ["S101", "S603"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["alyvix", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

@@ -1,0 +1,111 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUST_SETUP: rustup toolchain install stable --no-self-update --profile minimal --component clippy,rustfmt && rustup default stable
+
+jobs:
+  rust:
+    name: Rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The bindings crate needs a Python interpreter to build.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the Rust toolchain
+        run: ${{ env.RUST_SETUP }}
+      - name: Format
+        run: cargo fmt --manifest-path native/Cargo.toml --all --check
+      - name: Lint
+        run: cargo clippy --manifest-path native/Cargo.toml --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --manifest-path native/Cargo.toml --locked
+
+  rust-dependencies:
+    name: Rust licenses and advisories
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: native/Cargo.toml
+
+  python:
+    name: Python ${{ matrix.python }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the Rust toolchain
+        run: ${{ env.RUST_SETUP }}
+      - name: Install the package and the development tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --group dev -e .
+      - name: Format
+        run: ruff format --check .
+      - name: Lint
+        run: ruff check .
+      - name: Types
+        run: mypy
+      - name: Test
+        run: pytest
+      - name: Advisories
+        run: pip-audit --local --skip-editable
+
+  wheel:
+    name: Wheel in a new virtual environment (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the Rust toolchain
+        run: ${{ env.RUST_SETUP }}
+      - name: Build the wheel
+        run: python -m pip wheel . --no-deps -w dist
+      - name: Install only the wheel in a new virtual environment and run the command line
+        run: |
+          python -m venv "$RUNNER_TEMP/fresh"
+          if [ -d "$RUNNER_TEMP/fresh/Scripts" ]; then bin="$RUNNER_TEMP/fresh/Scripts"; else bin="$RUNNER_TEMP/fresh/bin"; fi
+          "$bin/python" -m pip install --no-index --find-links dist alyvix-alpha
+          # Another folder, so that nothing is imported from the source tree.
+          cd "$RUNNER_TEMP"
+          "$bin/alyvix" --version
+          "$bin/python" -m alyvix --version

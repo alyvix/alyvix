@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[package]
+name = "alyvix-imgstore"
+description = "Codec of the Alyvix screenshot store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true

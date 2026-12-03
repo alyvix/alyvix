@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[package]
+name = "alyvix-py"
+description = "Python bindings of the Alyvix native crates: the alyvix._native module"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+# The library is a Python extension: it has no Rust test or doc test of its own.
+test = false
+doctest = false
+
+[dependencies]
+pyo3.workspace = true
