@@ -13,6 +13,7 @@ nodes/       the descriptor of every node type, one file for each category
 fixtures/    examples: valid test cases and reports, messages of a session, and documents that
              must be refused
 session-protocol.md   how a host (editor, server) talks to the runtime process
+imgstore.md           the byte layout of the screenshot store (.axs)
 ```
 
 ## Archives and schemas
@@ -188,7 +189,7 @@ them:
   archive writer exists.
 - `assets/screenshots/index.json` of `portal_login` names the store `definition.axs`, and the
   report names a frame of `screenshots/run.axs`. The store files are added with the screenshot
-  codec.
+  codec. Two small stores that follow `imgstore.md` are already in `fixtures/imgstore/`.
 
 ## Checking
 
