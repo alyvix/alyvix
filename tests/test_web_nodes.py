@@ -343,6 +343,8 @@ def test_follow_href_only_clicks_an_element_without_an_address_to_follow(
         [
             goto(site, "/menu"),
             step("click", "web.click", locator=css(target), follow_href=True),
+            # The browser runs the script of a `javascript:` link some time after the click.
+            step("out", "web.assert_text", locator=css("#out"), expected=out, match="equals"),
             script("seen", "[location.pathname, out.textContent]"),
         ],
         ["seen.result => r"],
