@@ -15,12 +15,18 @@
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
+from typing import Final
+from urllib.parse import quote, quote_plus
 
 from alyvix.spec import validator_for
 
 _LOCATOR = "common.schema.json#/$defs/locator"
+# A secret shorter than this is not looked for inside texts: a text of one or two letters is
+# in almost every text, and hiding it everywhere would leave nothing readable.
+MIN_MASKED_CHARACTERS: Final = 4
+MASK: Final = "***"
 _TYPE = re.compile(r"list<(?P<item>[a-z]+)>|map<string,(?P<value>[a-z]+)>|(?P<scalar>[a-z]+)")
 # A place of a template: `${name}` with an identifier inside.
 TEMPLATE_NAME = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -41,13 +47,34 @@ class Secret:
         return "Secret(***)"
 
     def __str__(self) -> str:
-        return "***"
+        return MASK
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Secret) and other._text == self._text
 
     def __hash__(self) -> int:
         return hash(self._text)
+
+
+def masker(secrets: Iterable[str]) -> Callable[[str], str]:
+    """A function that writes `***` in place of the texts of `secrets` wherever they are in a
+    text: as they are, in any case of their letters, and encoded as in a URL.
+
+    A secret shorter than `MIN_MASKED_CHARACTERS` (also an empty one) is left out. The longest
+    secret is looked for first, so a secret inside another one leaves nothing behind.
+    """
+    forms = {
+        form
+        for secret in secrets
+        if len(secret) >= MIN_MASKED_CHARACTERS
+        for form in (secret, quote(secret, safe=""), quote_plus(secret))
+    }
+    if not forms:
+        return lambda text: text
+    pattern = re.compile(
+        "|".join(re.escape(form) for form in sorted(forms, key=len, reverse=True)), re.IGNORECASE
+    )
+    return lambda text: pattern.sub(MASK, text)
 
 
 class TypeMismatch(ValueError):

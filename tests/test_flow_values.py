@@ -1,13 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Values of the type system at run time: type checks, text form, string templates."""
+"""Values of the type system at run time: type checks, text form, string templates, and the
+mask of the texts of secrets."""
 
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from alyvix.flow import Secret, TypeMismatch, convert, render, to_text
+from alyvix.flow import Secret, TypeMismatch, convert, masker, render, to_text
 
 NOON = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
 
@@ -123,3 +124,23 @@ def test_a_template_fills_its_places() -> None:
     )
     assert render("no place", values.__getitem__) == "no place"
     assert render("Bearer ${key}", values.__getitem__) == Secret("Bearer hunter2")
+
+
+def test_the_mask_hides_a_secret_in_any_case_and_as_a_url_writes_it() -> None:
+    mask = masker(["P@ss w0rd!"])
+    assert mask("typed P@ss w0rd! then p@SS W0RD! again") == "typed *** then *** again"
+    assert mask("/login?pw=P%40ss%20w0rd%21") == "/login?pw=***"
+    assert mask("pw=p%40ss+w0rd%21&next=1") == "pw=***&next=1"
+    assert mask("nothing to hide") == "nothing to hide"
+
+
+def test_the_mask_takes_the_longest_secret_first() -> None:
+    mask = masker(["word", "password1"])
+    assert mask("my password1 is a word") == "my *** is a ***"
+
+
+def test_a_secret_too_short_to_look_for_is_left_out_of_the_mask() -> None:
+    # Hiding every "a" or every empty text would leave nothing readable.
+    mask = masker(["", "a", "abc", "abcd"])
+    assert mask("a cat, abc and abcd") == "a cat, abc and ***"
+    assert masker([""])("") == ""

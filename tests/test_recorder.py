@@ -99,6 +99,7 @@ def record(testcase: dict[str, Any], *, secrets: dict[str, str] | None = None) -
         _DESCRIPTORS,
         name="case",
         emit=lambda event, line: events.append((event, line[_EVENT_KEYS[event]])),
+        secrets=(secrets or {}).values(),
         clock=lambda: now[0],
     )
 
@@ -884,6 +885,51 @@ def test_a_value_that_is_too_long_is_cut() -> None:
     (line,) = done.recorder.values
     assert line["truncated"] is True
     assert len(line["value"]) == MAX_VALUE_CHARACTERS
+
+
+def test_a_secret_given_back_as_a_text_is_masked_in_every_line_and_event() -> None:
+    hidden = "Hunter2-Secret"
+    reveal = node("reveal", "util.reveal_secret", inputs={"secret": {"param": "password"}})
+    # Without the mask the JSON text of the value would be cut after 7 characters of the
+    # secret: the mask comes first, so nothing of the secret stays.
+    padding = "x" * (MAX_VALUE_CHARACTERS - 8)
+    template = padding + "${text}" + "y" * 20
+    long_text = node("long_text", "string.format", inputs={"template": template})
+    said = node("said", "string.format", inputs={"template": "The page shows ${text} now."})
+    f = function(
+        [ENTRY, said, node("fail", "flow.fail", inputs={"code": "wrong"})],
+        ["entry.then -> fail", "reveal.text => said.text", "said.text => fail.message"],
+    )
+    f["nodes"].append(reveal)
+    main = chain(
+        node("log", "util.log", inputs={"level": "info"}),
+        node("long", "util.set_output", inputs={"name": "long"}),
+        call(),
+        edges=[
+            "reveal.text => said.text",
+            "said.text => log.message",
+            "reveal.text => long_text.text",
+            "long_text.text => long.value",
+        ],
+    )
+    main["nodes"].extend([reveal, said, long_text])
+    parameters = [{"name": "password", "type": "secret"}]
+    done = record(
+        document(main, parameters=parameters, functions={"f": f}),
+        secrets={"password": hidden},
+    )
+    assert done.recorder.logs[0]["message"] == "The page shows *** now."
+    (stored,) = done.recorder.values
+    assert stored["truncated"] is True
+    assert stored["value"].endswith("x***yyyy")
+    call_span = done.span("A function")
+    assert call_span["error_message"] == "The page shows *** now."
+    assert call_span["error_code"] == "wrong"
+    assert ("log", "The page shows *** now.") in done.events
+    assert hidden[:3].lower() not in repr([done.recorder.spans, done.recorder.values]).lower()
+    assert hidden[:3].lower() not in repr(done.recorder.logs).lower()
+    # The run itself still knows what the page gave: only what leaves it is masked.
+    assert done.result.error_message == f"The page shows {hidden} now."
 
 
 def test_what_json_cannot_hold_is_left_out_of_a_stored_value() -> None:

@@ -15,9 +15,18 @@ from alyvix.flow.interpreter import (
 )
 from alyvix.flow.program import Graph, Pin, Program, compile_testcase
 from alyvix.flow.validation import Issue, capabilities, check, validate
-from alyvix.flow.values import Secret, TypeMismatch, convert, render, to_text
+from alyvix.flow.values import (
+    MIN_MASKED_CHARACTERS,
+    Secret,
+    TypeMismatch,
+    convert,
+    masker,
+    render,
+    to_text,
+)
 
 __all__ = [
+    "MIN_MASKED_CHARACTERS",
     "Graph",
     "Implementation",
     "Interpreter",
@@ -38,6 +47,7 @@ __all__ = [
     "check",
     "compile_testcase",
     "convert",
+    "masker",
     "render",
     "to_text",
     "validate",

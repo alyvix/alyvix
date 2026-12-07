@@ -17,17 +17,20 @@ The tree of spans:
 
 The status of a span that holds others is `failed` when something inside failed and the
 failure was not handled, else what its own limits say, else the worst status inside.
+
+The texts of a secret of the run never leave the recorder: every line it keeps and every event
+it sends has `***` in their place, also where a page gave the value back as a plain text.
 """
 
 import json
 import math
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
-from alyvix.flow import NodeFailure, Observer, Position, Program, RunResult, Secret
+from alyvix.flow import NodeFailure, Observer, Position, Program, RunResult, Secret, masker
 from alyvix.flow.program import Graph, Group, Node, PinReference
 
 # From best to worst. A span that holds a timed out span is failed, not timed out.
@@ -39,6 +42,13 @@ _CALL: Final = "flow.call_function"
 _SCOPE_BEGIN: Final = "perf.scope_begin"
 # The JSON text of a stored value is cut at this length.
 MAX_VALUE_CHARACTERS: Final = 65536
+# The members of a line of the report whose form the schema fixes: names of the program,
+# identifiers of the test case, error codes. They hold no text of the run, so they are not
+# masked (a secret inside them would break their form). Every other member is masked, also
+# one that a later version adds; in `ref` only the name of a detail is a text.
+_NOT_TEXT: Final = frozenset(
+    {"kind", "ref", "status", "timing_source", "error_code", "type", "source", "level"}
+)
 
 type Record = dict[str, Any]
 type Emit = Callable[[str, Record], None]
@@ -92,10 +102,13 @@ class SpanRecorder(Observer):
         *,
         name: str,
         emit: Emit | None = None,
+        secrets: Iterable[str] = (),
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """`name` is the name of the test case, which the run span takes. `emit` gets every
-        event when it happens: `span.started`, `span.finished`, `value.changed`, `log`."""
+        event when it happens: `span.started`, `span.finished`, `value.changed`, `log`.
+        `secrets` are the texts of the secret parameters of the run."""
+        self._mask = masker(secrets)
         self._program = program
         self._descriptors = descriptors
         self._name = name
@@ -117,6 +130,10 @@ class SpanRecorder(Observer):
         # call that was not executed, and the span of a group that was not entered.
         self._skipped_calls: dict[_Stack, tuple[int, bool]] = {}
         self._skipped_groups: dict[tuple[_Stack, str], int] = {}
+
+    def mask(self, text: str) -> str:
+        """The text with `***` in place of each secret of the run."""
+        return self._mask(text)
 
     @property
     def state(self) -> int:
@@ -284,8 +301,7 @@ class SpanRecorder(Observer):
             "message": message,
             "span_id": self._span_id(position),
         }
-        self.logs.append(record)
-        self._send("log", record)
+        self._keep(self.logs, "log", record)
 
     def node_timed(self, position: Position, duration_ms: float) -> None:
         span = self._nodes.get((position.call_stack, position.node))
@@ -323,7 +339,7 @@ class SpanRecorder(Observer):
             "start_offset_us": max(0, round(offset)),
         }
         self._next_id += 1
-        self._send("span.started", dict(record))
+        self._send("span.started", record)
         status = "ok"
         if critical_ms is not None and duration_ms > critical_ms:
             status = "critical"
@@ -346,8 +362,7 @@ class SpanRecorder(Observer):
             "level": level if level in _LOG_LEVELS else "info",
             "message": message,
         }
-        self.logs.append(record)
-        self._send("log", record)
+        self._keep(self.logs, "log", record)
 
     # What the nodes ask ----------------------------------------------------------------------
 
@@ -408,7 +423,7 @@ class SpanRecorder(Observer):
             settings.get("warning_ms", defaults.get("warning_ms")),
             settings.get("critical_ms", defaults.get("critical_ms")),
         )
-        self._send("span.started", dict(record))
+        self._send("span.started", record)
         if parent is not None:
             parent.children += 1
         return span
@@ -480,12 +495,37 @@ class SpanRecorder(Observer):
         self._skipped_groups.clear()
 
     def _publish(self, record: Record) -> None:
-        self.spans.append(record)
-        self._send("span.finished", record)
+        self._keep(self.spans, "span.finished", record)
+
+    def _keep(self, lines: list[Record], event: str, record: Record) -> None:
+        """Add a line of the report, with the secrets masked in its texts, and send it."""
+        record.update(self._hidden(record))
+        lines.append(record)
+        self._send(event, record)
 
     def _send(self, event: str, record: Record) -> None:
         if self._emit is not None:
-            self._emit(event, record)
+            # A copy: the record of a span that has started still changes.
+            self._emit(event, self._hidden(record))
+
+    def _hidden(self, record: Record) -> Record:
+        """A copy of a line of the report with `***` in place of each secret in its texts."""
+        hidden = {
+            key: value if key in _NOT_TEXT else self._masked(value) for key, value in record.items()
+        }
+        ref = record.get("ref", {})
+        if "detail" in ref:
+            hidden["ref"] = {**ref, "detail": self.mask(ref["detail"])}
+        return hidden
+
+    def _masked(self, value: object) -> object:
+        if isinstance(value, str):
+            return self.mask(value)
+        if isinstance(value, list):
+            return [self._masked(item) for item in value]
+        if isinstance(value, dict):
+            return {self.mask(str(key)): self._masked(item) for key, item in value.items()}
+        return value
 
     # Places ----------------------------------------------------------------------------------
 
@@ -590,14 +630,14 @@ class SpanRecorder(Observer):
             "kind": kind,
             "name": name,
             "type": type_,
-            "value": _plain(value),
+            # Masked before it is cut: a cut in the middle of a secret would leave its start.
+            "value": self._masked(_plain(value)),
         }
         text = json.dumps(record["value"], ensure_ascii=False)
         if len(text) > MAX_VALUE_CHARACTERS:
             record["value"] = text[:MAX_VALUE_CHARACTERS]
             record["truncated"] = True
-        self.values.append(record)
-        self._send("value.changed", record)
+        self._keep(self.values, "value.changed", record)
 
 
 def _enabled(settings: Mapping[str, Any] | None) -> bool:
