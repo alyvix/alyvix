@@ -49,6 +49,7 @@ PAGES = {
         catch (error) {}
         </script><button id="go" onclick="document.body.append('done')">Go</button>""",
 }
+NO_SANDBOX = ("warning", "The browser was started without its sandbox.")
 DELAYS = {"/slow": 0.25, "/never": 2.0}
 
 
@@ -108,8 +109,9 @@ def test_the_browser_starts_when_a_page_is_first_needed(
     assert info is not None
     assert (info["engine"], info["headless"]) == ("chromium", True)
     assert info["viewport"] == {"width": 1280, "height": 720}
-    assert logs == [("info", f"Browser started: chromium {info['version']}, headless.")]
-    assert session.sandboxed
+    # Where the sandbox of the browser cannot start, the log says so before this line.
+    assert logs[-1] == ("info", f"Browser started: chromium {info['version']}, headless.")
+    assert logs[:-1] == [] if session.sandboxed else [NO_SANDBOX]
 
 
 def test_the_settings_of_the_test_case_are_those_of_the_browser(site: str) -> None:
@@ -184,7 +186,7 @@ def test_the_browser_starts_without_its_sandbox_when_it_must_and_says_so(
     launcher = _NoSandbox()
     assert session._launch(launcher) is launcher.browser
     assert launcher.calls == [True, False]
-    assert logs == [("warning", "The browser was started without its sandbox.")]
+    assert logs == [NO_SANDBOX]
     assert not session.sandboxed
 
 
@@ -443,8 +445,9 @@ def test_a_web_node_gives_a_span_on_the_clock_of_the_browser(site: str) -> None:
     assert span["attributes"] == {"url": site + "/slow"}
     assert 240_000 <= span["duration_us"] <= span["wall_us"]
     assert recorder.exit == "ok"
-    assert [(line["source"], line["level"]) for line in recorder.logs] == [("runtime", "info")]
-    assert recorder.logs[0]["message"].startswith("Browser started: chromium ")
+    assert {line["source"] for line in recorder.logs} == {"runtime"}
+    assert recorder.logs[-1]["level"] == "info"
+    assert recorder.logs[-1]["message"].startswith("Browser started: chromium ")
 
 
 def test_a_test_case_can_ask_for_the_clock_of_the_program(site: str) -> None:

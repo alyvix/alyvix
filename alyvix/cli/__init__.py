@@ -26,8 +26,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     install.add_argument(
         "engines",
         nargs="*",
-        choices=browsers.ENGINES,
-        default=["chromium"],
         metavar="BROWSER",
         help="chromium (the default), firefox or webkit.",
     )
@@ -38,7 +36,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     arguments = parser.parse_args(argv)
     if arguments.command == "browsers":
-        if browsers.install(arguments.engines, with_deps=arguments.with_deps):
+        engines = arguments.engines or ["chromium"]
+        unknown = [engine for engine in engines if engine not in browsers.ENGINES]
+        if unknown:
+            install.error(f"unknown browser: {', '.join(unknown)}")
+        if browsers.install(engines, with_deps=arguments.with_deps):
             return 0
         print("The browsers could not be installed.", file=sys.stderr)
         return 1
