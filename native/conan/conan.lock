@@ -8,6 +8,7 @@
         "leptonica/1.87.0#e7b999f77912d1efc51326480753f6f1%1778066844.466"
     ],
     "build_requires": [
+        "ninja/1.13.2#c8c5dc2a52ed6e4e42a66d75b4717ceb%1764096931.974",
         "cmake/3.31.8#dd6e07c418afc4b30cb1c21584dccc49%1750223587.75"
     ],
     "python_requires": [],
