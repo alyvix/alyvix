@@ -1,0 +1,665 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""The interpreter: it follows the execution edges of a test case and gives the nodes their
+values.
+
+One run has one flow of execution, in the thread that calls `Interpreter.run`. Only
+`request_stop` and `request_break` may be called from another thread.
+
+The implementation of a node type is a function that takes a `NodeContext`. It reads its
+inputs, sets its outputs and returns the id of the execution output where the flow goes on
+(`None`: the flow of this branch ends here). It raises `NodeFailure` when the node fails.
+"""
+
+import copy
+import logging
+import threading
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Final, Literal
+
+from alyvix.flow.errors import (
+    BreakLoop,
+    Interrupted,
+    NodeFailure,
+    NodeTimeout,
+    ProgramError,
+    Return,
+    UnhandledFailure,
+)
+from alyvix.flow.program import EVENT_GRAPHS, Graph, Group, Named, Node, PinReference, Program
+from alyvix.flow.values import TypeMismatch, convert, render
+from alyvix.testcase.migrations import JsonObject
+
+_LOG = logging.getLogger(__name__)
+
+# Function calls open inside each other. Recursion is refused by the validation; this keeps a
+# test case that was not validated from using up the stack of the process.
+MAX_CALL_DEPTH: Final = 32
+
+_REQUIRED: Final = object()
+# The outputs where the flow goes on after a failure of a node with `on_failure: continue`.
+_NORMAL_OUTPUTS: Final = ("then", "completed")
+
+type Implementation = Callable[["NodeContext"], str | None]
+type IterationKey = int | str
+type _Request = Literal["stop", "break"]
+
+
+@dataclass(frozen=True)
+class Position:
+    """Where the flow is."""
+
+    graph: str
+    node: str
+    # The `flow.call_function` nodes that lead here, outermost first, as (graph, node).
+    call_stack: tuple[PinReference, ...]
+    # Loop keys from the outermost loop inwards.
+    iteration: tuple[IterationKey, ...]
+
+
+class Observer:
+    """What a run tells its surroundings. Every method does nothing here: a recorder of
+    measures, a debugger or a log overrides the ones it needs. A pure node is not announced:
+    it is a part of the node that reads it."""
+
+    def before_node(self, position: Position) -> None:
+        """The flow reached a node. A debugger may wait here."""
+
+    def after_node(self, position: Position, failure: NodeFailure | None) -> None:
+        """The node is over. `failure` is its own failure, or one from inside it (the body of
+        a loop, a function that was called), also when the failure is handled."""
+
+    def variable_changed(self, position: Position, name: str, kind: str, value: object) -> None:
+        """A variable got a value."""
+
+    def log(self, position: Position, level: str, message: str) -> None:
+        """A line of the run log, written by a node."""
+
+
+@dataclass(frozen=True)
+class RunResult:
+    """How a run ended. Without an error code the run is complete and nothing failed
+    unhandled."""
+
+    error_code: str | None = None
+    error_message: str | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.error_code is None
+
+
+@dataclass(frozen=True)
+class _DataInput:
+    type: str
+    has_default: bool
+    default: object
+
+
+@dataclass(frozen=True)
+class _NodeType:
+    """What the interpreter needs from a descriptor, with the implementation."""
+
+    pure: bool
+    exec_outputs: frozenset[str]
+    inputs: Mapping[str, _DataInput]
+    run: Implementation
+
+
+@dataclass
+class _Frame:
+    """One event graph that runs, or one call of a function."""
+
+    graph: Graph
+    call_stack: tuple[PinReference, ...] = ()
+    iteration: tuple[IterationKey, ...] = ()
+    loops: int = 0
+    arguments: dict[str, object] = field(default_factory=dict)
+    variables: dict[str, object] = field(default_factory=dict)
+    # Outputs of the nodes with execution pins, from their last execution.
+    outputs: dict[str, dict[str, object]] = field(default_factory=dict)
+    # End of the time budget of the function call, on the monotonic clock.
+    deadline: float | None = None
+    # The group the flow is in, and the end of its budget.
+    group: Group | None = None
+    group_deadline: float | None = None
+
+
+class Interpreter:
+    """Runs a test case once: `main`, then `fail` after an unhandled failure, then `exit`."""
+
+    def __init__(
+        self,
+        program: Program,
+        descriptors: Mapping[str, Mapping[str, Any]],
+        implementations: Mapping[str, Implementation],
+        *,
+        arguments: Mapping[str, object] | None = None,
+        secrets: Mapping[str, str] | None = None,
+        observer: Observer | None = None,
+    ) -> None:
+        """`arguments` and `secrets` are the values of the parameters as JSON gives them.
+        Raises `ProgramError` when they do not fit the parameters of the test case."""
+        self._program = program
+        self._descriptors = descriptors
+        self._implementations = implementations
+        self._observer = observer if observer is not None else Observer()
+        self._parameters = _parameter_values(program, arguments or {}, secrets or {})
+        self._variables = _defaults(program.variables)
+        self._types: dict[str, _NodeType | None] = {}
+        self._lock = threading.Lock()
+        self._wake = threading.Event()
+        self._phase = EVENT_GRAPHS[0]
+        self._requests: dict[str, _Request] = {}
+
+    def request_stop(self) -> None:
+        """End the event graph that is running and go to `exit`. Safe from any thread."""
+        self._request("stop")
+
+    def request_break(self) -> None:
+        """End the event graph that is running as a failure: `main` goes to `fail`, then
+        `exit`. Safe from any thread."""
+        self._request("break")
+
+    def run(self) -> RunResult:
+        first = self._event("main")
+        if first is not None and first.code != "stop_requested":
+            self._event("fail")
+        last = self._event("exit")
+        failure = first if first is not None else last
+        return RunResult() if failure is None else RunResult(failure.code, failure.message)
+
+    # Stop and break ------------------------------------------------------------------------
+
+    def _request(self, kind: _Request) -> None:
+        # A request belongs to the event graph that runs when it arrives. If that graph ends
+        # before it sees the request, the request is void: `exit` is never skipped by a stop
+        # that was meant for `main`.
+        with self._lock:
+            self._requests.setdefault(self._phase, kind)
+            self._wake.set()
+
+    def _check_interrupt(self) -> None:
+        with self._lock:
+            kind = self._requests.get(self._phase)
+        if kind is not None:
+            raise Interrupted(kind)
+
+    def _wait(self, milliseconds: float) -> None:
+        if self._wake.wait(max(milliseconds, 0.0) / 1000):
+            self._check_interrupt()
+
+    # Flow of execution ---------------------------------------------------------------------
+
+    def _event(self, name: str) -> NodeFailure | None:
+        with self._lock:
+            self._phase = name
+            self._wake.clear()
+        graph = self._program.events[name]
+        try:
+            self._run_chain(_Frame(graph), graph.entry)
+        except UnhandledFailure as unhandled:
+            return unhandled.failure
+        except Interrupted as interrupted:
+            return NodeFailure(f"{interrupted.kind}_requested", "The run was ended on request.")
+        return None
+
+    def _run_chain(self, frame: _Frame, node_id: str | None) -> None:
+        """Run a node and the nodes after it, until an execution output has no edge."""
+        graph = frame.graph
+        while node_id is not None:
+            self._check_interrupt()
+            node = graph.nodes[node_id]
+            self._enter_group(frame, node_id)
+            position = Position(graph.id, node_id, frame.call_stack, frame.iteration)
+            self._observer.before_node(position)
+            failure: NodeFailure | None = None
+            output: str | None = None
+            try:
+                output = self._execute(frame, node, position)
+            except NodeFailure as raised:
+                failure = raised
+                if failure.origin is None:
+                    failure.origin = (graph.id, node_id)
+            except UnhandledFailure as passing:
+                # A failure inside this node (the body of a loop, a branch of a sequence)
+                # that nothing handled: it goes through, whatever this node says about its
+                # own failures.
+                self._observer.after_node(position, passing.failure)
+                raise
+            except (BreakLoop, Return, Interrupted):
+                self._observer.after_node(position, None)
+                raise
+            self._observer.after_node(position, failure)
+            if failure is not None:
+                output = self._output_after(graph, node, failure)
+            node_id = None if output is None else graph.exec_edges.get((node_id, output))
+
+    def _enter_group(self, frame: _Frame, node_id: str) -> None:
+        group = frame.graph.groups.get(node_id)
+        if group is not frame.group:
+            # The budget of a group counts from the node that enters it, each time.
+            frame.group = group
+            frame.group_deadline = (
+                None
+                if group is None or group.budget_ms is None
+                else time.monotonic() + group.budget_ms / 1000
+            )
+
+    def _execute(self, frame: _Frame, node: Node, position: Position) -> str | None:
+        node_type = self._type_of(node.type)
+        now = time.monotonic()
+        budget = _earliest(frame.deadline, frame.group_deadline)
+        if budget is not None and now >= budget:
+            raise NodeTimeout(
+                "budget_exceeded",
+                "The time budget of the group or of the function call ended before this step.",
+            )
+        own = None if node.timeout_ms is None else now + node.timeout_ms / 1000
+        outputs: dict[str, object] = {}
+        frame.outputs[node.id] = outputs
+        deadline = _earliest(budget, own)
+        return self._call(
+            NodeContext(self, frame, node, node_type, position, outputs, {}, deadline)
+        )
+
+    def _call(self, context: "NodeContext") -> str | None:
+        origin = (context.graph_id, context.node_id)
+        try:
+            return context.node_type.run(context)
+        except NodeFailure as failure:
+            if failure.origin is None:
+                failure.origin = origin
+            raise
+        except Exception:
+            # The last safety net around the code of a node: the details go to the technical
+            # log, the user gets a message without them.
+            _LOG.exception("the node %s of the graph %s raised an error", origin[1], origin[0])
+            internal = NodeFailure(
+                "internal_error", "The step failed because of an internal error."
+            )
+            internal.origin = origin
+            raise internal from None
+
+    def _output_after(self, graph: Graph, node: Node, failure: NodeFailure) -> str:
+        """The execution output where the flow goes on after a failure of this node."""
+        if (node.id, "on_failure") in graph.exec_edges:
+            return "on_failure"
+        node_type = self._types.get(node.type)
+        if node.continue_on_failure and node_type is not None:
+            for output in _NORMAL_OUTPUTS:
+                if output in node_type.exec_outputs:
+                    return output
+        raise UnhandledFailure(failure)
+
+    # Node types ----------------------------------------------------------------------------
+
+    def _type_of(self, type_id: str) -> _NodeType:
+        if type_id not in self._types:
+            self._types[type_id] = self._node_type(type_id)
+        found = self._types[type_id]
+        if found is None:
+            raise NodeFailure(
+                "node_not_supported", f"This program cannot run a node of type '{type_id}'."
+            )
+        return found
+
+    def _node_type(self, type_id: str) -> _NodeType | None:
+        descriptor = self._descriptors.get(type_id)
+        run = self._implementations.get(type_id)
+        if descriptor is None or run is None:
+            return None
+        execution = descriptor.get("exec")
+        return _NodeType(
+            pure=execution is None,
+            exec_outputs=frozenset(execution["outputs"]) if execution is not None else frozenset(),
+            inputs={
+                pin["id"]: _DataInput(pin["type"], "default" in pin, pin.get("default"))
+                for pin in descriptor["data_inputs"]
+            },
+            run=run,
+        )
+
+    # Data ----------------------------------------------------------------------------------
+
+    def _read(self, frame: _Frame, source: PinReference, reader: "NodeContext") -> object:
+        """The value of an output pin, for the node that `reader` runs."""
+        node_id, pin = source
+        node = frame.graph.nodes[node_id]
+        node_type = self._type_of(node.type)
+        outputs: dict[str, object] | None
+        if node_type.pure:
+            if node_id not in reader.cache:
+                outputs = self._evaluate(frame, node, node_type, reader)
+            else:
+                outputs = reader.cache[node_id]
+                if outputs is None:
+                    raise NodeFailure(
+                        "data_cycle", f"The node '{node_id}' needs its own result to compute it."
+                    )
+        else:
+            outputs = frame.outputs.get(node_id)
+        if outputs is None or pin not in outputs:
+            raise NodeFailure(
+                "output_not_set", f"The output '{pin}' of the node '{node_id}' has no value yet."
+            )
+        return outputs[pin]
+
+    def _evaluate(
+        self, frame: _Frame, node: Node, node_type: _NodeType, reader: "NodeContext"
+    ) -> dict[str, object]:
+        """Run a pure node. Its result is kept for the current execution of the reader."""
+        cache = reader.cache
+        cache[node.id] = None
+        outputs: dict[str, object] = {}
+        context = NodeContext(
+            self, frame, node, node_type, reader.position, outputs, cache, reader.deadline
+        )
+        try:
+            self._call(context)
+        except BaseException:
+            del cache[node.id]
+            raise
+        cache[node.id] = outputs
+        return outputs
+
+    def _scope(self, frame: _Frame, name: str) -> tuple[dict[str, object], Named] | None:
+        """The values and the definition of a variable: of the function first, then of the
+        test case."""
+        if name in frame.graph.variables:
+            return frame.variables, frame.graph.variables[name]
+        if name in self._program.variables:
+            return self._variables, self._program.variables[name]
+        return None
+
+
+class NodeContext:
+    """What the implementation of a node type sees of the run, for one execution of a node."""
+
+    def __init__(
+        self,
+        run: Interpreter,
+        frame: _Frame,
+        node: Node,
+        node_type: _NodeType,
+        position: Position,
+        outputs: dict[str, object],
+        cache: dict[str, dict[str, object] | None],
+        deadline: float | None,
+    ) -> None:
+        self._run = run
+        self._frame = frame
+        self._node = node
+        self._outputs = outputs
+        self.node_type = node_type
+        self.position = position
+        # Results of the pure nodes read during this execution; None while one is computed.
+        self.cache = cache
+        # When the time of this execution ends, on the monotonic clock.
+        self.deadline = deadline
+
+    @property
+    def node_id(self) -> str:
+        return self._node.id
+
+    @property
+    def graph_id(self) -> str:
+        return self._frame.graph.id
+
+    @property
+    def config(self) -> JsonObject:
+        return self._node.config
+
+    def setting[T](self, name: str, kind: type[T]) -> T:
+        """A value of the config of the node, which must be of this Python type."""
+        value = self._node.config.get(name)
+        if not isinstance(value, kind):
+            raise NodeFailure(
+                "config_invalid", f"The setting '{name}' of the node is missing or not valid."
+            )
+        return value
+
+    # Data ----------------------------------------------------------------------------------
+
+    def input(self, pin: str, default: object = _REQUIRED, *, as_type: str | None = None) -> object:
+        """The value of a data input: from its edge, else from the source the node names
+        (literal, parameter, variable, template), else the default of the descriptor.
+
+        When nothing gives a value, `default` is returned, or the node fails if there is
+        none. The value is checked against the type of the pin in the descriptor; `as_type`
+        gives the type of a pin that the descriptor does not list.
+        """
+        declared = self.node_type.inputs.get(pin)
+        wanted = as_type if as_type is not None else declared.type if declared else None
+        literal = False
+        source = self._frame.graph.data_edges.get((self._node.id, pin))
+        if source is not None:
+            value = self._run._read(self._frame, source, self)
+        elif pin in self._node.inputs:
+            value, literal = self._from_source(self._node.inputs[pin])
+        elif declared is not None and declared.has_default:
+            value, literal = declared.default, True
+        elif default is not _REQUIRED:
+            return default
+        else:
+            raise NodeFailure("input_missing", f"The input '{pin}' has no value.")
+        if wanted is None:
+            return value
+        try:
+            return convert(value, wanted, literal=literal)
+        except TypeMismatch as error:
+            raise NodeFailure("type_mismatch", f"The input '{pin}': {error}.") from None
+
+    def typed[T](self, pin: str, kind: type[T]) -> T:
+        """The value of a data input, which must be of this Python type."""
+        value = self.input(pin)
+        if not isinstance(value, kind):
+            raise NodeFailure("type_mismatch", f"The input '{pin}' has a value of the wrong type.")
+        return value
+
+    def set_output(self, pin: str, value: object) -> None:
+        self._outputs[pin] = value
+
+    def refresh(self) -> None:
+        """Forget the results of the pure nodes, so that the next read of an input computes
+        them again. A loop calls it before each test of its condition."""
+        self.cache.clear()
+
+    def _from_source(self, source: JsonObject) -> tuple[object, bool]:
+        if "value" in source:
+            return source["value"], True
+        if isinstance(name := source.get("param"), str):
+            return self.parameter(name), False
+        if isinstance(name := source.get("var"), str):
+            return self.variable(name), False
+        if isinstance(template := source.get("expr"), str):
+            try:
+                return render(template, self._named), False
+            except TypeMismatch as error:
+                raise NodeFailure("type_mismatch", f"A place of the template: {error}.") from None
+        raise NodeFailure("input_invalid", "An input of the node names no source of its value.")
+
+    def _named(self, name: str) -> object:
+        """A name of a template: a variable first, then a parameter."""
+        if self._run._scope(self._frame, name) is not None:
+            return self.variable(name)
+        if name in self._run._parameters:
+            return self._run._parameters[name]
+        raise NodeFailure("unknown_name", f"There is no variable and no parameter named '{name}'.")
+
+    # Variables and parameters --------------------------------------------------------------
+
+    def variable(self, name: str) -> object:
+        values, _ = self._variable_scope(name)
+        if name not in values:
+            raise NodeFailure("variable_not_set", f"The variable '{name}' has no value yet.")
+        return values[name]
+
+    def set_variable(self, name: str, value: object) -> object:
+        """Give a value to a variable. Returns the value in the form of the variable type."""
+        values, definition = self._variable_scope(name)
+        try:
+            stored = convert(value, definition.type)
+        except TypeMismatch as error:
+            raise NodeFailure("type_mismatch", f"The variable '{name}': {error}.") from None
+        values[name] = stored
+        self._run._observer.variable_changed(self.position, name, definition.type, stored)
+        return stored
+
+    def parameter(self, name: str) -> object:
+        """The value of a parameter of the test case. A secret is a `Secret`."""
+        if name not in self._run._parameters:
+            raise NodeFailure("unknown_parameter", f"There is no parameter named '{name}'.")
+        return self._run._parameters[name]
+
+    def _variable_scope(self, name: str) -> tuple[dict[str, object], Named]:
+        scope = self._run._scope(self._frame, name)
+        if scope is None:
+            raise NodeFailure("unknown_variable", f"There is no variable named '{name}'.")
+        return scope
+
+    # Flow ----------------------------------------------------------------------------------
+
+    def is_connected(self, output: str) -> bool:
+        """True when an execution output of the node has an edge."""
+        return (self._node.id, output) in self._frame.graph.exec_edges
+
+    def run_output(self, output: str, *, iteration: IterationKey | None = None) -> None:
+        """Run the nodes after an execution output of this node, to the end of their flow,
+        then come back.
+
+        `iteration` is the key of one turn of a loop: it is part of the identity of every
+        measure taken inside, and `flow.break_loop` is allowed there. A failure that nothing
+        handles inside goes through this call as `UnhandledFailure`.
+        """
+        frame = self._frame
+        target = frame.graph.exec_edges.get((self._node.id, output))
+        if target is None:
+            return
+        if iteration is None:
+            self._run._run_chain(frame, target)
+            return
+        before = frame.iteration
+        frame.iteration = (*before, iteration)
+        frame.loops += 1
+        try:
+            self._run._run_chain(frame, target)
+        finally:
+            frame.iteration = before
+            frame.loops -= 1
+
+    @property
+    def in_loop(self) -> bool:
+        return self._frame.loops > 0
+
+    @property
+    def current_function(self) -> Graph | None:
+        """The function this node is in; None in an event graph."""
+        return self._frame.graph if self._frame.graph.is_function else None
+
+    @property
+    def arguments(self) -> Mapping[str, object]:
+        """The values the current function was called with, by input id."""
+        return self._frame.arguments
+
+    def function(self, function_id: str) -> Graph:
+        found = self._run._program.functions.get(function_id)
+        if found is None:
+            raise NodeFailure("unknown_function", f"There is no function '{function_id}'.")
+        return found
+
+    def call(self, function_id: str, arguments: Mapping[str, object]) -> dict[str, object]:
+        """Run a function and give the values of its outputs. The time that is left to this
+        node is the time budget of the whole call. A failure that the function does not
+        handle becomes the failure of this node."""
+        function = self.function(function_id)
+        frame = self._frame
+        if len(frame.call_stack) >= MAX_CALL_DEPTH:
+            raise NodeFailure(
+                "call_depth_exceeded", "Too many function calls are open inside each other."
+            )
+        callee = _Frame(
+            function,
+            call_stack=(*frame.call_stack, (frame.graph.id, self._node.id)),
+            iteration=frame.iteration,
+            arguments=dict(arguments),
+            variables=_defaults(function.variables),
+            deadline=self.deadline,
+        )
+        try:
+            self._run._run_chain(callee, function.entry)
+        except Return as returned:
+            return returned.outputs
+        except UnhandledFailure as unhandled:
+            raise unhandled.failure from None
+        return {}
+
+    # Time ----------------------------------------------------------------------------------
+
+    def remaining_ms(self) -> float | None:
+        """The time this node may still wait: the least of its own timeout and of the budgets
+        of its group and of the function calls around it. None: no limit."""
+        if self.deadline is None:
+            return None
+        return max(0.0, (self.deadline - time.monotonic()) * 1000)
+
+    def sleep(self, milliseconds: float) -> None:
+        """Wait. A stop or break request ends the wait at once; when the time of the node
+        ends first, the node fails with a timeout."""
+        remaining = self.remaining_ms()
+        if remaining is not None and remaining < milliseconds:
+            self._run._wait(remaining)
+            raise NodeTimeout("timeout", "The step did not finish in its time.")
+        self._run._wait(milliseconds)
+
+    def log(self, level: str, message: str) -> None:
+        self._run._observer.log(self.position, level, message)
+
+
+def _earliest(first: float | None, second: float | None) -> float | None:
+    if first is None or second is None:
+        return first if second is None else second
+    return min(first, second)
+
+
+def _defaults(variables: Mapping[str, Named]) -> dict[str, object]:
+    # A copy for each scope: a list that a node changes must not change the default.
+    return {
+        item.name: copy.deepcopy(item.default) for item in variables.values() if item.has_default
+    }
+
+
+def _parameter_values(
+    program: Program, arguments: Mapping[str, object], secrets: Mapping[str, str]
+) -> dict[str, object]:
+    unknown = sorted((arguments.keys() | secrets.keys()) - program.parameters.keys())
+    if unknown:
+        raise ProgramError(
+            "unknown_argument", f"The test case has no parameter named {', '.join(unknown)}."
+        )
+    values: dict[str, object] = {}
+    for parameter in program.parameters.values():
+        name, secret = parameter.name, parameter.type == "secret"
+        if name in (arguments if secret else secrets):
+            raise ProgramError(
+                "argument_invalid",
+                f"The parameter '{name}' is a secret and must be given as one."
+                if secret
+                else f"The parameter '{name}' is not a secret.",
+            )
+        given: Mapping[str, object] = secrets if secret else arguments
+        if name in given:
+            try:
+                values[name] = convert(given[name], parameter.type, literal=True)
+            except TypeMismatch as error:
+                raise ProgramError(
+                    "argument_invalid", f"The parameter '{name}': {error}."
+                ) from None
+        elif parameter.has_default:
+            values[name] = parameter.default
+        else:
+            raise ProgramError("argument_missing", f"The parameter '{name}' has no value.")
+    return values

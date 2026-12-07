@@ -1,0 +1,223 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""A test case in the form the interpreter runs: nodes by id and edges by pin.
+
+`compile_testcase` reads `testcase.json` once. It checks only what the interpreter relies on;
+the full validation of a graph (pin types, required inputs, config) is a separate step.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from alyvix.flow.errors import ProgramError
+from alyvix.flow.values import TypeMismatch, convert
+from alyvix.testcase.migrations import JsonObject
+
+EVENT_GRAPHS = ("main", "fail", "exit")
+_ENTRY_OF_EVENT = "flow.start"
+_ENTRY_OF_FUNCTION = "flow.function_entry"
+# The two node types that only tidy the drawing: an edge goes through them unchanged.
+_REROUTE_DATA = "flow.reroute"
+_REROUTE_EXEC = "flow.reroute_exec"
+
+type PinReference = tuple[str, str]
+
+
+@dataclass(frozen=True)
+class Pin:
+    """A typed input or output of a function."""
+
+    id: str
+    type: str
+
+
+@dataclass(frozen=True)
+class Named:
+    """A variable or a parameter. `default` is already a value of `type`."""
+
+    name: str
+    type: str
+    has_default: bool
+    default: object
+
+
+@dataclass(frozen=True)
+class Group:
+    id: str
+    budget_ms: float | None
+
+
+@dataclass(frozen=True)
+class Node:
+    id: str
+    type: str
+    inputs: Mapping[str, JsonObject]
+    config: JsonObject
+    timeout_ms: float | None
+    continue_on_failure: bool
+
+
+@dataclass(frozen=True)
+class Graph:
+    """An event graph or a function."""
+
+    id: str
+    is_function: bool
+    entry: str
+    nodes: Mapping[str, Node]
+    # (node, execution output) -> the node that runs next.
+    exec_edges: Mapping[PinReference, str]
+    # (node, data input) -> the output it reads.
+    data_edges: Mapping[PinReference, PinReference]
+    # Node id -> its group.
+    groups: Mapping[str, Group]
+    inputs: tuple[Pin, ...] = ()
+    outputs: tuple[Pin, ...] = ()
+    variables: Mapping[str, Named] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Program:
+    parameters: Mapping[str, Named]
+    variables: Mapping[str, Named]
+    events: Mapping[str, Graph]
+    functions: Mapping[str, Graph]
+
+
+def compile_testcase(logic: JsonObject) -> Program:
+    """Build the program of a `testcase.json` document of the current format."""
+    try:
+        return _program(logic)
+    except (KeyError, TypeError, ValueError, AttributeError) as error:
+        # The document was not checked against its schema before it came here.
+        raise ProgramError(
+            "testcase_invalid", "The test case does not follow the format of its file."
+        ) from error
+
+
+def _program(logic: Mapping[str, Any]) -> Program:
+    return Program(
+        parameters=_named(logic["parameters"], "parameter"),
+        variables=_named(logic["variables"], "variable"),
+        events={name: _graph(name, logic["graphs"][name], None) for name in EVENT_GRAPHS},
+        functions={name: _graph(name, body, body) for name, body in logic["functions"].items()},
+    )
+
+
+def _named(items: list[Mapping[str, Any]], what: str) -> dict[str, Named]:
+    found: dict[str, Named] = {}
+    for item in items:
+        name, kind = item["name"], item["type"]
+        if name in found:
+            raise ProgramError(f"{what}_twice", f"The {what} '{name}' is defined twice.")
+        has_default = "default" in item
+        try:
+            default = convert(item["default"], kind, literal=True) if has_default else None
+        except TypeMismatch as error:
+            raise ProgramError(
+                f"{what}_default_invalid", f"The default of the {what} '{name}': {error}."
+            ) from None
+        found[name] = Named(name, kind, has_default, default)
+    return found
+
+
+def _graph(graph_id: str, body: Mapping[str, Any], function: Mapping[str, Any] | None) -> Graph:
+    nodes: dict[str, Node] = {}
+    for item in body["nodes"]:
+        timeout = item.get("timeout_ms")
+        node = Node(
+            id=item["id"],
+            type=item["type"],
+            inputs=item.get("inputs", {}),
+            config=item.get("config", {}),
+            timeout_ms=None if timeout is None else float(timeout),
+            continue_on_failure=item.get("on_failure") == "continue",
+        )
+        if node.id in nodes:
+            raise ProgramError(
+                "node_twice", f"The graph '{graph_id}' has two nodes with the id '{node.id}'."
+            )
+        nodes[node.id] = node
+
+    entry_type = _ENTRY_OF_EVENT if function is None else _ENTRY_OF_FUNCTION
+    entries = [node.id for node in nodes.values() if node.type == entry_type]
+    if len(entries) != 1:
+        raise ProgramError(
+            "entry_not_single",
+            f"The graph '{graph_id}' must have exactly one node of type {entry_type}.",
+        )
+
+    # Raw edges first, by the pin that can have only one of them.
+    exec_raw: dict[PinReference, str] = {}
+    data_raw: dict[PinReference, PinReference] = {}
+    for edge in body["edges"]:
+        source, target = _pin(edge["from"]), _pin(edge["to"])
+        for node_id, _ in (source, target):
+            if node_id not in nodes:
+                raise ProgramError(
+                    "edge_without_node",
+                    f"An edge of the graph '{graph_id}' names the node '{node_id}', "
+                    "which does not exist.",
+                )
+        if edge["kind"] == "exec":
+            if exec_raw.setdefault(source, target[0]) != target[0]:
+                raise ProgramError(
+                    "exec_output_with_two_edges",
+                    f"The execution output '{source[1]}' of the node '{source[0]}' "
+                    "has more than one edge.",
+                )
+        elif data_raw.setdefault(target, source) != source:
+            raise ProgramError(
+                "data_input_with_two_edges",
+                f"The input '{target[1]}' of the node '{target[0]}' has more than one edge.",
+            )
+
+    def next_node(target: str | None) -> str | None:
+        seen: set[str] = set()
+        while target is not None and nodes[target].type == _REROUTE_EXEC:
+            if target in seen:
+                return None
+            seen.add(target)
+            target = exec_raw.get((target, "then"))
+        return target
+
+    def source_of(source: PinReference | None) -> PinReference | None:
+        seen: set[str] = set()
+        while source is not None and nodes[source[0]].type == _REROUTE_DATA:
+            if source[0] in seen:
+                return None
+            seen.add(source[0])
+            source = data_raw.get((source[0], "value"))
+        return source
+
+    exec_edges = {pin: reached for pin, raw in exec_raw.items() if (reached := next_node(raw))}
+    data_edges = {pin: found for pin, raw in data_raw.items() if (found := source_of(raw))}
+
+    groups: dict[str, Group] = {}
+    for item in body.get("groups", []):
+        budget = item.get("budget_ms")
+        group = Group(item["id"], None if budget is None else float(budget))
+        for node_id in item["nodes"]:
+            groups[node_id] = group
+
+    if function is None:
+        return Graph(graph_id, False, entries[0], nodes, exec_edges, data_edges, groups)
+    return Graph(
+        graph_id,
+        True,
+        entries[0],
+        nodes,
+        exec_edges,
+        data_edges,
+        groups,
+        inputs=tuple(Pin(pin["id"], pin["type"]) for pin in function["inputs"]),
+        outputs=tuple(Pin(pin["id"], pin["type"]) for pin in function["outputs"]),
+        variables=_named(function.get("variables", []), "variable"),
+    )
+
+
+def _pin(reference: list[str]) -> PinReference:
+    node_id, pin_id = reference
+    return node_id, pin_id

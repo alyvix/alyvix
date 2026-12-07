@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""Implementations of the node types, by the id of their descriptor."""
+
+from alyvix.flow import Implementation
+from alyvix.nodes import data, flow
+
+
+def builtin() -> dict[str, Implementation]:
+    """The implementations that come with the package."""
+    return {**flow.NODES, **data.NODES}

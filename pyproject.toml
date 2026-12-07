@@ -50,6 +50,8 @@ extend-exclude = ["native"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "N", "S", "C4", "PTH", "RUF"]
+# An exception is named after what happened (NodeFailure, NodeTimeout), without "Error".
+ignore = ["N818"]
 
 [tool.ruff.lint.per-file-ignores]
 # Tests use plain asserts and start the command line as a child process.

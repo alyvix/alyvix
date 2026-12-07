@@ -19,6 +19,8 @@ flowchart TB
         CLI["alyvix.cli: the alyvix command"]
         INIT["alyvix: public names, version"]
         TESTCASE["alyvix.testcase: load, save, migrate"]
+        FLOW["alyvix.flow: program, values, interpreter"]
+        NODES["alyvix.nodes: implementations of the node types"]
         NATIVE["alyvix._native: extension module"]
     end
     subgraph rust ["Cargo workspace: native/"]
@@ -30,6 +32,8 @@ flowchart TB
     CLI -->|"reads the version"| INIT
     INIT -->|"imports"| NATIVE
     TESTCASE -->|"Archive: read, seal, to_bytes"| NATIVE
+    FLOW -->|"JSON types of testcase.json"| TESTCASE
+    NODES -->|"NodeContext, NodeFailure"| FLOW
     PY -->|"is compiled into"| NATIVE
     PY -->|"Archive, ArchiveError"| FORMAT
     PY -->|"Picture, StoreWriter, Store, StoreError"| IMGSTORE
@@ -123,6 +127,89 @@ because the bytes of a store can come from anywhere. The rules are in
 [spec/imgstore.md](spec/imgstore.md).*
 
 ```mermaid
+flowchart TB
+    CALLER["Caller: testcase.json, node descriptors, arguments, secrets"]
+    subgraph flow ["alyvix.flow"]
+        PROGRAM["program.py: compile_testcase, Program, Graph, Node"]
+        INTERPRETER["interpreter.py: Interpreter, NodeContext, Observer"]
+        VALUES["values.py: convert, to_text, render, Secret"]
+        ERRORS["errors.py: NodeFailure, NodeTimeout, ProgramError, signals"]
+    end
+    subgraph nodes ["alyvix.nodes"]
+        BUILTIN["builtin: implementations by node type id"]
+        FLOWNODES["flow.py: start, functions, branches, loops, try, fail, delay"]
+        DATANODES["data.py: variables, parameters"]
+    end
+    OBSERVER["Observer of the caller: measures, debugger, log"]
+    CALLER -->|"compile_testcase"| PROGRAM
+    CALLER -->|"builtin"| BUILTIN
+    CALLER -->|"Interpreter.run, request_stop, request_break"| INTERPRETER
+    BUILTIN -->|"collects NODES"| FLOWNODES
+    BUILTIN -->|"collects NODES"| DATANODES
+    INTERPRETER -->|"nodes by id, edges by pin"| PROGRAM
+    INTERPRETER -->|"calls the implementation with a NodeContext"| FLOWNODES
+    INTERPRETER -->|"calls the implementation with a NodeContext"| DATANODES
+    INTERPRETER -->|"type checks, templates"| VALUES
+    PROGRAM -->|"defaults of variables and parameters"| VALUES
+    FLOWNODES -->|"raise NodeFailure, BreakLoop, Return"| ERRORS
+    INTERPRETER -->|"before_node, after_node, variable_changed, log"| OBSERVER
+```
+
+*The interpreter. `compile_testcase` turns `testcase.json` into nodes by id and edges by pin, and
+goes through the reroute nodes. The interpreter follows the execution edges; for each node it
+calls the implementation registered for the node type, with a `NodeContext` that reads the
+inputs (edge, literal, parameter, variable, template, default of the descriptor), sets the
+outputs, runs the nodes after an execution output (loops, sequences) and calls functions. A
+node without execution pins is pure: it is computed when a node reads it, once for each
+execution of that node. The interpreter knows nothing about measures or debugging: it tells an
+`Observer` when a node starts and ends.*
+
+```mermaid
+flowchart TB
+    RUN(["Interpreter.run"])
+    MAIN["Event graph main"]
+    FAIL["Event graph fail"]
+    EXIT["Event graph exit"]
+    RESULT(["RunResult: the first failure, or none"])
+    RUN -->|"values of the parameters, defaults of the variables"| MAIN
+    MAIN -->|"ended without an unhandled failure, or stop requested"| EXIT
+    MAIN -->|"unhandled failure, or break requested"| FAIL
+    FAIL -->|"always, also after its own failure or a request"| EXIT
+    EXIT -->|"always"| RESULT
+```
+
+*The order of the event graphs. `exit` always runs. A stop or break request belongs to the event
+graph that runs when it arrives: it ends that graph before its next node and ends a wait at
+once, and it is void when that graph is already over.*
+
+```mermaid
+flowchart TB
+    RAISED["A node raises NodeFailure, or a pure node it reads does"]
+    EDGE{"Edge on its on_failure output?"}
+    POLICY{"on_failure is continue, and the node has a then or completed output?"}
+    HANDLED["The flow goes on from on_failure"]
+    CONTINUE["The flow goes on from then or completed"]
+    UP["UnhandledFailure: goes up through loops and sequences"]
+    TRY["flow.try: runs on_error, the flow goes on from finally"]
+    CALL["The flow.call_function node fails with it: same questions for that node"]
+    END["The event graph ends with this failure"]
+    RAISED -->|"after_node tells the observer"| EDGE
+    EDGE -->|"yes"| HANDLED
+    EDGE -->|"no"| POLICY
+    POLICY -->|"yes"| CONTINUE
+    POLICY -->|"no"| UP
+    UP -->|"reaches the body of a flow.try"| TRY
+    UP -->|"reaches the top of a function"| CALL
+    UP -->|"reaches the top of an event graph"| END
+```
+
+*What happens when a node fails. A timeout is a failure too (`NodeTimeout`): of the node that
+waited longer than its `timeout_ms`, or than what was left of the budget of its group
+(`budget_ms`) or of the function call around it (`timeout_ms` of the call node). An error in the
+code of a node that is not a `NodeFailure` becomes the failure `internal_error`: its details go
+to the log of the program, never into the message.*
+
+```mermaid
 flowchart LR
     SRC["Sources: alyvix/ and native/"]
     MATURIN["maturin (build backend)"]
@@ -193,6 +280,33 @@ A refused file raises `ArchiveError`, whose `kind` (`newer_format`, `hash_mismat
 makes a test case with a new identifier, and `case.archive.verify()` checks that the hashes of
 the manifest are those of the content.
 
+Running the graphs of a test case from Python (the `alyvix run` command, which will do these
+steps, is not written yet):
+
+```python
+from alyvix import flow, nodes
+
+program = flow.compile_testcase(case.logic)  # flow.ProgramError when it cannot be run
+run = flow.Interpreter(
+    program,
+    descriptors,  # the node descriptors of spec/nodes, by node type id
+    nodes.builtin(),
+    arguments={"base_url": "https://example.com"},
+    secrets={"password": "..."},
+)
+result = run.run()
+print(result.ok, result.error_code, result.error_message)
+```
+
+Today only the flow nodes and the variable and parameter nodes have an implementation; a node
+of another type fails with `node_not_supported` when the flow reaches it. The implementation of
+a node type is a function that takes a `flow.NodeContext`:
+
+```python
+def if_(ctx: flow.NodeContext) -> str:
+    return "true" if ctx.typed("condition", bool) else "false"  # the output where the flow goes on
+```
+
 ## Project structure
 
 ```text
@@ -202,6 +316,8 @@ alyvix/                    Python package
   _native.pyi              types of the extension module
   cli/                     the alyvix command
   testcase/                load and save test case files; migrations.py: older formats and nodes
+  flow/                    program.py, values.py, interpreter.py, errors.py: running the graphs
+  nodes/                   implementations of the node types: flow.py, data.py
 native/                    Cargo workspace
   crates/alyvix-format     test case and report archives (also used by the server)
   crates/alyvix-imgstore   screenshot store codec (also used by the server)
