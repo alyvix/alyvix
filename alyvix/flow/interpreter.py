@@ -67,12 +67,35 @@ class Observer:
     measures, a debugger or a log overrides the ones it needs. A pure node is not announced:
     it is a part of the node that reads it."""
 
+    def run_started(self) -> None:
+        """The run begins."""
+
+    def run_finished(self, result: "RunResult") -> None:
+        """The run is over."""
+
+    def graph_started(self, graph: str) -> None:
+        """An event graph begins: `main`, `fail` or `exit`."""
+
+    def graph_finished(self, graph: str, failure: NodeFailure | None) -> None:
+        """An event graph is over. `failure` is what stopped it: a failure that nothing
+        handled, or a stop or break request."""
+
     def before_node(self, position: Position) -> None:
         """The flow reached a node. A debugger may wait here."""
 
-    def after_node(self, position: Position, failure: NodeFailure | None) -> None:
+    def after_node(
+        self, position: Position, failure: NodeFailure | None, handled: bool
+    ) -> Mapping[str, object] | None:
         """The node is over. `failure` is its own failure, or one from inside it (the body of
-        a loop, a function that was called), also when the failure is handled."""
+        a loop, a function that was called), or the stop or break request that ended the node
+        before it was done. `handled` says that the failure is not one of
+        the graph around the node: an edge on `on_failure` takes it, or a `Try` around the
+        node. A failure of a node with `on_failure: continue` is not handled: the flow goes
+        on, the failure stays.
+
+        What is returned becomes outputs of the node: this is how a measurable node gets its
+        `measure` output."""
+        return None
 
     def not_executed(self, position: Position) -> None:
         """A graph stopped before this node, which would certainly have run: every way from
@@ -127,6 +150,8 @@ class _Frame:
     loops: list[str] = field(default_factory=list)
     # The last node the flow reached at the level where it is now.
     at: str | None = None
+    # How many chains run now whose failure their node takes (`NodeContext.attempt`).
+    attempts: int = 0
     arguments: dict[str, object] = field(default_factory=dict)
     variables: dict[str, object] = field(default_factory=dict)
     # Outputs of the nodes with execution pins, from their last execution.
@@ -150,13 +175,17 @@ class Interpreter:
         arguments: Mapping[str, object] | None = None,
         secrets: Mapping[str, str] | None = None,
         observer: Observer | None = None,
+        services: Mapping[type, object] | None = None,
     ) -> None:
         """`arguments` and `secrets` are the values of the parameters as JSON gives them.
-        Raises `ProgramError` when they do not fit the parameters of the test case."""
+        `services` are the objects that nodes work with (a recorder of measures, a browser
+        session), by their class: `NodeContext.service` gives them to a node.
+        Raises `ProgramError` when the arguments do not fit the parameters of the test case."""
         self._program = program
         self._descriptors = descriptors
         self._implementations = implementations
         self._observer = observer if observer is not None else Observer()
+        self._services = dict(services or {})
         self._parameters = _parameter_values(program, arguments or {}, secrets or {})
         self._variables = _defaults(program.variables)
         self._types: dict[str, _NodeType | None] = {}
@@ -176,12 +205,15 @@ class Interpreter:
         self._request("break")
 
     def run(self) -> RunResult:
+        self._observer.run_started()
         first = self._event("main")
         if first is not None and first.code != "stop_requested":
             self._event("fail")
         last = self._event("exit")
         failure = first if first is not None else last
-        return RunResult() if failure is None else RunResult(failure.code, failure.message)
+        result = RunResult() if failure is None else RunResult(failure.code, failure.message)
+        self._observer.run_finished(result)
+        return result
 
     # Stop and break ------------------------------------------------------------------------
 
@@ -210,15 +242,18 @@ class Interpreter:
             self._phase = name
             self._wake.clear()
         frame = _Frame(self._program.events[name])
+        failure: NodeFailure | None = None
+        self._observer.graph_started(name)
         try:
             self._run_chain(frame, frame.graph.entry)
         except UnhandledFailure as unhandled:
             self._abandon(frame, unhandled.where)
-            return unhandled.failure
+            failure = unhandled.failure
         except Interrupted as interrupted:
             self._abandon(frame, interrupted.where)
-            return NodeFailure(f"{interrupted.kind}_requested", "The run was ended on request.")
-        return None
+            failure = _interruption(interrupted.kind)
+        self._observer.graph_finished(name, failure)
+        return failure
 
     def _run_chain(self, frame: _Frame, node_id: str | None) -> None:
         """Run a node and the nodes after it, until an execution output has no edge."""
@@ -242,14 +277,23 @@ class Interpreter:
                 # A failure inside this node (the body of a loop, a branch of a sequence)
                 # that nothing handled: it goes through, whatever this node says about its
                 # own failures.
-                self._observer.after_node(position, passing.failure)
+                self._observer.after_node(position, passing.failure, frame.attempts > 0)
                 raise
-            except (BreakLoop, Return, Interrupted):
-                self._observer.after_node(position, None)
+            except (BreakLoop, Return):
+                self._observer.after_node(position, None, False)
                 raise
-            self._observer.after_node(position, failure)
+            except Interrupted as interrupted:
+                self._observer.after_node(position, _interruption(interrupted.kind), False)
+                raise
+            handled = False
             if failure is not None:
-                output = self._output_after(frame, node, failure)
+                output = self._output_after(frame, node)
+                handled = output == "on_failure" or (output is None and frame.attempts > 0)
+            given = self._observer.after_node(position, failure, handled)
+            if given:
+                frame.outputs.setdefault(node_id, {}).update(given)
+            if failure is not None and output is None:
+                raise UnhandledFailure(failure, _stop_point(frame))
             # Back at the level of this node, after the nodes it may have run inside.
             frame.at = node_id
             node_id = None if output is None else graph.exec_edges.get((node_id, output))
@@ -300,8 +344,9 @@ class Interpreter:
             internal.origin = origin
             raise internal from None
 
-    def _output_after(self, frame: _Frame, node: Node, failure: NodeFailure) -> str:
-        """The execution output where the flow goes on after a failure of this node."""
+    def _output_after(self, frame: _Frame, node: Node) -> str | None:
+        """The execution output where the flow goes on after a failure of this node; None
+        when the node does not handle its failure."""
         if (node.id, "on_failure") in frame.graph.exec_edges:
             return "on_failure"
         node_type = self._types.get(node.type)
@@ -309,7 +354,7 @@ class Interpreter:
             for output in _NORMAL_OUTPUTS:
                 if output in node_type.exec_outputs:
                     return output
-        raise UnhandledFailure(failure, _stop_point(frame))
+        return None
 
     # Not executed --------------------------------------------------------------------------
 
@@ -478,6 +523,13 @@ class NodeContext:
     def config(self) -> JsonObject:
         return self._node.config
 
+    def service[T](self, kind: type[T]) -> T:
+        """The object of this class that the run was started with."""
+        found = self._run._services.get(kind)
+        if not isinstance(found, kind):
+            raise NodeFailure("not_available", "This step cannot be used in this kind of run.")
+        return found
+
     def setting[T](self, name: str, kind: type[T]) -> T:
         """A value of the config of the node, which must be of this Python type."""
         value = self._node.config.get(name)
@@ -616,6 +668,18 @@ class NodeContext:
             frame.iteration = before
             frame.loops.pop()
 
+    def attempt(self, output: str) -> NodeFailure | None:
+        """As `run_output`, but a failure that nothing handles inside is given back and does
+        not go up: the node takes it. `flow.try` runs its body this way."""
+        self._frame.attempts += 1
+        try:
+            self.run_output(output)
+        except UnhandledFailure as unhandled:
+            return unhandled.failure
+        finally:
+            self._frame.attempts -= 1
+        return None
+
     @property
     def in_loop(self) -> bool:
         return bool(self._frame.loops)
@@ -681,12 +745,21 @@ class NodeContext:
         ends first, the node fails with a timeout."""
         remaining = self.remaining_ms()
         if remaining is not None and remaining < milliseconds:
-            self._run._wait(remaining, self._frame)
+            # A wait may end a moment before the clock says so. The time has to be really
+            # over, or the next node would still find some time left in a shared budget.
+            while remaining is not None and remaining > 0:
+                self._run._wait(max(remaining, 1.0), self._frame)
+                remaining = self.remaining_ms()
             raise NodeTimeout("timeout", "The step did not finish in its time.")
         self._run._wait(milliseconds, self._frame)
 
     def log(self, level: str, message: str) -> None:
         self._run._observer.log(self.position, level, message)
+
+
+def _interruption(kind: str) -> NodeFailure:
+    """A stop or break request, as the failure of what it ended."""
+    return NodeFailure(f"{kind}_requested", "The run was ended on request.")
 
 
 def _stop_point(frame: _Frame) -> StopPoint:

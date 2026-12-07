@@ -1,0 +1,588 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""The span recorder: it turns what the interpreter tells an observer into the spans, values
+and log lines of a run, in the form of `spec/schemas/report.schema.json`.
+
+The tree of spans:
+
+- one `run` span, with one `graph` span for each event graph that ran;
+- a `group` span for a group whose measure is enabled, each time the flow enters the group;
+- a `node` span for a node whose type is measurable, unless its measure is switched off; for
+  `flow.call_function` the span has the kind `function_call` and holds the spans of the
+  function;
+- a node that the interpreter reports as not executed gets a span without times.
+
+The status of a span that holds others is `failed` when something inside failed and the
+failure was not handled, else what its own limits say, else the worst status inside.
+"""
+
+import json
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any, Final
+
+from alyvix.flow import NodeFailure, Observer, Position, Program, RunResult, Secret
+from alyvix.flow.program import Graph, Group, Node, PinReference
+
+# From best to worst. A span that holds a timed out span is failed, not timed out.
+_STATUSES: Final = ("ok", "warning", "critical", "failed", "timed_out")
+_FAILED: Final = _STATUSES.index("failed")
+_STATES: Final = {"ok": 0, "warning": 1, "critical": 2, "failed": 3}
+_LOG_LEVELS: Final = frozenset({"debug", "info", "warning", "error"})
+_CALL: Final = "flow.call_function"
+_SCOPE_BEGIN: Final = "perf.scope_begin"
+# The JSON text of a stored value is cut at this length.
+MAX_VALUE_CHARACTERS: Final = 65536
+
+type Record = dict[str, Any]
+type Emit = Callable[[str, Record], None]
+type _Stack = tuple[PinReference, ...]
+
+
+@dataclass
+class _Open:
+    """A span that is not finished yet."""
+
+    record: Record
+    settings: Mapping[str, Any]
+    parent: "_Open | None"
+    # Limits of its own; None: the limit does not exist.
+    warning_ms: float | None = None
+    critical_ms: float | None = None
+    # The worst status of what counts inside, as an index of _STATUSES.
+    worst: int = 0
+    children: int = 0
+    children_us: int = 0
+    children_browser: bool = True
+    # When the last thing inside ended, in microseconds from the start of the run.
+    last_end: int | None = None
+
+
+@dataclass
+class _Frame:
+    """An event graph that runs, or one call of a function."""
+
+    # The span the nodes of the graph hang under.
+    parent: _Open
+    # True when a scope above measures itself and not what is inside (`children: false`).
+    hidden: bool
+    group: Group | None = None
+    group_span: _Open | None = None
+    # Custom measures begun by `perf.scope_begin` and not ended yet, by the id of that node.
+    scopes: dict[str, _Open] = field(default_factory=dict)
+
+
+class SpanRecorder(Observer):
+    """Give it to the interpreter as its observer, and as a service for the nodes that work
+    with measures. After the run, `spans`, `values` and `logs` hold the lines of the report
+    files, and `exit` the result of the run."""
+
+    def __init__(
+        self,
+        program: Program,
+        descriptors: Mapping[str, Mapping[str, Any]],
+        *,
+        name: str,
+        emit: Emit | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        """`name` is the name of the test case, which the run span takes. `emit` gets every
+        event when it happens: `span.started`, `span.finished`, `value.changed`, `log`."""
+        self._program = program
+        self._descriptors = descriptors
+        self._name = name
+        self._emit = emit
+        self._clock = clock
+        self._zero = clock()
+        self.started_at = datetime.now(UTC)
+        self.spans: list[Record] = []
+        self.values: list[Record] = []
+        self.logs: list[Record] = []
+        self.outputs: dict[str, object] = {}
+        self.exit = "ok"
+        self._next_id = 1
+        self._run: _Open | None = None
+        self._frames: dict[_Stack, _Frame] = {}
+        self._nodes: dict[tuple[_Stack, str], _Open] = {}
+        self._measures: dict[tuple[str, str, str], Record] = {}
+        # For the reports of one stop: the span and the `hidden` flag for what is inside a
+        # call that was not executed, and the span of a group that was not entered.
+        self._skipped_calls: dict[_Stack, tuple[int, bool]] = {}
+        self._skipped_groups: dict[tuple[_Stack, str], int] = {}
+
+    @property
+    def state(self) -> int:
+        """The Nagios state of the run: 0 ok, 1 warning, 2 critical, 3 failed."""
+        return _STATES[self.exit]
+
+    # What the interpreter tells --------------------------------------------------------------
+
+    def run_started(self) -> None:
+        self._zero = self._clock()
+        self.started_at = datetime.now(UTC)
+        self._run = self._start("run", {}, self._name, (), None, {})
+        for variable in self._program.variables.values():
+            if variable.has_default:
+                self._record_value(1, "variable", variable.name, variable.type, variable.default)
+
+    def run_finished(self, result: RunResult) -> None:
+        if self._run is not None:
+            if not result.ok:
+                self._run.worst = max(self._run.worst, _FAILED)
+            self.exit = self._finish(self._run)["status"]
+        # The order of the report file: by number, a span before the spans inside it.
+        self.spans.sort(key=lambda record: record["span_id"])
+
+    def graph_started(self, graph: str) -> None:
+        settings = self._program.events[graph].measure or {}
+        span = self._start(
+            "graph", {"graph": graph}, settings.get("name", graph), (), self._run, settings
+        )
+        self._frames[()] = _Frame(span, settings.get("children") is False)
+
+    def graph_finished(self, graph: str, failure: NodeFailure | None) -> None:
+        frame = self._frames.pop(())
+        self._end_frame(frame, failure is not None)
+        if failure is not None:
+            frame.parent.worst = max(frame.parent.worst, _FAILED)
+        self._measures[graph, "graph", ""] = _measure(self._finish(frame.parent), self.started_at)
+
+    def before_node(self, position: Position) -> None:
+        self._forget_skipped()
+        graph = self._graph(position)
+        node = graph.nodes[position.node]
+        frame = self._frame(position)
+        group = graph.groups.get(node.id)
+        open_span = frame.group_span
+        if group != frame.group or (
+            # A new turn of a loop around the group: the group begins again.
+            open_span is not None
+            and list(position.iteration[: len(open_span.record["iteration"])])
+            != open_span.record["iteration"]
+        ):
+            self._end_group(frame)
+            frame.group = group
+            if group is not None and group.measure is not None and _enabled(group.measure):
+                frame.group_span = self._start(
+                    "group",
+                    {"graph": graph.id, "group": group.id},
+                    group.measure.get("name", group.name),
+                    position.iteration,
+                    frame.parent,
+                    group.measure,
+                )
+        parent, hidden = self._place(frame, graph, node.id)
+        settings = self._settings(node)
+        if hidden or settings is None:
+            return
+        span = self._start(
+            "function_call" if node.type == _CALL else "node",
+            {"graph": graph.id, "node": node.id},
+            self._node_name(node, settings),
+            position.iteration,
+            parent,
+            settings,
+            limits_of_testcase=node.type not in (_CALL, _SCOPE_BEGIN),
+        )
+        if node.timeout_ms is not None:
+            span.record["timeout_ms"] = node.timeout_ms
+        self._nodes[position.call_stack, node.id] = span
+
+    def after_node(
+        self, position: Position, failure: NodeFailure | None, handled: bool
+    ) -> Mapping[str, object] | None:
+        self._forget_skipped()
+        graph = self._graph(position)
+        node = graph.nodes[position.node]
+        frame = self._frame(position)
+        if node.type == _CALL:
+            callee = self._frames.pop((*position.call_stack, (graph.id, node.id)), None)
+            if callee is not None:
+                self._end_frame(callee, failure is not None)
+        span = self._nodes.pop((position.call_stack, node.id), None)
+        if frame.group_span is not None and graph.groups.get(node.id) == frame.group:
+            frame.group_span.last_end = self._now()
+        if span is None:
+            if failure is not None and not handled:
+                # The node has no span, but its failure is one of the scope around it.
+                parent, _ = self._place(frame, graph, node.id)
+                parent.worst = max(parent.worst, _FAILED)
+            return None
+        if node.type == _SCOPE_BEGIN and failure is None:
+            # The measure stays open until its `perf.scope_end` node, or the end of the graph.
+            self._end_scope(frame, node.id)
+            frame.scopes[node.id] = span
+            return None
+        measure = _measure(self._finish(span, failure, handled), self.started_at)
+        self._measures[graph.id, "node", node.id] = measure
+        if node.type == _CALL:
+            self._measures[str(node.config.get("function")), "graph", ""] = measure
+        return {"measure": measure}
+
+    def not_executed(self, position: Position) -> None:
+        graph = self._graph(position)
+        node = graph.nodes[position.node]
+        stack = position.call_stack
+        group = graph.groups.get(node.id)
+        skipped = self._skipped_calls.get(stack)
+        frame: _Frame | None = None
+        if skipped is None:
+            frame = self._frame(position)
+            parent, hidden = self._place(frame, graph, node.id)
+            parent_id: int = parent.record["span_id"]
+            base_id: int = frame.parent.record["span_id"]
+        else:
+            # A node of a function whose call was not executed.
+            parent_id, hidden = skipped
+            base_id = parent_id
+        if group is not None and _enabled(group.measure) and not hidden:
+            hidden = (group.measure or {}).get("children") is False
+            if frame is None or group != frame.group or frame.group_span is None:
+                # The flow was not in this group: the group was not executed either.
+                key = (stack, group.id)
+                if key not in self._skipped_groups:
+                    record = self._skip(
+                        "group",
+                        {"graph": graph.id, "group": group.id},
+                        (group.measure or {}).get("name", group.name),
+                        position.iteration,
+                        base_id,
+                    )
+                    self._skipped_groups[key] = record["span_id"]
+                parent_id = self._skipped_groups[key]
+        settings = self._settings(node)
+        if settings is not None and not hidden:
+            record = self._skip(
+                "function_call" if node.type == _CALL else "node",
+                {"graph": graph.id, "node": node.id},
+                self._node_name(node, settings),
+                position.iteration,
+                parent_id,
+            )
+            if node.type == _CALL:
+                parent_id = record["span_id"]
+                hidden = settings.get("children") is False
+        if node.type == _CALL:
+            self._skipped_calls[(*stack, (graph.id, node.id))] = (parent_id, hidden)
+
+    def variable_changed(self, position: Position, name: str, kind: str, value: object) -> None:
+        self._value(position, "variable", name, kind, value)
+
+    def log(self, position: Position, level: str, message: str) -> None:
+        record = {
+            "offset_us": self._now(),
+            "source": "user",
+            "level": level if level in _LOG_LEVELS else "info",
+            "message": message,
+            "span_id": self._span_id(position),
+        }
+        self.logs.append(record)
+        self._send("log", record)
+
+    # What the nodes ask ----------------------------------------------------------------------
+
+    def set_output(self, position: Position, name: str, value: object) -> None:
+        """Store a named value of the run (`util.set_output`)."""
+        self.outputs[name] = value
+        self._value(position, "output", name, _type_of(value), value)
+
+    def measure_of(self, graph: str, *, node: str = "", group: str = "") -> Record | None:
+        """The last measure of a node or of a group of a graph, or of the graph itself: an
+        event graph, or the last call of a function."""
+        kind = "node" if node else "group" if group else "graph"
+        return self._measures.get((graph, kind, node or group))
+
+    def end_scope(self, position: Position, scope: str) -> Record | None:
+        """End the custom measure that the `perf.scope_begin` node `scope` began in the same
+        graph, and give it. None when no such measure is open."""
+        frame = self._frames.get(position.call_stack)
+        return None if frame is None else self._end_scope(frame, scope)
+
+    def note_status(self, position: Position, status: str) -> None:
+        """Count a status as one of what ran in the scope around a node (`perf.assert`)."""
+        frame = self._frame(position)
+        parent, _ = self._place(frame, self._graph(position), position.node)
+        parent.worst = max(parent.worst, _STATUSES.index(status))
+
+    # Spans -----------------------------------------------------------------------------------
+
+    def _now(self) -> int:
+        return max(0, round((self._clock() - self._zero) * 1_000_000))
+
+    def _start(
+        self,
+        kind: str,
+        ref: Record,
+        name: str,
+        iteration: tuple[int | str, ...],
+        parent: _Open | None,
+        settings: Mapping[str, Any],
+        *,
+        limits_of_testcase: bool = False,
+    ) -> _Open:
+        defaults = self._program.measures if limits_of_testcase else {}
+        record: Record = {
+            "span_id": self._next_id,
+            "parent_span_id": None if parent is None else parent.record["span_id"],
+            "kind": kind,
+            "ref": ref,
+            "name": name,
+            "iteration": list(iteration),
+            "start_offset_us": self._now(),
+        }
+        self._next_id += 1
+        span = _Open(
+            record,
+            settings,
+            parent,
+            settings.get("warning_ms", defaults.get("warning_ms")),
+            settings.get("critical_ms", defaults.get("critical_ms")),
+        )
+        self._send("span.started", dict(record))
+        if parent is not None:
+            parent.children += 1
+        return span
+
+    def _finish(
+        self, span: _Open, failure: NodeFailure | None = None, handled: bool = False
+    ) -> Record:
+        record = span.record
+        end = self._now()
+        if record["kind"] == "group" and span.last_end is not None:
+            # A group ends with its last node, not with the first node after it.
+            end = span.last_end
+        record["wall_us"] = max(0, end - record["start_offset_us"])
+        summed = span.settings.get("rollup") == "sum_of_children" and span.children > 0
+        record["duration_us"] = span.children_us if summed else record["wall_us"]
+        record["timing_source"] = "browser" if summed and span.children_browser else "wall"
+        milliseconds = record["duration_us"] / 1000
+        if failure is not None:
+            status = "timed_out" if failure.timed_out else "failed"
+        elif span.worst >= _FAILED:
+            status = "failed"
+        elif span.critical_ms is not None and milliseconds > span.critical_ms:
+            status = "critical"
+        elif span.warning_ms is not None and milliseconds > span.warning_ms:
+            status = "warning"
+        elif span.warning_ms is not None or span.critical_ms is not None:
+            status = "ok"
+        else:
+            status = _STATUSES[span.worst]
+        record["status"] = status
+        for limit in ("warning_ms", "critical_ms"):
+            if getattr(span, limit) is not None:
+                record[limit] = getattr(span, limit)
+        if failure is not None:
+            record["error_code"] = failure.code
+            record["error_message"] = failure.message
+            if handled:
+                record["attributes"] = {"handled": True}
+        self._publish(record)
+        parent = span.parent
+        if parent is not None:
+            parent.children_us += record["duration_us"]
+            parent.children_browser &= record["timing_source"] == "browser"
+            parent.last_end = record["start_offset_us"] + record["wall_us"]
+            if not (failure is not None and handled):
+                parent.worst = max(parent.worst, _STATUSES.index(status))
+        return record
+
+    def _skip(
+        self, kind: str, ref: Record, name: str, iteration: tuple[int | str, ...], parent: int
+    ) -> Record:
+        record: Record = {
+            "span_id": self._next_id,
+            "parent_span_id": parent,
+            "kind": kind,
+            "ref": ref,
+            "name": name,
+            "iteration": list(iteration),
+            "status": "not_executed",
+        }
+        self._next_id += 1
+        self._publish(record)
+        return record
+
+    def _forget_skipped(self) -> None:
+        self._skipped_calls.clear()
+        self._skipped_groups.clear()
+
+    def _publish(self, record: Record) -> None:
+        self.spans.append(record)
+        self._send("span.finished", record)
+
+    def _send(self, event: str, record: Record) -> None:
+        if self._emit is not None:
+            self._emit(event, record)
+
+    # Places ----------------------------------------------------------------------------------
+
+    def _graph(self, position: Position) -> Graph:
+        if position.call_stack:
+            return self._program.functions[position.graph]
+        return self._program.events[position.graph]
+
+    def _frame(self, position: Position) -> _Frame:
+        stack = position.call_stack
+        frame = self._frames.get(stack)
+        if frame is None:
+            # The first node of a function: its nodes hang under the span of the call node,
+            # or where that span would be.
+            caller_stack, (caller_graph, call) = stack[:-1], stack[-1]
+            caller = self._frames[caller_stack]
+            graph = (
+                self._program.functions[caller_graph]
+                if caller_stack
+                else self._program.events[caller_graph]
+            )
+            parent, hidden = self._place(caller, graph, call)
+            span = self._nodes.get((caller_stack, call))
+            if span is not None:
+                parent, hidden = span, hidden or span.settings.get("children") is False
+            frame = self._frames[stack] = _Frame(parent, hidden)
+        return frame
+
+    def _place(self, frame: _Frame, graph: Graph, node_id: str) -> tuple[_Open, bool]:
+        """The span a node of a running graph hangs under, and whether the node is hidden."""
+        group = graph.groups.get(node_id)
+        if group is not None and group == frame.group and frame.group_span is not None:
+            hidden = frame.hidden or frame.group_span.settings.get("children") is False
+            return frame.group_span, hidden
+        return frame.parent, frame.hidden
+
+    def _end_group(self, frame: _Frame) -> None:
+        if frame.group_span is not None:
+            group = frame.group
+            record = self._finish(frame.group_span)
+            if group is not None:
+                self._measures[record["ref"]["graph"], "group", group.id] = _measure(
+                    record, self.started_at
+                )
+        frame.group, frame.group_span = None, None
+
+    def _end_frame(self, frame: _Frame, failed: bool) -> None:
+        """A graph is over: end the custom measures that are still open, and its group."""
+        for scope in list(frame.scopes):
+            if failed:
+                frame.scopes[scope].worst = _FAILED
+            self._end_scope(frame, scope)
+        self._end_group(frame)
+
+    def _end_scope(self, frame: _Frame, scope: str) -> Record | None:
+        span = frame.scopes.pop(scope, None)
+        if span is None:
+            return None
+        record = self._finish(span)
+        measure = _measure(record, self.started_at)
+        self._measures[record["ref"]["graph"], "node", scope] = measure
+        return measure
+
+    def _settings(self, node: Node) -> Mapping[str, Any] | None:
+        """The measure settings of a node that has a span; None when it has none."""
+        if not self._descriptors.get(node.type, {}).get("measurable"):
+            return None
+        settings: Mapping[str, Any] = node.measure or {}
+        if node.type == _CALL:
+            function = self._program.functions.get(str(node.config.get("function")))
+            if function is not None:
+                # The settings of the call node come before those of the function.
+                settings = {**(function.measure or {}), **settings}
+        return None if settings.get("enabled") is False else settings
+
+    def _node_name(self, node: Node, settings: Mapping[str, Any]) -> str:
+        function = self._program.functions.get(str(node.config.get("function")))
+        if node.type == _CALL and function is not None and node.title is None:
+            return str(settings.get("name", function.name))
+        title = self._descriptors.get(node.type, {}).get("title", node.type)
+        return str(settings.get("name", node.title or title))
+
+    # Values ----------------------------------------------------------------------------------
+
+    def _span_id(self, position: Position) -> int:
+        span = self._nodes.get((position.call_stack, position.node))
+        if span is None:
+            frame = self._frames.get(position.call_stack)
+            if frame is None:
+                return 1
+            span, _ = self._place(frame, self._graph(position), position.node)
+        found: int = span.record["span_id"]
+        return found
+
+    def _value(self, position: Position, kind: str, name: str, type_: str, value: object) -> None:
+        self._record_value(self._span_id(position), kind, name, type_, value)
+
+    def _record_value(self, span_id: int, kind: str, name: str, type_: str, value: object) -> None:
+        record: Record = {
+            "offset_us": self._now(),
+            "span_id": span_id,
+            "kind": kind,
+            "name": name,
+            "type": type_,
+            "value": _plain(value),
+        }
+        text = json.dumps(record["value"], ensure_ascii=False)
+        if len(text) > MAX_VALUE_CHARACTERS:
+            record["value"] = text[:MAX_VALUE_CHARACTERS]
+            record["truncated"] = True
+        self.values.append(record)
+        self._send("value.changed", record)
+
+
+def _enabled(settings: Mapping[str, Any] | None) -> bool:
+    return settings is not None and settings.get("enabled") is True
+
+
+def _measure(record: Record, started_at: datetime) -> Record:
+    """A finished span as a value of the type `measure`."""
+    measure: Record = {
+        "name": record["name"],
+        "status": record["status"],
+        "duration_ms": record["duration_us"] / 1000,
+        "started_at": started_at + timedelta(microseconds=record["start_offset_us"]),
+    }
+    for limit in ("warning_ms", "critical_ms"):
+        if limit in record:
+            measure[limit] = record[limit]
+    return measure
+
+
+def _plain(value: object) -> object:
+    """A value as JSON stores it: a secret is `***`, a date is a text, and what JSON cannot
+    hold (an image) is left out."""
+    if isinstance(value, Secret):
+        return "***"
+    if isinstance(value, datetime):
+        return value.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    if isinstance(value, list):
+        return [_plain(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _plain(item) for key, item in value.items()}
+    if value is None or isinstance(value, bool | int | float | str):
+        return value
+    return None
+
+
+def _type_of(value: object) -> str:
+    """The type of the type system that a value has."""
+    scalars: tuple[tuple[type, str], ...] = (
+        (bool, "boolean"),
+        (int, "integer"),
+        (float, "float"),
+        (str, "string"),
+        (Secret, "secret"),
+        (datetime, "datetime"),
+    )
+    for kind, name in scalars:
+        if isinstance(value, kind):
+            return name
+    if isinstance(value, list | dict):
+        items = list(value.values()) if isinstance(value, dict) else value
+        inner = {_type_of(item) for item in items}
+        scalar = inner.pop() if len(inner) == 1 else "any"
+        if "<" in scalar:
+            scalar = "any"
+        return f"list<{scalar}>" if isinstance(value, list) else f"map<string,{scalar}>"
+    return "any"

@@ -1,13 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Utility nodes: the log of the run and secrets.
-
-`util.set_output` comes with the recorder of the report.
-"""
+"""Utility nodes: the log of the run, the values shown in its report, and secrets."""
 
 from alyvix.flow import NodeContext, NodeFailure, Secret
 from alyvix.nodes.registry import Registry
+from alyvix.perf import SpanRecorder
 
 NODES = Registry()
 
@@ -20,6 +18,15 @@ def log(ctx: NodeContext) -> str:
     if level not in _LEVELS:
         raise NodeFailure("level_invalid", f"The level must be one of {', '.join(_LEVELS)}.")
     ctx.log(level, ctx.typed("message", str))
+    return "then"
+
+
+@NODES.node("util.set_output")
+def set_output(ctx: NodeContext) -> str:
+    name = ctx.typed("name", str)
+    if not name:
+        raise NodeFailure("name_empty", "The output needs a name.")
+    ctx.service(SpanRecorder).set_output(ctx.position, name, ctx.input("value"))
     return "then"
 
 

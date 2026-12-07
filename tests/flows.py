@@ -137,6 +137,8 @@ class Outcome(Observer):
     positions: list[Position] = field(default_factory=list)
     # "graph:node" -> the failure reported when the node ended.
     failures: dict[str, NodeFailure] = field(default_factory=dict)
+    # "graph:node" of the nodes whose failure was reported as handled.
+    handled: list[str] = field(default_factory=list)
     # The nodes reported as not executed, in the order of the reports.
     skipped: list[Position] = field(default_factory=list)
     variables: list[tuple[str, str, object]] = field(default_factory=list)
@@ -149,9 +151,14 @@ class Outcome(Observer):
         self.reached.append(f"{position.graph}:{position.node}")
         self.positions.append(position)
 
-    def after_node(self, position: Position, failure: NodeFailure | None) -> None:
+    def after_node(
+        self, position: Position, failure: NodeFailure | None, handled: bool
+    ) -> Mapping[str, object] | None:
         if failure is not None:
             self.failures[f"{position.graph}:{position.node}"] = failure
+            if handled:
+                self.handled.append(f"{position.graph}:{position.node}")
+        return None
 
     def not_executed(self, position: Position) -> None:
         self.skipped.append(position)

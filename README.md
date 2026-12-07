@@ -21,6 +21,7 @@ flowchart TB
         TESTCASE["alyvix.testcase: load, save, migrate"]
         FLOW["alyvix.flow: program, values, interpreter"]
         NODES["alyvix.nodes: implementations of the node types"]
+        PERF["alyvix.perf: span recorder"]
         NATIVE["alyvix._native: extension module"]
     end
     subgraph rust ["Cargo workspace: native/"]
@@ -34,6 +35,8 @@ flowchart TB
     TESTCASE -->|"Archive: read, seal, to_bytes"| NATIVE
     FLOW -->|"JSON types of testcase.json"| TESTCASE
     NODES -->|"NodeContext, NodeFailure"| FLOW
+    NODES -->|"SpanRecorder: measures, outputs"| PERF
+    PERF -->|"Observer, Position, Program"| FLOW
     PY -->|"is compiled into"| NATIVE
     PY -->|"Archive, ArchiveError"| FORMAT
     PY -->|"Picture, StoreWriter, Store, StoreError"| IMGSTORE
@@ -142,7 +145,8 @@ flowchart TB
         DATANODES["data.py: variables, parameters, literals, lists, maps, JSON, time, random"]
         NUMBERNODES["numbers.py: math, compare, logic"]
         TEXTNODES["text.py: string, convert"]
-        UTILNODES["util.py: log, reveal secret"]
+        UTILNODES["util.py: log, set output, reveal secret"]
+        PERFNODES["perf.py: custom measures, get measure, assert"]
     end
     OBSERVER["Observer of the caller: measures, debugger, log"]
     CALLER -->|"compile_testcase"| PROGRAM
@@ -153,19 +157,21 @@ flowchart TB
     BUILTIN -->|"collects NODES"| NUMBERNODES
     BUILTIN -->|"collects NODES"| TEXTNODES
     BUILTIN -->|"collects NODES"| UTILNODES
+    BUILTIN -->|"collects NODES"| PERFNODES
     INTERPRETER -->|"nodes by id, edges by pin"| PROGRAM
     INTERPRETER -->|"calls the implementation with a NodeContext"| FLOWNODES
     INTERPRETER -->|"calls the implementation with a NodeContext"| DATANODES
     INTERPRETER -->|"calls the implementation with a NodeContext"| NUMBERNODES
     INTERPRETER -->|"calls the implementation with a NodeContext"| TEXTNODES
     INTERPRETER -->|"calls the implementation with a NodeContext"| UTILNODES
+    INTERPRETER -->|"calls the implementation with a NodeContext"| PERFNODES
     TEXTNODES -->|"to_text, render"| VALUES
     INTERPRETER -->|"type checks, templates"| VALUES
     INTERPRETER -->|"what certainly follows a node, once for each graph"| POSTDOM
     POSTDOM -->|"nodes and execution edges of a graph"| PROGRAM
     PROGRAM -->|"defaults of variables and parameters"| VALUES
     FLOWNODES -->|"raise NodeFailure, BreakLoop, Return"| ERRORS
-    INTERPRETER -->|"before_node, after_node, not_executed, variable_changed, log"| OBSERVER
+    INTERPRETER -->|"start and end of the run, of a graph, of a node; not_executed, variable_changed, log"| OBSERVER
 ```
 
 *The interpreter. `compile_testcase` turns `testcase.json` into nodes by id and edges by pin, and
@@ -175,7 +181,9 @@ inputs (edge, literal, parameter, variable, template, default of the descriptor)
 outputs, runs the nodes after an execution output (loops, sequences) and calls functions. A
 node without execution pins is pure: it is computed when a node reads it, once for each
 execution of that node. The interpreter knows nothing about measures or debugging: it tells an
-`Observer` when a node starts and ends.*
+`Observer` when the run, an event graph and a node start and end. What the observer gives back
+when a node ends becomes outputs of the node: this is how a measured node gets its `measure`
+output.*
 
 ```mermaid
 flowchart TB
@@ -251,6 +259,67 @@ behind a handled failure is not reported. The same is done for each caller of a 
 stopped, up to the caller that handles the failure, and a call that is reported brings the
 certain nodes of its function with it. A node inside a loop turn is reported with the key of
 that turn. A failure that a `flow.try` handles stops no graph, so it reports nothing.*
+
+```mermaid
+flowchart LR
+    INTERPRETER["flow.Interpreter"]
+    subgraph perf ["alyvix.perf"]
+        RECORDER["recorder.py: SpanRecorder, an Observer"]
+    end
+    PERFNODES["nodes/perf.py: perf.scope_end, perf.get_measure, perf.assert"]
+    UTILNODES["nodes/util.py: util.set_output"]
+    CALLER["Caller: writes the report files"]
+    HOST["Host of the run: editor or server, while the run goes on"]
+    INTERPRETER -->|"start and end of the run, of a graph, of a node; not_executed, variable_changed, log"| RECORDER
+    RECORDER -->|"the measure of a node that ended, as its measure output"| INTERPRETER
+    PERFNODES -->|"end_scope, measure_of, note_status"| RECORDER
+    UTILNODES -->|"set_output"| RECORDER
+    RECORDER -->|"spans, values, logs, exit, state"| CALLER
+    RECORDER -->|"emit: span.started, span.finished, value.changed, log"| HOST
+```
+
+*The span recorder. It is the observer of the interpreter and makes the lines of the report
+files of [spec/schemas/report.schema.json](spec/schemas/report.schema.json): `spans`, `values`
+and `logs`. The nodes that work with measures get it from the interpreter as a service
+(`NodeContext.service`). Times come from one monotonic clock and are stored in microseconds from
+the start of the run.*
+
+```mermaid
+flowchart TB
+    RUN["run: portal_login, failed"]
+    MAIN["graph: main, failed"]
+    GROUP["group: Login, failed"]
+    OPEN["node: open_login, timed_out"]
+    FILL["node: fill Password, not_executed"]
+    FAIL["graph: fail, ok"]
+    EXIT["graph: exit, ok"]
+    RUN -->|"holds"| MAIN
+    MAIN -->|"holds"| GROUP
+    GROUP -->|"holds"| OPEN
+    GROUP -->|"holds"| FILL
+    RUN -->|"holds"| FAIL
+    RUN -->|"holds"| EXIT
+```
+
+*The spans of a run that stopped at a timeout, as in the fixture
+`spec/fixtures/reports/portal_login_timeout`. The rules of the tree:*
+
+- *One `run` span, and a `graph` span for each event graph that ran. A group has a span when
+  its measure is enabled, a node when its type is measurable and its measure is not switched
+  off. A `flow.call_function` node is a `function_call` span that holds the spans of the
+  function. With `children: false` a group or a call is one span without the spans inside.*
+- *A span over a limit is `warning` or `critical`. A node without limits takes those of
+  `settings.measures`; a graph, a group and a call have only the limits given to them.*
+- *A span that holds others is `failed` when something inside failed and nothing handled the
+  failure, or when its graph was stopped; else it has the status its own limits give; else the
+  worst status inside. A handled failure stays on its span (`attributes.handled`) and does not
+  count for the spans around it. A failure of a node with `on_failure: continue` counts: the
+  flow goes on and the run ends as `failed`.*
+- *The measure of a group or a call is its time on the clock (`wall_clock`) or the sum of the
+  spans directly inside it (`sum_of_children`).*
+- *A node reported as not executed is a span without times. A group or a call that was not
+  reached is `not_executed` too and holds the spans of its nodes.*
+- *The status of the run span is the exit of the run: `ok`, `warning`, `critical` or `failed`.*
 
 ```mermaid
 flowchart LR
@@ -341,9 +410,28 @@ result = run.run()
 print(result.ok, result.error_code, result.error_message)
 ```
 
-Today the node types of `spec/nodes/flow.json`, `data.json` and `util.json` have an
-implementation, except `util.set_output`; a node of another type (web, vision, measures, code)
-fails with `node_not_supported` when the flow reaches it. The implementation of a node type is a
+With measures (the nodes of `perf.json` and `util.set_output` need the recorder):
+
+```python
+from alyvix import perf
+
+recorder = perf.SpanRecorder(program, descriptors, name="portal_login")
+run = flow.Interpreter(
+    program,
+    descriptors,
+    nodes.builtin(),
+    observer=recorder,
+    services={perf.SpanRecorder: recorder},
+)
+run.run()
+print(recorder.exit, recorder.state)  # "warning", 1
+for span in recorder.spans:  # the lines of spans.jsonl
+    print(span["kind"], span["name"], span["status"], span.get("duration_us"))
+```
+
+Today the node types of `spec/nodes/flow.json`, `data.json`, `util.json` and `perf.json` have
+an implementation, except `perf.watch_request`; a node of another type (web, vision, code) fails
+with `node_not_supported` when the flow reaches it. The implementation of a node type is a
 function that takes a `flow.NodeContext`:
 
 ```python
@@ -363,7 +451,8 @@ alyvix/                    Python package
   flow/                    program.py, values.py, interpreter.py, postdominators.py, errors.py:
                            running the graphs
   nodes/                   implementations of the node types: flow.py, data.py, numbers.py,
-                           text.py, util.py
+                           text.py, util.py, perf.py
+  perf/                    recorder.py: the spans, values and log lines of a run
 native/                    Cargo workspace
   crates/alyvix-format     test case and report archives (also used by the server)
   crates/alyvix-imgstore   screenshot store codec (also used by the server)

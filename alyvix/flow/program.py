@@ -46,7 +46,10 @@ class Named:
 @dataclass(frozen=True)
 class Group:
     id: str
+    name: str
     budget_ms: float | None
+    # The measure settings as the file has them (`measureSettings` of the schema), or None.
+    measure: Mapping[str, Any] | None
 
 
 @dataclass(frozen=True)
@@ -57,6 +60,9 @@ class Node:
     config: JsonObject
     timeout_ms: float | None
     continue_on_failure: bool
+    # The label the user gave to the node, and its measure settings, when the file has them.
+    title: str | None = None
+    measure: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -76,6 +82,9 @@ class Graph:
     inputs: tuple[Pin, ...] = ()
     outputs: tuple[Pin, ...] = ()
     variables: Mapping[str, Named] = field(default_factory=dict)
+    # The name of a function, and the measure settings of the graph.
+    name: str | None = None
+    measure: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -84,6 +93,8 @@ class Program:
     variables: Mapping[str, Named]
     events: Mapping[str, Graph]
     functions: Mapping[str, Graph]
+    # `settings.measures` of the test case: the defaults of every measure.
+    measures: Mapping[str, Any] = field(default_factory=dict)
 
 
 def compile_testcase(logic: JsonObject) -> Program:
@@ -103,6 +114,7 @@ def _program(logic: Mapping[str, Any]) -> Program:
         variables=_named(logic["variables"], "variable"),
         events={name: _graph(name, logic["graphs"][name], None) for name in EVENT_GRAPHS},
         functions={name: _graph(name, body, body) for name, body in logic["functions"].items()},
+        measures=logic["settings"]["measures"],
     )
 
 
@@ -134,6 +146,8 @@ def _graph(graph_id: str, body: Mapping[str, Any], function: Mapping[str, Any] |
             config=item.get("config", {}),
             timeout_ms=None if timeout is None else float(timeout),
             continue_on_failure=item.get("on_failure") == "continue",
+            title=item.get("title"),
+            measure=item.get("measure"),
         )
         if node.id in nodes:
             raise ProgramError(
@@ -198,12 +212,17 @@ def _graph(graph_id: str, body: Mapping[str, Any], function: Mapping[str, Any] |
     groups: dict[str, Group] = {}
     for item in body.get("groups", []):
         budget = item.get("budget_ms")
-        group = Group(item["id"], None if budget is None else float(budget))
+        group = Group(
+            item["id"], item["name"], None if budget is None else float(budget), item.get("measure")
+        )
         for node_id in item["nodes"]:
             groups[node_id] = group
 
+    measure = body.get("measure")
     if function is None:
-        return Graph(graph_id, False, entries[0], nodes, exec_edges, data_edges, groups)
+        return Graph(
+            graph_id, False, entries[0], nodes, exec_edges, data_edges, groups, measure=measure
+        )
     return Graph(
         graph_id,
         True,
@@ -215,6 +234,8 @@ def _graph(graph_id: str, body: Mapping[str, Any], function: Mapping[str, Any] |
         inputs=tuple(Pin(pin["id"], pin["type"]) for pin in function["inputs"]),
         outputs=tuple(Pin(pin["id"], pin["type"]) for pin in function["outputs"]),
         variables=_named(function.get("variables", []), "variable"),
+        name=function["name"],
+        measure=measure,
     )
 
 

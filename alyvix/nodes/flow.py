@@ -10,7 +10,7 @@ reaches them.
 import re
 
 from alyvix.flow import NodeContext, NodeFailure
-from alyvix.flow.errors import BreakLoop, Return, UnhandledFailure
+from alyvix.flow.errors import BreakLoop, Return
 from alyvix.nodes.registry import Registry
 
 NODES = Registry()
@@ -122,11 +122,10 @@ def break_loop(ctx: NodeContext) -> None:
 def try_(ctx: NodeContext) -> str:
     # `finally` is where the flow goes on, with or without a failure in the body. A failure in
     # the nodes of on_error is a new failure and goes up.
-    try:
-        ctx.run_output("body")
-    except UnhandledFailure as unhandled:
-        ctx.set_output("error_code", unhandled.failure.code)
-        ctx.set_output("error_message", unhandled.failure.message)
+    failure = ctx.attempt("body")
+    if failure is not None:
+        ctx.set_output("error_code", failure.code)
+        ctx.set_output("error_message", failure.message)
         ctx.run_output("on_error")
     return "finally"
 
