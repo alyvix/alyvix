@@ -8,11 +8,10 @@ own scripts run, and `WebSession.timed` measures an action on the clock of the b
 """
 
 import logging
-import math
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from importlib import resources
 from typing import Any, Final, Literal, Protocol
 
@@ -24,12 +23,15 @@ from playwright.sync_api import (
     Error,
     Page,
     Playwright,
+    Request,
     sync_playwright,
 )
 from playwright.sync_api import TimeoutError as LibraryTimeout
 
 from alyvix.flow import NodeFailure
+from alyvix.web import details
 from alyvix.web.browsers import ENGINES, use_browsers_dir
+from alyvix.web.details import Watch, WatchedRequest
 from alyvix.web.errors import WebFailure, WebTimeout
 
 _LOG = logging.getLogger(__name__)
@@ -37,7 +39,10 @@ _LOG = logging.getLogger(__name__)
 # The wait of a step that has no timeout of its own.
 DEFAULT_TIMEOUT_MS: Final = 30_000
 _START: Final = "window.__alyvix_timing.start()"
-_END: Final = "([origin, until]) => window.__alyvix_timing.end(origin, until)"
+_END: Final = "([origin, until, level]) => window.__alyvix_timing.end(origin, until, level)"
+# shortcut: the requests that end between the ends of two steps are counted up to this
+# number; raise it when pages with more requests per step are measured at level network.
+_REQUESTS_KEPT: Final = 1000
 # What the browser library says when the binaries are not on the machine.
 _NOT_INSTALLED: Final = "Executable doesn't exist"
 _NETWORK_ERROR: Final = re.compile(r"net::(ERR_[A-Z0-9_]+)")
@@ -90,6 +95,10 @@ class Timing:
     # True when the action ended in a new document: the measure is then the navigation
     # timing of that document.
     navigated: bool
+    # What the detail level of the step collected, as named numbers.
+    details: Mapping[str, float] = field(default_factory=dict)
+    # The requests that ended during the step and that a watch takes.
+    watched: tuple[WatchedRequest, ...] = ()
 
 
 class WebSession:
@@ -111,6 +120,12 @@ class WebSession:
         self._requests: APIRequestContext | None = None
         # The version of the browser that ran, kept after it closes.
         self._version: str | None = None
+        # The detail level of the step that runs now (`none`, `basic`, `web_vitals`,
+        # `network`, `full`): the caller of a step sets it before the step.
+        self.detail_level = "basic"
+        self._watches: dict[str, Watch] = {}
+        # The requests that ended since the end of the last step.
+        self._finished: list[Request] = []
 
     @property
     def started(self) -> bool:
@@ -186,6 +201,7 @@ class WebSession:
             )
             context.add_init_script(_timing_script())
             context.on("page", self._opened)
+            context.on("requestfinished", self._request_finished)
         except Error as error:
             self.close()
             raise _start_failure(error) from None
@@ -292,6 +308,15 @@ class WebSession:
         # A new tab or window, also one that the page opened: the flow goes on there.
         self._active = page
 
+    def _request_finished(self, request: Request) -> None:
+        if len(self._finished) < _REQUESTS_KEPT:
+            self._finished.append(request)
+
+    def watch(self, watch: Watch) -> None:
+        """From now on, give the requests that `watch` takes to the step during which they
+        end. A watch takes the place of an earlier one with the same name."""
+        self._watches[watch.name] = watch
+
     # Timing ----------------------------------------------------------------------------------
 
     def timed[T](
@@ -304,6 +329,9 @@ class WebSession:
         document until this event. Without it, or for another event, the measure ends when
         the action is over. `private` keeps what the library says about the action out of
         the log, but its first line: the rest repeats the values the action was given.
+
+        The timing has the details of `detail_level`, and the watched requests that ended
+        since the last step ended.
 
         Raises `WebTimeout` or `WebFailure`.
         """
@@ -320,19 +348,23 @@ class WebSession:
         except Error as error:
             raise _failure(error, private) from None
         wall_ms = (time.monotonic() - started) * 1000
+        level = self.detail_level
         # Without the answer of start() nothing says which document the action began in.
-        measure = None if origin is None else _evaluate(page, _END, [origin, until])
+        measure = None if origin is None else _evaluate(page, _END, [origin, until, level])
+        finished, self._finished = self._finished, []
+        found = details.network(finished) if level in details.NETWORK_LEVELS else {}
+        # shortcut: a watched request is a detail of the step during which it ended, which is
+        # the step that sent it only when that step waits for the answer; give it to the step
+        # that sent it when the recorder can add a detail to a span that has ended.
+        watched = tuple(details.watched(finished, self._watches.values()))
         if isinstance(measure, dict):
-            duration = measure.get("duration_ms")
             # The answer comes from the page: only a sane number is a measure.
-            if (
-                isinstance(duration, int | float)
-                and not isinstance(duration, bool)
-                and math.isfinite(duration)
-                and duration >= 0
-            ):
-                return result, Timing(wall_ms, float(duration), measure.get("navigated") is True)
-        return result, Timing(wall_ms, None, False)
+            duration = details.number(measure.get("duration_ms"))
+            if duration is not None:
+                navigated = measure.get("navigated") is True
+                found = details.page(level, navigated, measure.get("details")) | found
+                return result, Timing(wall_ms, duration, navigated, found, watched)
+        return result, Timing(wall_ms, None, False, found, watched)
 
     # End -------------------------------------------------------------------------------------
 
@@ -349,6 +381,7 @@ class WebSession:
             steps.append(self._library.stop)
         self._context, self._browser, self._library, self._active = None, None, None, None
         self._requests = None
+        self._finished = []
         for step in steps:
             try:
                 step()

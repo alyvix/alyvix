@@ -47,6 +47,15 @@ class Run:
             if span["kind"] == "node" and span["ref"].get("node") == node_id
         )
 
+    def details(self, node_id: str) -> list[dict[str, Any]]:
+        """The detail spans inside the span of a node."""
+        parent = self.span(node_id)["span_id"]
+        return [
+            span
+            for span in self.recorder.spans
+            if span["kind"] == "detail" and span["parent_span_id"] == parent
+        ]
+
     def failure(self, node_id: str) -> tuple[str, str, str]:
         span = self.span(node_id)
         return span["status"], span["error_code"], span["error_message"]
@@ -63,9 +72,11 @@ def run(
     *,
     parameters: Iterable[dict[str, Any]] = (),
     secrets: Mapping[str, str] | None = None,
+    default_detail: str = "basic",
 ) -> Run:
     """Run the steps one after the other. Each `"node.output => name"` of `data` adds a
-    `util.set_output` node after the steps, which shows the value of the output as `name`."""
+    `util.set_output` node after the steps, which shows the value of the output as `name`.
+    `default_detail` is the detail level of the test case."""
     order = [START, *steps]
     edges = []
     names = []
@@ -76,6 +87,7 @@ def run(
         names.append(name)
     edges.extend(f"{a['id']}.then -> {b['id']}" for a, b in itertools.pairwise(order))
     testcase = document(graph(order, edges), parameters=parameters)
+    testcase["settings"]["measures"]["default_detail"] = default_detail
     # A test case of these tests is valid.
     assert check(testcase) == []
     program = compile_testcase(testcase)
