@@ -23,7 +23,7 @@ flowchart TB
         NODES["alyvix.nodes: implementations of the node types"]
         PERF["alyvix.perf: span recorder"]
         REPORT["alyvix.report: write and read report files"]
-        WEB["alyvix.web: browser session, actions, browser binaries"]
+        WEB["alyvix.web: browser session, actions, locators, browser binaries"]
         NATIVE["alyvix._native: extension module"]
     end
     subgraph rust ["Cargo workspace: native/"]
@@ -386,7 +386,8 @@ flowchart TB
 flowchart TB
     NODES["nodes/web.py: the web nodes"]
     subgraph web ["alyvix.web"]
-        ACTIONS["actions.py: goto"]
+        ACTIONS["actions.py: one function for each web node"]
+        LOCATORS["locators.py: resolve, describe"]
         SESSION["session.py: WebSession, BrowserSettings, Timing"]
         SCRIPT["timing.js: the script added to every page"]
         ERRORS["errors.py: WebFailure, WebTimeout"]
@@ -397,6 +398,9 @@ flowchart TB
     FOLDER[("Data folder of the user: browsers/")]
     NODES -->|"an action, with the time that is left to the node"| ACTIONS
     ACTIONS -->|"timed: run on the current page and measure"| SESSION
+    ACTIONS -->|"resolve: the locator of the test case, in the current page"| LOCATORS
+    ACTIONS -->|"requests: the HTTP client of web.request"| SESSION
+    LOCATORS -->|"get_by_role, get_by_text, locator, filter, nth, content_frame"| LIBRARY
     SESSION -->|"add_init_script, for every page and frame"| SCRIPT
     SESSION -->|"launch, new_context, page calls"| LIBRARY
     SESSION -->|"raises, with a message for the user"| ERRORS
@@ -408,7 +412,11 @@ flowchart TB
 
 *The web layer. `alyvix.web` is the only package that imports the browser library. A run has
 one `WebSession`: one browser and one context, started when a step first needs a page; a page
-that opens (a new tab, a pop-up) becomes the current page. The browser starts with its sandbox,
+that opens (a new tab, a pop-up) becomes the current page. Each web node calls one function of
+`actions.py`, which finds its elements with `locators.resolve` (the locator JSON of the test
+case: strategies, filters, frames) inside `WebSession.timed`. `web.request` uses an HTTP client
+of the session, apart from the browser and its cookies; `web.emulate` changes the settings of
+the context, so it works only before the browser starts. The browser starts with its sandbox,
 and without it only where the sandbox cannot start, which the log of the run says. The browser
 binaries are in the data folder of the user (`alyvix-alpha/browsers` under the application data
 folder of the platform, or under `ALYVIX_DATA_DIR`), so every environment on the machine shares
@@ -689,10 +697,10 @@ found = report.read(path)  # report.ArchiveError when refused
 print(found.run["exit"], [span["name"] for span in found.spans])
 ```
 
-Today the node types of `alyvix/spec/nodes/flow.json`, `data.json`, `util.json` and `perf.json` have
-an implementation, except `perf.watch_request`, and of the web nodes only `web.goto`; a node of
-another type (web, vision, code) fails with `node_not_supported` when the flow reaches it. The implementation of a node type is a
-function that takes a `flow.NodeContext`:
+Today the node types of `alyvix/spec/nodes/flow.json`, `data.json`, `util.json`, `perf.json` and
+`web.json` have an implementation, except `perf.watch_request`; a node of another type (vision,
+code) fails with `node_not_supported` when the flow reaches it. The implementation of a node type
+is a function that takes a `flow.NodeContext`:
 
 ```python
 def if_(ctx: flow.NodeContext) -> str:
@@ -715,7 +723,8 @@ alyvix/                    Python package
   nodes/                   implementations of the node types: flow.py, data.py, numbers.py,
                            text.py, util.py, perf.py, web.py
   perf/                    recorder.py: the spans, values and log lines of a run
-  web/                     session.py, actions.py, errors.py, browsers.py, timing.js: the browser
+  web/                     session.py, actions.py, locators.py, errors.py, browsers.py,
+                           timing.js: the browser
   session/                 runner.py: one run of a test case; protocol.py, server.py: the
                            protocol of a host program
   spec/                    the file formats, see alyvix/spec/README.md; inside the package
@@ -751,8 +760,8 @@ All commands run from the repository root, inside the development environment.
 | Rust tests | `cargo test --manifest-path native/Cargo.toml --locked` |
 | Rust licenses and advisories | `cargo deny --manifest-path native/Cargo.toml check` |
 
-The web tests (`tests/test_web_session.py`) start a real headless browser against a small
-server on the same machine; they fail when the browser binaries are not installed.
+The web tests (`tests/test_web_*.py`) start a real headless browser against a small server on
+the same machine (`tests/conftest.py`); they fail when the browser binaries are not installed.
 
 The continuous integration runs the same commands on Windows and Linux, after it installed the
 browser with `alyvix browsers install`. It also builds a wheel, installs it alone in a new

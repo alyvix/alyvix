@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """The browser of a run: start, settings, pages, the timing script, measures on the clock of
-the browser, failures. The pages come from a small server on this machine.
+the browser, failures. The pages come from a small server on this machine (`conftest.py`).
 
 The browser binaries must be installed: `alyvix browsers install`.
 """
@@ -10,10 +10,7 @@ The browser binaries must be installed: `alyvix browsers install`.
 import os
 import socket
 import sys
-import threading
 import time
-from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -51,47 +48,6 @@ PAGES = {
 }
 NO_SANDBOX = ("warning", "The browser was started without its sandbox.")
 DELAYS = {"/slow": 0.25, "/never": 2.0}
-
-
-class _Handler(BaseHTTPRequestHandler):
-    def do_GET(self) -> None:
-        body = PAGES.get(self.path)
-        if body is None:
-            self.send_error(404)
-            return
-        time.sleep(DELAYS.get(self.path, 0))
-        content = f"<!DOCTYPE html><html><body>{body}</body></html>".encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(content)))
-        self.end_headers()
-        self.wfile.write(content)
-
-    def log_message(self, format: str, *args: Any) -> None:
-        """The requests are not written to the output of the tests."""
-
-
-@pytest.fixture(scope="module")
-def site() -> Iterator[str]:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-    server.daemon_threads = True
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    yield f"http://127.0.0.1:{server.server_port}"
-    server.shutdown()
-    server.server_close()
-
-
-@pytest.fixture
-def logs() -> list[tuple[str, str]]:
-    return []
-
-
-@pytest.fixture
-def session(logs: list[tuple[str, str]]) -> Iterator[WebSession]:
-    made = WebSession(BrowserSettings(), log=lambda level, message: logs.append((level, message)))
-    yield made
-    made.close()
 
 
 # Start and settings ------------------------------------------------------------------------
