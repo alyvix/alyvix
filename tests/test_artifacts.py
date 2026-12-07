@@ -1,0 +1,240 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""The screenshots and the artifacts of a run in its report: the pictures of the nodes, the
+video, the network log and the diagnostic trace, by the settings of the test case, and never
+with the value of a secret in them."""
+
+import itertools
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from flows import START, graph, node
+from playwright.sync_api import Error as LibraryError
+from specs import FIXTURES, load_json
+
+from alyvix import report, testcase
+from alyvix._native import Store
+from alyvix.session import Run, RunOptions, new_run_id
+from alyvix.web import WebSession
+
+WIDTH, HEIGHT = 400, 200
+# The value of the secret, with characters that a form encodes.
+HIDDEN = "Open Sesame-4821&"
+PAGES: dict[str, str | bytes] = {
+    "/page": "<title>Page</title><button id='ok'>OK</button>",
+    "/login": """<title>Login</title>
+        <input id="password" type="password"
+            style="position:absolute;left:20px;top:20px;width:200px;height:30px">
+        <input id="plain" style="position:absolute;left:20px;top:70px;width:200px;height:30px">
+        <button id="send" style="position:absolute;left:20px;top:120px">Send</button>
+        <script>
+        document.querySelector("#send").onclick = async () => {
+            const value = document.querySelector("#password").value
+                || document.querySelector("#plain").value;
+            await fetch("/echo", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "Authorization": "Bearer " + value,
+                },
+                body: new URLSearchParams({password: value}).toString(),
+            });
+            document.body.insertAdjacentHTML("beforeend", "<p id='sent'>Sent</p>");
+        };
+        </script>""",
+}
+# The box of each field of `/login`, inside its border: left, top, right, bottom.
+FIELDS = {"password": (25, 25, 215, 45), "plain": (25, 75, 215, 95)}
+# The colour of the box that covers an element in a picture: the default of the library.
+COVER = b"\xff\x00\xff"
+ARTIFACTS = ("artifacts/video.webm", "artifacts/network.har", "artifacts/diagnostic.zip")
+MISSING = node(
+    "missing",
+    "web.click",
+    inputs={"locator": {"value": {"strategy": "css", "value": "#missing"}}},
+    timeout_ms=500,
+)
+
+
+def _css(node_id: str, kind: str, selector: str, **inputs: Any) -> dict[str, Any]:
+    locator = {"value": {"strategy": "css", "value": selector}}
+    return node(node_id, kind, inputs={"locator": locator, **inputs})
+
+
+def _logic(
+    steps: list[dict[str, Any]],
+    *,
+    policy: str | None = None,
+    on_success: bool = False,
+    parameters: tuple[dict[str, str], ...] = (),
+) -> dict[str, Any]:
+    """The steps one after the other. Without `policy` the artifacts have the default
+    policies of a new test case: video and network log on failure, no trace."""
+    logic: dict[str, Any] = load_json(FIXTURES / "testcases" / "minimal" / "testcase.json")
+    settings = logic["settings"]
+    settings["browser"]["viewport"] = {"width": WIDTH, "height": HEIGHT}
+    settings["screenshots"]["on_success"] = on_success
+    if policy is not None:
+        settings["artifacts"] = dict.fromkeys(settings["artifacts"], policy)
+    logic["parameters"] = list(parameters)
+    order = [START, *steps]
+    edges = [f"{a['id']}.then -> {b['id']}" for a, b in itertools.pairwise(order)]
+    logic["graphs"]["main"] = graph(order, edges)
+    return logic
+
+
+def _report(logic: dict[str, Any], folder: Path, **options: Any) -> report.Report:
+    """Run the test case and read its report: `report.read` checks `run.json` and every span
+    against the schema."""
+    run_options = RunOptions(testcase_name="artifacts", report_dir=folder, **options)
+    outcome = Run(testcase.new(logic), run_options, new_run_id()).execute()
+    assert outcome.report_path is not None
+    found = report.read(outcome.report_path)
+    found.archive.verify()
+    return found
+
+
+def _span(found: report.Report, node_id: str) -> dict[str, Any]:
+    return next(span for span in found.spans if span["ref"].get("node") == node_id)
+
+
+def _log(found: report.Report) -> list[str]:
+    lines = (found.archive.get("log.jsonl") or b"").splitlines()
+    return [json.loads(line)["message"] for line in lines]
+
+
+def _steps(site: str, fail: bool) -> list[dict[str, Any]]:
+    opened = node("open", "web.goto", inputs={"url": site + "/page"})
+    return [opened, _css("press", "web.click", "#ok"), *([MISSING] if fail else [])]
+
+
+@pytest.mark.parametrize("fail", [True, False])
+def test_the_default_settings_keep_the_picture_the_video_and_the_network_log_of_a_failure(
+    fail: bool, site: str, tmp_path: Path
+) -> None:
+    found = _report(_logic(_steps(site, fail)), tmp_path)
+    entries = set(found.archive.paths())
+    assert found.run["exit"] == ("failed" if fail else "ok")
+    if not fail:
+        assert not entries & {"screenshots/run.axs", *ARTIFACTS}
+        assert not [span for span in found.spans if "screenshots" in span]
+        return
+
+    failed = _span(found, "missing")
+    assert failed["status"] == "timed_out"
+    frame = failed["screenshots"]["on_failure"]
+    picture = Store(found.archive.get("screenshots/run.axs") or b"").rebuild(frame)
+    assert (picture.width, picture.height) == (WIDTH, HEIGHT)
+    # The nodes that ended well have no picture with the default settings.
+    assert [span["ref"]["node"] for span in found.spans if "screenshots" in span] == ["missing"]
+
+    assert (found.archive.get("artifacts/video.webm") or b"").startswith(b"\x1a\x45\xdf\xa3")
+    har = json.loads(found.archive.get("artifacts/network.har") or b"")
+    assert [entry["request"]["url"] for entry in har["log"]["entries"]] == [site + "/page"]
+    assert "artifacts/diagnostic.zip" not in entries
+
+
+def test_always_keeps_every_artifact_also_of_a_run_that_ends_well(
+    site: str, tmp_path: Path
+) -> None:
+    found = _report(_logic(_steps(site, False), policy="always", on_success=True), tmp_path)
+    assert found.run["exit"] == "ok"
+    assert set(ARTIFACTS) <= set(found.archive.paths())
+    assert (found.archive.get("artifacts/diagnostic.zip") or b"").startswith(b"PK\x03\x04")
+    frames = [_span(found, step)["screenshots"]["on_success"] for step in ("open", "press")]
+    store = Store(found.archive.get("screenshots/run.axs") or b"")
+    assert frames == [0, 1]
+    assert len(store) == 2
+
+
+def test_a_host_that_stores_no_screenshot_gets_no_picture_no_video_and_no_trace(
+    site: str, tmp_path: Path
+) -> None:
+    logic = _logic(_steps(site, True), policy="always", on_success=True)
+    found = _report(logic, tmp_path, store_screenshots=False)
+    assert found.run["exit"] == "failed"
+    assert not [span for span in found.spans if "screenshots" in span]
+    entries = set(found.archive.paths())
+    assert "screenshots/run.axs" not in entries
+    assert entries & set(ARTIFACTS) == {"artifacts/network.har"}
+
+
+def test_a_picture_that_cannot_be_taken_does_not_change_the_run(
+    site: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def closed(*_args: Any, **_kwargs: Any) -> bytes:
+        raise LibraryError("Target page, context or browser has been closed")
+
+    monkeypatch.setattr(WebSession, "screenshot", closed)
+    found = _report(_logic(_steps(site, True)), tmp_path)
+    assert (found.run["exit"], found.run["error_code"]) == ("failed", "web_timeout")
+    assert "screenshots" not in _span(found, "missing")
+    assert "screenshots/run.axs" not in found.archive.paths()
+    assert "A screenshot of the run could not be taken." in _log(found)
+
+
+@pytest.mark.parametrize("field", ["password", "plain"])
+def test_a_secret_that_was_posted_is_in_no_artifact(field: str, site: str, tmp_path: Path) -> None:
+    steps = [
+        node("open", "web.goto", inputs={"url": site + "/login"}),
+        _css("fill", "web.fill", f"#{field}", value={"param": "password"}),
+        _css("send", "web.click", "#send"),
+        _css("wait", "web.wait_for", "#sent"),
+        MISSING,
+    ]
+    logic = _logic(steps, parameters=({"name": "password", "type": "secret"},))
+    logic["settings"]["artifacts"]["diagnostic_trace"] = "always"
+    found = _report(logic, tmp_path, secrets={"password": HIDDEN})
+
+    for entry in found.archive.paths():
+        assert b"Sesame-4821" not in (found.archive.get(entry) or b""), entry
+    log = _log(found)
+    assert "artifacts/diagnostic.zip" not in found.archive.paths()
+    assert "The diagnostic trace of the run is not stored: the run has a secret parameter." in log
+
+    har = json.loads(found.archive.get("artifacts/network.har") or b"")
+    (posted,) = [entry for entry in har["log"]["entries"] if entry["request"]["method"] == "POST"]
+    # The library leaves out the bodies, but gives the fields of a form.
+    assert posted["request"]["postData"]["text"] == ""
+    assert posted["request"]["postData"]["params"] == [{"name": "password", "value": "***"}]
+    for message in (posted["request"], posted["response"]):
+        hidden = [
+            header["value"]
+            for header in message["headers"]
+            if header["name"].lower() in ("authorization", "set-cookie")
+        ]
+        assert hidden == ["***"]
+    assert [cookie["value"] for cookie in posted["response"]["cookies"]] == ["***"]
+
+    picture = Store(found.archive.get("screenshots/run.axs") or b"").rebuild(
+        _span(found, "missing")["screenshots"]["on_failure"]
+    )
+    left, top, right, bottom = FIELDS[field]
+    rows = [picture.pixels[y * WIDTH * 3 : (y + 1) * WIDTH * 3] for y in range(top, bottom)]
+    assert {row[x * 3 : x * 3 + 3] for row in rows for x in range(left, right)} == {COVER}
+
+    # A password field shows dots: its video is safe. A plain field shows the secret.
+    if field == "password":
+        assert "artifacts/video.webm" in found.archive.paths()
+    else:
+        assert "artifacts/video.webm" not in found.archive.paths()
+        assert (
+            "The video of the run is not stored: a secret or sensitive value was given to a "
+            "field that shows its text." in log
+        )
+
+
+def test_a_secret_for_a_field_that_is_not_there_keeps_the_video_of_the_failure(
+    site: str, tmp_path: Path
+) -> None:
+    fill = _css("fill", "web.fill", "#nowhere", value={"param": "password"})
+    steps = [node("open", "web.goto", inputs={"url": site + "/login"}), {**fill, "timeout_ms": 500}]
+    logic = _logic(steps, parameters=({"name": "password", "type": "secret"},))
+    found = _report(logic, tmp_path, secrets={"password": HIDDEN})
+    assert found.run["exit"] == "failed"
+    # Nothing received the secret, so nothing can show it.
+    assert "artifacts/video.webm" in found.archive.paths()
+    assert not [line for line in _log(found) if "is not stored" in line]

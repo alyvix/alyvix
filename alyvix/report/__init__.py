@@ -4,9 +4,10 @@
 """Report files (`.report.alyvix`): write the report of a run, read one back.
 
 A report is an archive of the native module, like a test case: it holds `run.json`, the lines
-of the recorder (`spans.jsonl`, `values.jsonl`, `log.jsonl`) and a copy of the test case that
-ran (`testcase/`), so the run can be shown and replayed without the original file. The rules
-are in `alyvix/spec/archive.md` and `alyvix/spec/schemas/report.schema.json`.
+of the recorder (`spans.jsonl`, `values.jsonl`, `log.jsonl`), a copy of the test case that
+ran (`testcase/`), and when the run has them its screenshots (`screenshots/run.axs`) and its
+artifacts (`artifacts/`), so the run can be shown and replayed without the original file. The
+rules are in `alyvix/spec/archive.md` and `alyvix/spec/schemas/report.schema.json`.
 """
 
 import getpass
@@ -36,6 +37,13 @@ type Trigger = Literal["manual", "schedule", "editor"]
 SUFFIX: Final = ".report.alyvix"
 RUN_ENTRY: Final = "run.json"
 SPANS_ENTRY: Final = "spans.jsonl"
+SCREENSHOTS_ENTRY: Final = "screenshots/run.axs"
+# The line of the run log for an artifact that is left out of the report, with its file name.
+TOO_LARGE: Final = "The artifact {} is too large for the report file."
+# Room in an archive for the headers of its entries and for the last lines of the log.
+_SPARE_BYTES: Final = 1024 * 1024
+# The largest report file; a module name of its own, so a test can make it smaller.
+_MAX_BYTES: Final = Archive.MAX_BYTES
 # The characters that a file name cannot hold on Windows, Linux or macOS (alyvix/spec/archive.md).
 _NOT_IN_FILE_NAME: Final = frozenset('/\\:*?"<>|')
 
@@ -68,6 +76,8 @@ def write(
     secrets: Iterable[str],
     browser: Mapping[str, Any] | None,
     folder: Path,
+    screenshots: bytes | None = None,
+    artifacts: Mapping[str, bytes] | None = None,
 ) -> Path:
     """Write the report of a finished run into `folder` and give the path of the file.
 
@@ -76,8 +86,12 @@ def write(
     JSON gives them; `secrets`
     are the names of the secret parameters that were given (the mapping of the secrets can be
     passed: only its names are read), and each is written as `***`. `browser` is what
-    `WebSession.info()` says. The file is named as chapter 1.9 of the plan says, from the start
-    of the run in the local time of the host, and it is either written whole or not at all.
+    `WebSession.info()` says. `screenshots` is the screenshot store of the run, whose frames the
+    spans name. `artifacts` are the files of `artifacts/` by name (`video.webm`, `network.har`,
+    `diagnostic.zip`); one that would make the file larger than an archive may be is left out,
+    and a warning in the log of the run says so. The file is named as chapter 1.9 of the plan
+    says, from the start of the run in the local time of the host, and it is either written
+    whole or not at all.
     """
     runs = [span for span in recorder.spans if span["kind"] == "run"]
     if not runs:
@@ -116,6 +130,17 @@ def write(
     archive.insert(RUN_ENTRY, text.encode())
     archive.insert(SPANS_ENTRY, _lines(recorder.spans))
     archive.insert("values.jsonl", _lines(recorder.values))
+    if screenshots is not None:
+        archive.insert(SCREENSHOTS_ENTRY, screenshots)
+    # The sizes before compression: an archive is refused when they are over the limit too.
+    used = _SPARE_BYTES + len(_lines(recorder.logs))
+    used += sum(len(archive.get(path) or b"") for path in archive.paths())
+    for file_name, data in (artifacts or {}).items():
+        if used + len(data) > _MAX_BYTES:
+            recorder.runtime_log("warning", TOO_LARGE.format(file_name))
+            continue
+        archive.insert(f"artifacts/{file_name}", data)
+        used += len(data)
     archive.insert("log.jsonl", _lines(recorder.logs))
     archive.seal()
     stamp = f"{started:%Y%m%d_%H%M%S}_{started.microsecond // 1000:03d}_UTC{started:%z}"

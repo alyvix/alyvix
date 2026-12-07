@@ -53,3 +53,7 @@ def test_errors_of_the_store_have_a_kind() -> None:
     with pytest.raises(StoreError) as raised:
         Picture(2, 2, bytes(11))
     assert raised.value.kind == "invalid_picture"
+
+    with pytest.raises(StoreError) as raised:
+        Picture.from_png(b"not a png file")
+    assert raised.value.kind == "invalid_picture"

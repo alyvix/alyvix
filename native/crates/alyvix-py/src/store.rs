@@ -56,6 +56,15 @@ impl Picture {
             .map_err(|error| store_error(py, error))
     }
 
+    /// A picture from a PNG file of any colour type and bit depth, such as a screenshot of a
+    /// browser. The alpha channel is dropped.
+    #[staticmethod]
+    fn from_png(py: Python<'_>, data: &[u8]) -> PyResult<Self> {
+        py.detach(|| alyvix_imgstore::Picture::from_png(data))
+            .map(Self)
+            .map_err(|error| store_error(py, error))
+    }
+
     #[getter]
     fn width(&self) -> u32 {
         self.0.width()

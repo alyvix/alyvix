@@ -56,11 +56,12 @@ from alyvix.web.facade import (
     wait_for,
     xpath,
 )
-from alyvix.web.session import DEFAULT_TIMEOUT_MS, BrowserSettings, Timing, WebSession
+from alyvix.web.session import DEFAULT_TIMEOUT_MS, BrowserSettings, Recording, Timing, WebSession
 
 __all__ = [
     "DEFAULT_TIMEOUT_MS",
     "BrowserSettings",
+    "Recording",
     "Timing",
     "WebFailure",
     "WebSession",

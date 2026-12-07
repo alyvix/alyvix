@@ -63,6 +63,8 @@ class Node:
     # The label the user gave to the node, and its measure settings, when the file has them.
     title: str | None = None
     measure: Mapping[str, Any] | None = None
+    # The run screenshots of the node where they differ from the settings of the test case.
+    screenshots: Mapping[str, bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -95,6 +97,8 @@ class Program:
     functions: Mapping[str, Graph]
     # `settings.measures` of the test case: the defaults of every measure.
     measures: Mapping[str, Any] = field(default_factory=dict)
+    # `settings.screenshots` of the test case: which run screenshots the nodes take.
+    screenshots: Mapping[str, bool] = field(default_factory=dict)
 
 
 def compile_testcase(logic: JsonObject) -> Program:
@@ -115,6 +119,7 @@ def _program(logic: Mapping[str, Any]) -> Program:
         events={name: _graph(name, logic["graphs"][name], None) for name in EVENT_GRAPHS},
         functions={name: _graph(name, body, body) for name, body in logic["functions"].items()},
         measures=logic["settings"]["measures"],
+        screenshots=logic["settings"]["screenshots"],
     )
 
 
@@ -148,6 +153,7 @@ def _graph(graph_id: str, body: Mapping[str, Any], function: Mapping[str, Any] |
             continue_on_failure=item.get("on_failure") == "continue",
             title=item.get("title"),
             measure=item.get("measure"),
+            screenshots=item.get("screenshots"),
         )
         if node.id in nodes:
             raise ProgramError(

@@ -235,6 +235,88 @@ fn pictures_with_impossible_sizes_are_refused() {
     }
 }
 
+/// A PNG file of 2 x 1 pixels. `palette` is for an indexed file.
+fn png_file(
+    color: png::ColorType,
+    depth: png::BitDepth,
+    samples: &[u8],
+    palette: Option<&[u8]>,
+) -> Vec<u8> {
+    let mut file = Vec::new();
+    let mut encoder = png::Encoder::new(&mut file, 2, 1);
+    encoder.set_color(color);
+    encoder.set_depth(depth);
+    if let Some(palette) = palette {
+        encoder.set_palette(palette.to_vec());
+    }
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(samples).unwrap();
+    writer.finish().unwrap();
+    file
+}
+
+#[test]
+fn a_png_file_of_any_colour_type_becomes_rgb_pixels() {
+    use png::{BitDepth, ColorType};
+    let red_and_blue = [255, 0, 0, 0, 0, 255];
+    let grey = [7, 7, 7, 200, 200, 200];
+    let rgba = [255, 0, 0, 255, 0, 0, 255, 0];
+    let grey_16_with_alpha = [7, 0, 255, 255, 200, 0, 0, 0];
+    let palette = [0, 0, 255, 255, 0, 0];
+    let files = [
+        (
+            png_file(ColorType::Rgb, BitDepth::Eight, &red_and_blue, None),
+            red_and_blue,
+        ),
+        (
+            png_file(ColorType::Rgba, BitDepth::Eight, &rgba, None),
+            red_and_blue,
+        ),
+        (
+            png_file(ColorType::Grayscale, BitDepth::Eight, &[7, 200], None),
+            grey,
+        ),
+        (
+            png_file(
+                ColorType::GrayscaleAlpha,
+                BitDepth::Sixteen,
+                &grey_16_with_alpha,
+                None,
+            ),
+            grey,
+        ),
+        (
+            png_file(ColorType::Indexed, BitDepth::Eight, &[1, 0], Some(&palette)),
+            red_and_blue,
+        ),
+    ];
+    for (number, (file, expected)) in files.iter().enumerate() {
+        let picture = Picture::from_png(file).unwrap();
+        assert_eq!(
+            (picture.width(), picture.height(), picture.pixels()),
+            (2, 1, &expected[..]),
+            "file {number}"
+        );
+    }
+}
+
+#[test]
+fn a_png_file_that_cannot_be_a_picture_is_refused() {
+    // A valid PNG file whose side is longer than a store allows.
+    let mut too_wide = Vec::new();
+    let mut encoder = png::Encoder::new(&mut too_wide, 70_000, 1);
+    encoder.set_color(png::ColorType::Grayscale);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&[0; 70_000]).unwrap();
+    writer.finish().unwrap();
+    for file in [b"not a png file".to_vec(), too_wide] {
+        assert!(matches!(
+            Picture::from_png(&file),
+            Err(Error::InvalidPicture(_))
+        ));
+    }
+}
+
 /// Positions inside the file of `two_frames.axs`: a header of 12 bytes, two table entries.
 const ENTRY_0: usize = 12;
 const ENTRY_1: usize = 12 + 64;

@@ -588,6 +588,11 @@ flowchart LR
     FACTORY -->|"message and trace with ***"| TECHLOG
     NODES -->|"fill or type with a secret or sensitive: cover"| SHOT
     SHOT -->|"the covered elements as boxes"| PICTURES
+    HAR["session.runner._masked_network_log"]
+    ARTIFACTS[("Report file: artifacts/")]
+    RUN -->|"the network log the browser recorded"| HAR
+    HAR -->|"*** in every text, credential headers and cookies"| ARTIFACTS
+    RUN -->|"video and trace only of a run that cannot show a secret in them"| ARTIFACTS
 ```
 
 *Where the value of a secret could leave a run, and the one place that masks it on each way. A
@@ -599,7 +604,57 @@ when it is made, in all loggers: the message, already formatted, and the trace o
 already written as text. The secrets of a run stay in the mask of the technical log after the
 run, so a late line is masked too. A secret shorter than four characters is not looked for
 inside texts (it is still `***` as a value), and the technical log warns about it. No setting of
-a test case turns the masking off.*
+a test case turns the masking off. The artifacts of a run are more ways out. The network log is
+recorded without the bodies of the answers; before it is stored, every text in it is masked
+(also a secret as a JSON string escapes it), and the values of the headers `Authorization`,
+`Proxy-Authorization`, `Cookie`, `Set-Cookie` and of the cookies become `***`. A video and a
+diagnostic trace show the page and cannot be masked: the video is not stored when a secret or a
+sensitive value went to a field that shows its text (a password field shows dots), and the
+trace, which holds the values of the fields, is not stored for a run with a secret parameter or
+in which a field was covered. The log of the run says why.*
+
+### Screenshots and artifacts of a run
+
+```mermaid
+flowchart LR
+    SETTINGS["testcase.json: settings.screenshots, settings.artifacts, screenshots of a node"]
+    OPTIONS["session.RunOptions: report_dir, store_screenshots"]
+    RUN["session.Run"]
+    REC["perf.SpanRecorder: end of a node span"]
+    WEB["web.WebSession"]
+    TEMP[("Temporary folder of the run")]
+    STORE["_native.StoreWriter"]
+    REPORT["report.write"]
+    FILE[("Report file: screenshots/run.axs, artifacts/")]
+    SETTINGS -->|"which pictures, the policy of each artifact"| RUN
+    OPTIONS -->|"no folder, or no screenshots: less or nothing is recorded"| RUN
+    RUN -->|"record: video, network log, trace, before the browser starts"| WEB
+    WEB -->|"the browser library writes the recordings"| TEMP
+    REC -->|"camera, after the times of the span are taken"| RUN
+    RUN -->|"run_screenshot: never starts the browser"| WEB
+    WEB -->|"PNG of the viewport, covered fields as boxes"| RUN
+    RUN -->|"Picture.from_png, push"| STORE
+    RUN -->|"the frame number, for screenshots of the span"| REC
+    TEMP -->|"the files the policies and the exit ask for"| RUN
+    STORE -->|"finish: the bytes of the store"| REPORT
+    RUN -->|"the artifacts, the network log masked"| REPORT
+    REPORT -->|"entries; an artifact over the size limit is left out"| FILE
+```
+
+*How a run gets its screenshots and artifacts. Nothing is taken or recorded without a report
+folder. A node whose descriptor has `screenshot: true` and that has a span gets a picture of the
+viewport of the current page when it ended well (`on_success`) or failed (`on_failure`), as
+`settings.screenshots` says and the `screenshots` of the node override; the span names the frame
+of `screenshots/run.axs`. The picture is taken after the times of the span, with a timeout of 5
+seconds, and only when the browser is running; a picture that cannot be taken is a warning in
+the log of the run, never a failure. The time of a picture is not in the measure of its
+node, but it is in the measures of the group, of the function call and of the run around
+it. Each artifact of `settings.artifacts` is `off` (not
+recorded at all), `on_failure` (kept when the run ends as `failed`) or `always`: `video.webm`,
+`network.har`, `diagnostic.zip`. With more than one page, the video is that of the current page
+at the end of the run, or, when no page is open any more, of the page that opened last.
+`store_screenshots: false` of the `run` command means no picture, no video and no trace. The
+temporary folder is removed at the end, also after an error.*
 
 ## Getting started
 
@@ -656,7 +711,9 @@ shows the browser window. Ctrl+C asks the run to stop: the `exit` graph still ru
 
 Every run writes a report file, named after the test case and the start of the run, and the
 last line of the command names it. The file goes next to the test case, or into the folder of
-`--output-dir`, which is made when it does not exist.
+`--output-dir`, which is made when it does not exist. It holds the screenshots and the artifacts
+of the run that the settings of the test case ask for (see "Screenshots and artifacts of a run"
+above).
 
 No command prints the technical log of the program; `--verbose`, on every command, sends it to
 the standard error, to find a problem. When the program itself fails, a command says only that
@@ -786,6 +843,8 @@ path = report.write(
     secrets={"password": "..."},  # only the names are read: each is written as ***
     browser=session.info(),
     folder=Path("."),  # next to the test case, or the output folder
+    screenshots=None,  # the bytes of a screenshot store whose frames the spans name
+    artifacts={},  # "video.webm", "network.har", "diagnostic.zip": bytes, already masked
 )  # Path("portal_login_20261203_092000_000_UTC+0100.report.alyvix")
 found = report.read(path)  # report.ArchiveError when refused
 print(found.run["exit"], [span["name"] for span in found.spans])
