@@ -13,11 +13,14 @@ and copied into the report when the policy and the end of the run ask for them.
 
 The texts of the secrets of a run are masked in everything that leaves it: the recorder masks
 its lines and events, the run masks the failure it gives back, and the technical log of the
-process masks them in every record from the start of the run on. A network log is masked
-before it is stored; a video or a diagnostic trace cannot be masked, so they are left out of a
-run that may show a secret in them.
+process masks them in every record from the start of the run on. A network log and the
+texts of a diagnostic trace are masked before they are stored. The pictures of a video or of
+a trace cannot be changed afterwards: a field that gets a secret shows dots in place of its
+text, and the video and the trace are left out of a run whose page was seen to show a secret
+in clear.
 """
 
+import io
 import json
 import logging
 import tempfile
@@ -27,6 +30,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final
 from uuid import UUID
+from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 from alyvix import flow, nodes, perf, report, spec, web
 from alyvix._native import Archive, Picture, StoreError, StoreWriter
@@ -42,6 +46,12 @@ _LOG: Final = logging.getLogger(__name__)
 CAPABILITIES: Final = ("browser", "network", "filesystem")
 # The longest wait for a screenshot of the run.
 _SCREENSHOT_TIMEOUT_MS: Final = 5_000
+# The videos of a run that a report file holds: `video.webm`, `video-2.webm`, ...
+_MAX_VIDEOS: Final = 99
+# Why a recording with pictures of the pages is not stored; `{}` is its name.
+_REVEALED: Final = (
+    "The {} of the run is not stored: a page showed a secret or sensitive value in clear."
+)
 # The headers of a network log that carry credentials: their values are never stored.
 _CREDENTIAL_HEADERS: Final = frozenset(
     {"authorization", "proxy-authorization", "cookie", "set-cookie"}
@@ -143,6 +153,7 @@ class Run:
         self._session = web.WebSession(
             web.BrowserSettings.of_testcase(settings["browser"], headless=not options.headed),
             log=self._recorder.runtime_log,
+            private=options.secrets.values(),
         )
         try:
             self._interpreter = flow.Interpreter(
@@ -214,9 +225,7 @@ class Run:
             folder,
             video=pictures and policies["video"] != "off",
             network_log=policies["network_log"] != "off",
-            # shortcut: no trace for a run with secrets, because the trace holds the values of
-            # the fields and cannot be masked; record it for them when the trace file can be.
-            trace=pictures and policies["diagnostic_trace"] != "off" and not options.secrets,
+            trace=pictures and policies["diagnostic_trace"] != "off",
         )
 
     def _screenshot(self) -> int | None:
@@ -251,32 +260,32 @@ class Run:
                     self._unreadable("network.har")
         if recording.video and wanted["video"]:
             if session.revealed:
-                log(
-                    "warning",
-                    "The video of the run is not stored: a secret or sensitive value was given "
-                    "to a field that shows its text.",
-                )
-            elif session.video_file is not None:
-                data = self._read(session.video_file, "video.webm")
+                log("warning", _REVEALED.format("video"))
+            for number, path in enumerate(() if session.revealed else session.video_files, 1):
+                name = "video.webm" if number == 1 else f"video-{number}.webm"
+                if number > _MAX_VIDEOS:
+                    log("warning", f"Only the videos of the first {_MAX_VIDEOS} pages are stored.")
+                    break
+                data = self._read(path, name)
                 if data is not None:
-                    found["video.webm"] = data
-        if self._options.store_screenshots and wanted["diagnostic_trace"]:
-            if self._options.secrets:
+                    found[name] = data
+        if recording.trace and wanted["diagnostic_trace"]:
+            private = session.private_texts
+            if session.revealed:
+                log("warning", _REVEALED.format("diagnostic trace"))
+            elif any(len(text) < flow.MIN_MASKED_CHARACTERS for text in private):
                 log(
                     "warning",
-                    "The diagnostic trace of the run is not stored: the run has a secret "
-                    "parameter.",
-                )
-            elif session.covered:
-                log(
-                    "warning",
-                    "The diagnostic trace of the run is not stored: a sensitive value was given "
-                    "to a field of the page.",
+                    "The diagnostic trace of the run is not stored: a secret or sensitive value "
+                    f"shorter than {flow.MIN_MASKED_CHARACTERS} characters cannot be masked in it.",
                 )
             else:
                 data = self._read(recording.trace_file, "diagnostic.zip")
                 if data is not None:
-                    found["diagnostic.zip"] = data
+                    try:
+                        found["diagnostic.zip"] = _masked_trace(data, flow.masker(private))
+                    except (BadZipFile, ValueError):
+                        self._unreadable("diagnostic.zip")
         return found
 
     def _read(self, path: Path, name: str) -> bytes | None:
@@ -354,6 +363,28 @@ class Run:
                 },
             )
         self._emit(event, record)
+
+
+def _masked_trace(data: bytes, mask: Callable[[str], str]) -> bytes:
+    """A diagnostic trace (a zip archive) with `***` in place of the private texts in every
+    entry: the calls with their values, the snapshots of the documents, the resources. Its
+    pictures stay as they are. Raises `BadZipFile`, or `ValueError` when the trace is too
+    large to be read."""
+    masked = io.BytesIO()
+    with ZipFile(io.BytesIO(data)) as source, ZipFile(masked, "w", ZIP_DEFLATED) as target:
+        entries = source.infolist()
+        if sum(entry.file_size for entry in entries) > Archive.MAX_BYTES:
+            raise ValueError("the diagnostic trace is too large")
+        for entry in entries:
+            content = source.read(entry)
+            try:
+                content = mask(content.decode()).encode()
+            except UnicodeDecodeError:
+                # Not a text in UTF-8: a picture, a font, a page in another encoding. Byte for
+                # byte, a private text of plain letters and digits is masked there too.
+                content = mask(content.decode("latin-1")).encode("latin-1")
+            target.writestr(entry.filename, content)
+    return masked.getvalue()
 
 
 def _masked_network_log(data: bytes, mask: Callable[[str], str]) -> bytes:

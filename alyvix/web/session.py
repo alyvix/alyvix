@@ -13,7 +13,7 @@ of the run (`WebSession.record`).
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from importlib import resources
 from pathlib import Path
@@ -33,7 +33,7 @@ from playwright.sync_api import (
 )
 from playwright.sync_api import TimeoutError as LibraryTimeout
 
-from alyvix.flow import NodeFailure
+from alyvix.flow import MIN_MASKED_CHARACTERS, NodeFailure
 from alyvix.web import details
 from alyvix.web.browsers import ENGINES, use_browsers_dir
 from alyvix.web.details import Watch, WatchedRequest
@@ -51,12 +51,37 @@ _REQUESTS_KEPT: Final = 1000
 # What the browser library says when the binaries are not on the machine.
 _NOT_INSTALLED: Final = "Executable doesn't exist"
 _NETWORK_ERROR: Final = re.compile(r"net::(ERR_[A-Z0-9_]+)")
-# How many elements there are, and how many of them show their text: a password field shows
-# dots in its place.
-_SHOWN: Final = (
-    "elements => [elements.length, elements.filter("
-    "e => !(e.localName === 'input' && e.type === 'password')).length]"
-)
+# Makes an element show dots in place of its text, as a password field does.
+_DOTS: Final = "element => element.style.setProperty('-webkit-text-security', 'disc', 'important')"
+# How many places of a document show one of `texts` in clear: a field that holds it, or a text
+# of the page, that does not show dots in its place. What a document does not draw as a text
+# (a script, a style) is not counted.
+_SHOWN: Final = """texts => {
+    const dotted = element => {
+        if (element.localName === 'input' && element.type === 'password') {
+            return true;
+        }
+        const security = getComputedStyle(element).webkitTextSecurity;
+        return security !== undefined && security !== 'none';
+    };
+    const holds = text => texts.some(secret => text.includes(secret));
+    const undrawn = ['script', 'style', 'noscript', 'template', 'title', 'textarea'];
+    let shown = 0;
+    for (const field of document.querySelectorAll('input, textarea')) {
+        if (holds(field.value) && !dotted(field)) {
+            shown += 1;
+        }
+    }
+    const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+        const parent = walker.currentNode.parentElement;
+        if (parent && !undrawn.includes(parent.localName)
+                && holds(walker.currentNode.data) && !dotted(parent)) {
+            shown += 1;
+        }
+    }
+    return shown;
+}"""
 
 # The line of the run log for a test case that accepts every certificate.
 _UNCHECKED: Final = "The certificates of the sites are not checked: the test case says so."
@@ -140,8 +165,11 @@ class Timing:
 class WebSession:
     """Use it from one thread only: the thread that runs the test case."""
 
-    def __init__(self, settings: BrowserSettings, *, log: Log | None = None) -> None:
-        """`log` gets the lines for the log of the run, as (level, message)."""
+    def __init__(
+        self, settings: BrowserSettings, *, log: Log | None = None, private: Iterable[str] = ()
+    ) -> None:
+        """`log` gets the lines for the log of the run, as (level, message). `private` are
+        the texts of the secrets of the run: no picture, video or trace may show them."""
         if settings.engine not in ENGINES:
             raise ValueError(f"unknown browser: {settings.engine}")
         self._settings = settings
@@ -168,34 +196,41 @@ class WebSession:
         # The elements that received a secret or a sensitive value, by page and by locator.
         self._covered: dict[Page, dict[str, Locator]] = {}
         self._recording: Recording | None = None
-        self._last_opened: Page | None = None
-        # What the run did that a recording must know; kept after the browser closes.
-        self._covered_once = False
+        # Every page of the context, in the order they opened: each has a video of its own.
+        self._opened_pages: list[Page] = []
+        # The texts that nothing may show: the secrets, and the sensitive values the fields got.
+        self._private = {text for text in private if text}
+        # What a recording must know; kept after the browser closes.
         self._revealed = False
-        self._video_file: Path | None = None
+        self._video_files: tuple[Path, ...] = ()
 
     @property
     def started(self) -> bool:
         return self._context is not None
 
     @property
-    def covered(self) -> bool:
-        """True when an element received a secret or a sensitive value during the run."""
-        return self._covered_once
+    def private_texts(self) -> frozenset[str]:
+        """The texts that nothing may show: the secrets of the run, and the sensitive values
+        that its fields got. Kept after the browser closes."""
+        return frozenset(self._private)
 
     @property
     def revealed(self) -> bool:
-        """True when, while a video was recorded, an element that shows its text received a
-        secret or a sensitive value."""
+        """True when, while a video or a trace was recorded, a page was seen to show one of
+        the private texts in clear: the recording is then not safe to store."""
         return self._revealed
 
     @property
-    def video_file(self) -> Path | None:
-        """The file of the recorded video, complete once the browser is closed; None when no
-        video was recorded. With more than one page it is the video of the current page at
-        the end of the run, or, when no page was open any more, of the page that opened
-        last."""
-        return self._video_file
+    def video_files(self) -> tuple[Path, ...]:
+        """The files of the recorded videos, one for each page in the order the pages
+        opened, complete once the browser is closed; empty when no video was recorded."""
+        return self._video_files
+
+    @property
+    def _films(self) -> bool:
+        """True when the browser records pictures of the pages: a video, or a trace."""
+        recording = self._recording
+        return recording is not None and (recording.video or recording.trace)
 
     def _playwright(self) -> Playwright:
         """The browser library, started when it is first needed. Raises `Error`."""
@@ -251,7 +286,7 @@ class WebSession:
         self._settings = replace(self._settings, **changes)
         if self._context is not None:
             context, self._context, self._active = self._context, None, None
-            self._last_opened = None
+            self._opened_pages = []
             try:
                 context.close()
             except Error as error:
@@ -429,7 +464,7 @@ class WebSession:
     def _opened(self, page: Page) -> None:
         # A new tab or window, also one that the page opened: the flow goes on there.
         self._active = page
-        self._last_opened = page
+        self._opened_pages.append(page)
 
     def _current(self, context: BrowserContext) -> Page | None:
         """The current page as `page` chooses it, without opening one."""
@@ -443,28 +478,37 @@ class WebSession:
         if len(self._finished) < _REQUESTS_KEPT:
             self._finished.append(request)
 
-    def cover(self, element: Locator, key: str) -> None:
-        """Cover the elements of `element` in every later picture of its page: they received
-        a secret or a sensitive value. `key` names the locator (`locators.describe`), so a step
-        that runs again does not add it twice."""
+    def cover(self, element: Locator, key: str, sensitive_text: str = "") -> None:
+        """Cover the elements of `element` in every later picture of its page: they get a
+        secret or a sensitive value. `key` names the locator (`locators.describe`), so a step
+        that runs again does not add it twice. `sensitive_text` is the value when it is not
+        a secret of the run: from now on it is a private text too."""
         self._covered.setdefault(element.page, {})[key] = element
-        self._covered_once = True
+        if sensitive_text:
+            self._private.add(sensitive_text)
 
-    def check_revealed(self, element: Locator, *, given: bool) -> None:
-        """After a step that gives a secret or a sensitive value to `element`: while a video
-        is recorded, note when the element shows its text. A password field shows dots; an
-        element that cannot be checked counts as one that shows its text. `given` is False
-        when the step failed: then an element that is not there received nothing. After a
-        step that ended well, an element that is gone may have shown the value."""
-        if self._recording is None or not self._recording.video or self._revealed:
+    def hide_text(self, element: Locator, timeout_ms: float) -> None:
+        """Before an element gets a secret or a sensitive value: make it show dots in place
+        of its text, as a password field does, so that no frame of a video or of a trace has
+        the value. It waits for the element. A run that records neither does not touch the
+        page.
+
+        Raises the errors of the browser library."""
+        if self._films:
+            element.evaluate(_DOTS, timeout=timeout_ms)
+
+    def _check_hidden(self, page: Page) -> None:
+        """While a video or a trace is recorded, note when a document of `page` shows a
+        private text in clear: a field that lost its dots, or a text that repeats the value.
+        """
+        if not self._films or self._revealed or not self._private:
             return
+        texts = sorted(self._private)
         try:
-            total, shown = element.evaluate_all(_SHOWN)
+            self._revealed = any(frame.evaluate(_SHOWN, texts) for frame in page.frames)
         except Error as error:
-            _LOG.info("a covered element could not be checked: %s", _said(error, True))
-            self._revealed = True
-            return
-        self._revealed = shown > 0 or (total == 0 and given)
+            # A document that is going away (a navigation, a closed page) shows nothing now.
+            _LOG.debug("a page could not be checked for private texts: %s", _said(error, True))
 
     def screenshot(
         self,
@@ -477,11 +521,19 @@ class WebSession:
     ) -> bytes:
         """A PNG picture of a page, of its whole length, or of one element. The elements of
         `mask`, and those that received a secret or a sensitive value on this page, are covered
-        by a box. A covered locator that finds nothing any more (the page went on to another
-        document) covers nothing and does not stop the picture.
+        by a box, and so is a text of the page that holds a private text. A covered locator
+        that finds nothing any more (the page went on to another document) covers nothing and
+        does not stop the picture.
 
         Raises the errors of the browser library."""
         covered = [*mask, *self._covered.get(page, {}).values()]
+        # shortcut: a private text inside a frame of the page, or shorter than the texts that
+        # are masked, is not covered here; walk the frames when such a page is tested.
+        covered.extend(
+            page.get_by_text(text)
+            for text in sorted(self._private)
+            if len(text) >= MIN_MASKED_CHARACTERS
+        )
         if element is not None:
             return element.screenshot(mask=covered, timeout=timeout_ms)
         return page.screenshot(full_page=full_page, mask=covered, timeout=timeout_ms)
@@ -546,6 +598,7 @@ class WebSession:
         # the step that sent it only when that step waits for the answer; give it to the step
         # that sent it when the recorder can add a detail to a span that has ended.
         watched = tuple(details.watched(finished, self._watches.values()))
+        self._check_hidden(page)
         if isinstance(measure, dict):
             # The answer comes from the page: only a sane number is a measure.
             duration = details.number(measure.get("duration_ms"))
@@ -575,6 +628,7 @@ class WebSession:
         self._warm = False
         self._finished = []
         self._covered = {}
+        self._opened_pages = []
         for step in steps:
             try:
                 step()
@@ -587,12 +641,14 @@ class WebSession:
         if recording is None:
             return
         try:
+            for page in context.pages:
+                # The last look: a step that failed did not check its page.
+                self._check_hidden(page)
             if recording.trace:
                 context.tracing.stop(path=recording.trace_file)
             if recording.video:
-                page = self._current(context) or self._last_opened
-                video = None if page is None else page.video
-                self._video_file = None if video is None else video.path()
+                videos = [page.video for page in self._opened_pages]
+                self._video_files = tuple(Path(video.path()) for video in videos if video)
         except Error as error:
             # The file is missing then, and the run says that it could not be read.
             _LOG.warning("the recording of the run could not be ended: %s", error.message)

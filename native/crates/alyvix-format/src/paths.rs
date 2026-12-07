@@ -43,11 +43,26 @@ pub(crate) fn is_allowed(kind: Kind, path: &str) -> bool {
                     | "artifacts/video.webm"
                     | "artifacts/network.har"
                     | "artifacts/diagnostic.zip"
-            ) || path
-                .strip_prefix(REPORT_TESTCASE)
-                .is_some_and(is_testcase_path)
+            ) || is_later_video(path)
+                || path
+                    .strip_prefix(REPORT_TESTCASE)
+                    .is_some_and(is_testcase_path)
         }
     }
+}
+
+/// The video of a page that opened after the first one: `artifacts/video-<n>.webm`, with `n`
+/// from 2 to 99 and no zero in front.
+fn is_later_video(path: &str) -> bool {
+    path.strip_prefix("artifacts/video-")
+        .and_then(|rest| rest.strip_suffix(".webm"))
+        .is_some_and(|number| {
+            // Only digits: the parser of a number would also take a sign.
+            number.len() <= 2
+                && number.bytes().all(|byte| byte.is_ascii_digit())
+                && !number.starts_with('0')
+                && number.parse::<u8>().is_ok_and(|n| n >= 2)
+        })
 }
 
 fn is_testcase_path(path: &str) -> bool {
@@ -130,6 +145,8 @@ mod tests {
             "spans.jsonl",
             "screenshots/run.axs",
             "artifacts/video.webm",
+            "artifacts/video-2.webm",
+            "artifacts/video-99.webm",
         ] {
             assert!(is_allowed(Kind::Report, path), "{path}");
             assert!(!is_allowed(Kind::Testcase, path), "{path}");
@@ -171,5 +188,16 @@ mod tests {
         assert!(!is_allowed(Kind::Report, "testcase/run.json"));
         assert!(!is_allowed(Kind::Report, "testcase/testcase/testcase.json"));
         assert!(!is_allowed(Kind::Report, "artifacts/other.bin"));
+        for path in [
+            "artifacts/video-1.webm",
+            "artifacts/video-02.webm",
+            "artifacts/video-100.webm",
+            "artifacts/video-+2.webm",
+            "artifacts/video-.webm",
+            "artifacts/video-2.mp4",
+            "artifacts/video-2/../x.webm",
+        ] {
+            assert!(!is_allowed(Kind::Report, path), "{path}");
+        }
     }
 }

@@ -607,7 +607,13 @@ flowchart LR
     ARTIFACTS[("Report file: artifacts/")]
     RUN -->|"the network log the browser recorded"| HAR
     HAR -->|"*** in every text, credential headers and cookies"| ARTIFACTS
-    RUN -->|"video and trace only of a run that cannot show a secret in them"| ARTIFACTS
+    DOTS["web.WebSession.hide_text"]
+    NODES -->|"fill or type with a secret or sensitive, while a video or a trace is recorded"| DOTS
+    DOTS -->|"the field shows dots: no frame has its text"| ARTIFACTS
+    TRACE["session.runner._masked_trace"]
+    RUN -->|"the diagnostic trace the browser recorded"| TRACE
+    TRACE -->|"*** in every text entry"| ARTIFACTS
+    RUN -->|"videos, unless a page showed a private text in clear"| ARTIFACTS
 ```
 
 *Where the value of a secret could leave a run, and the one place that masks it on each way. A
@@ -622,11 +628,19 @@ inside texts (it is still `***` as a value), and the technical log warns about i
 a test case turns the masking off. The artifacts of a run are more ways out. The network log is
 recorded without the bodies of the answers; before it is stored, every text in it is masked
 (also a secret as a JSON string escapes it), and the values of the headers `Authorization`,
-`Proxy-Authorization`, `Cookie`, `Set-Cookie` and of the cookies become `***`. A video and a
-diagnostic trace show the page and cannot be masked: the video is not stored when a secret or a
-sensitive value went to a field that shows its text (a password field shows dots), and the
-trace, which holds the values of the fields, is not stored for a run with a secret parameter or
-in which a field was covered. The log of the run says why.*
+`Proxy-Authorization`, `Cookie`, `Set-Cookie` and of the cookies become `***`. A video and
+the pictures inside a diagnostic trace show the page and cannot be changed afterwards, so the
+value is kept out of them: while the browser records one of the two, a field shows dots in
+place of its text from before it gets a secret or a sensitive value, as a password field does
+(`WebSession.hide_text`; this style on the field is the only thing a run changes in a page).
+The texts of the trace (the calls with their values, the snapshots of the documents, the
+resources) are masked before it is stored, also for the sensitive values. After every step,
+and when the browser closes, the page is asked whether it shows one of these texts in clear: a
+field that lost its dots, or a text that repeats the value. Then the videos and the trace are
+not stored, and the log of the run says why; in a picture such a text is covered by a box, as
+the fields are. A trace is not stored either when a secret or a sensitive value is shorter
+than four characters, because it cannot be masked in it. Not seen by this check: what happens
+between two steps, a text inside a frame or a shadow tree, and a text drawn as a picture.*
 
 ### Screenshots and artifacts of a run
 
@@ -665,8 +679,9 @@ seconds, and only when the browser is running; a picture that cannot be taken is
 the log of the run, never a failure. The time of a picture is in no measure: the clock of
 the spans stands still while it is taken. Each artifact of `settings.artifacts` is `off` (not
 recorded at all), `on_failure` (kept when the run ends as `failed`) or `always`: `video.webm`,
-`network.har`, `diagnostic.zip`. With more than one page, the video is that of the current page
-at the end of the run, or, when no page is open any more, of the page that opened last.
+`network.har`, `diagnostic.zip`. Each page of the run has a video of its own, with every
+document it went through: `video.webm` is the first page, `video-2.webm` the page that opened
+next, and so on up to 99.
 `store_screenshots: false` of the `run` command means no picture, no video and no trace. The
 temporary folder is removed at the end, also after an error.*
 

@@ -58,6 +58,7 @@ folder an archive is unpacked into.
 | `testcase/<entry>` | `manifest.json` and `testcase.json` | Every entry of the test case that ran, except its `mimetype` |
 | `screenshots/run.axs` | no | Screenshots of the run |
 | `artifacts/video.webm`, `artifacts/network.har`, `artifacts/diagnostic.zip` | no | Optional artifacts |
+| `artifacts/video-<n>.webm` | no | The video of the page that opened as number `n` of the run, from 2 to 99 (`video.webm` is the first page) |
 
 `<name>` is one file name that is valid on Windows, Linux and macOS:
 

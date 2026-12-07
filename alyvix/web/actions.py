@@ -132,35 +132,47 @@ def _on_element[T](
     timeout_ms: float,
     late: str = "",
     private: bool = False,
+    sensitive_text: str = "",
     until: str = "",
 ) -> tuple[T, Timing]:
     """Run an action on the elements a locator finds in the current page, and measure it.
     `late` is the message of a timeout. `private` says that the action gives the elements a
     secret or a sensitive value: they are covered in the pictures of the page from now on,
-    also when the action fails half way. `until` is as in `WebSession.timed`."""
-    covered: list[Locator] = []
-    given = False
+    also when the action fails half way; `sensitive_text` is that value when it is not a
+    secret. `until` is as in `WebSession.timed`."""
 
     def run(page: Page) -> T:
         target = resolve(page, locator)
         if private:
-            session.cover(target, describe(locator))
-            covered.append(target)
+            session.cover(target, describe(locator), sensitive_text)
         return act(target)
 
     try:
-        result = session.timed(run, private=private, until=until)
-        given = True
-        return result
+        return session.timed(run, private=private, until=until)
     except WebTimeout:
         raise WebTimeout(
             "web_timeout",
             late or f"The element was not found or not ready within {seconds(timeout_ms)} seconds.",
         ) from None
-    finally:
-        # Outside the measure of the step.
-        for target in covered:
-            session.check_revealed(target, given=given)
+
+
+def _give(
+    session: WebSession,
+    target: Locator,
+    private: bool,
+    timeout_ms: float,
+    give: Callable[[float], None],
+) -> None:
+    """Give a value to an element with `give`, which takes the time it has. A secret or a
+    sensitive value is given only after the element was made to show dots in place of its
+    text; both waits share `timeout_ms`."""
+    if not private:
+        give(timeout_ms)
+        return
+    ends = time.monotonic() + timeout_ms / 1000
+    session.hide_text(target, timeout_ms)
+    # For the library, zero means "no limit".
+    give(max((ends - time.monotonic()) * 1000, 1.0))
 
 
 def _reveal(value: str | Secret) -> str:
@@ -426,12 +438,20 @@ def fill(
 ) -> Timing:
     """Replace the content of a field. A secret, or a value marked as sensitive, stays out
     of the log."""
+    private = sensitive or isinstance(value, Secret)
     _, timing = _on_element(
         session,
         locator,
-        lambda target: target.fill(_reveal(value), timeout=timeout_ms),
+        lambda target: _give(
+            session,
+            target,
+            private,
+            timeout_ms,
+            lambda left: target.fill(_reveal(value), timeout=left),
+        ),
         timeout_ms=timeout_ms,
-        private=sensitive or isinstance(value, Secret),
+        private=private,
+        sensitive_text=value if sensitive and isinstance(value, str) else "",
     )
     return timing
 
@@ -448,14 +468,20 @@ def type_text(
     """Type a text key by key, with a pause of `delay_ms` after each key."""
     if delay_ms < 0:
         raise WebFailure("delay_invalid", "The pause between two keys cannot be negative.")
+    private = sensitive or isinstance(value, Secret)
     _, timing = _on_element(
         session,
         locator,
-        lambda target: target.press_sequentially(
-            _reveal(value), delay=delay_ms, timeout=timeout_ms
+        lambda target: _give(
+            session,
+            target,
+            private,
+            timeout_ms,
+            lambda left: target.press_sequentially(_reveal(value), delay=delay_ms, timeout=left),
         ),
         timeout_ms=timeout_ms,
-        private=sensitive or isinstance(value, Secret),
+        private=private,
+        sensitive_text=value if sensitive and isinstance(value, str) else "",
     )
     return timing
 

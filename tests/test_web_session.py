@@ -364,7 +364,7 @@ def test_a_certificate_that_nobody_trusts_is_refused_unless_the_test_case_accept
     finally:
         trusting.close()
     unchecked = "The certificates of the sites are not checked: the test case says so."
-    assert [line for line in logs if line[0] == "warning"] == [("warning", unchecked)]
+    assert logs.count(("warning", unchecked)) == 1
 
 
 def test_a_browser_that_was_warmed_up_has_a_page_and_can_still_be_emulated(

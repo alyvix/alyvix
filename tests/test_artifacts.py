@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """The screenshots and the artifacts of a run in its report: the pictures of the nodes, the
-video, the network log and the diagnostic trace, by the settings of the test case, and never
+videos, the network log and the diagnostic trace, by the settings of the test case, and never
 with the value of a secret in them."""
 
+import io
 import itertools
 import json
 import time
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +21,7 @@ from specs import FIXTURES, load_json
 from alyvix import report, testcase
 from alyvix._native import Store
 from alyvix.session import Run, RunOptions, new_run_id
-from alyvix.web import WebSession
+from alyvix.web import BrowserSettings, Recording, WebSession, actions
 
 WIDTH, HEIGHT = 400, 200
 # The value of the secret, with characters that a form encodes.
@@ -46,9 +48,28 @@ PAGES: dict[str, str | bytes] = {
             document.body.insertAdjacentHTML("beforeend", "<p id='sent'>Sent</p>");
         };
         </script>""",
+    # A page that says again what was typed into its field.
+    "/repeat": """<title>Repeat</title>
+        <input id="plain" style="position:absolute;left:20px;top:20px;width:200px;height:30px">
+        <button id="show" style="position:absolute;left:20px;top:70px">Show</button>
+        <p id="said" style="position:absolute;left:20px;top:110px;width:300px;height:30px;margin:0">
+        </p>
+        <script>
+        document.querySelector("#show").onclick = () => {
+            document.querySelector("#said").textContent =
+                "You typed " + document.querySelector("#plain").value;
+        };
+        </script>""",
+    # A password field with a button that shows what was typed.
+    "/toggle": """<title>Toggle</title>
+        <input id="password" type="password">
+        <button id="eye" onclick="document.querySelector('#password').type = 'text'">Show</button>
+        """,
 }
 # The box of each field of `/login`, inside its border: left, top, right, bottom.
 FIELDS = {"password": (25, 25, 215, 45), "plain": (25, 75, 215, 95)}
+# The same for the field and the text of `/repeat`.
+REPEATED = {"plain": (25, 25, 215, 45), "said": (25, 115, 315, 135)}
 # The colour of the box that covers an element in a picture: the default of the library.
 COVER = b"\xff\x00\xff"
 ARTIFACTS = ("artifacts/video.webm", "artifacts/network.har", "artifacts/diagnostic.zip")
@@ -134,6 +155,21 @@ def test_a_test_case_without_a_step_in_the_browser_starts_no_browser(
     assert found.run["exit"] == "ok"
     assert "browser" not in found.run
     assert started == []
+
+
+def _trace(found: report.Report) -> dict[str, bytes]:
+    """The entries of the diagnostic trace of a report."""
+    data = found.archive.get("artifacts/diagnostic.zip")
+    assert data is not None
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        return {name: archive.read(name) for name in archive.namelist()}
+
+
+def _colours(pixels: bytes, box: tuple[int, int, int, int]) -> set[bytes]:
+    """The colours of a picture of the page inside a box: left, top, right, bottom."""
+    left, top, right, bottom = box
+    rows = [pixels[y * WIDTH * 3 : (y + 1) * WIDTH * 3] for y in range(top, bottom)]
+    return {row[x * 3 : x * 3 + 3] for row in rows for x in range(left, right)}
 
 
 def _span(found: report.Report, node_id: str) -> dict[str, Any]:
@@ -230,9 +266,14 @@ def test_a_secret_that_was_posted_is_in_no_artifact(field: str, site: str, tmp_p
 
     for entry in found.archive.paths():
         assert b"Sesame-4821" not in (found.archive.get(entry) or b""), entry
-    log = _log(found)
-    assert "artifacts/diagnostic.zip" not in found.archive.paths()
-    assert "The diagnostic trace of the run is not stored: the run has a secret parameter." in log
+    # The field showed dots while it had the secret, so the video and the trace are kept;
+    # the trace has the call that gave the value, with the mask in its place.
+    assert not [line for line in _log(found) if "is not stored" in line]
+    assert "artifacts/video.webm" in found.archive.paths()
+    trace = _trace(found)
+    assert b"***" in trace["trace.trace"]
+    for name, content in trace.items():
+        assert b"Sesame-4821" not in content, name
 
     har = json.loads(found.archive.get("artifacts/network.har") or b"")
     (posted,) = [entry for entry in har["log"]["entries"] if entry["request"]["method"] == "POST"]
@@ -251,19 +292,109 @@ def test_a_secret_that_was_posted_is_in_no_artifact(field: str, site: str, tmp_p
     picture = Store(found.archive.get("screenshots/run.axs") or b"").rebuild(
         _span(found, "missing")["screenshots"]["on_failure"]
     )
-    left, top, right, bottom = FIELDS[field]
-    rows = [picture.pixels[y * WIDTH * 3 : (y + 1) * WIDTH * 3] for y in range(top, bottom)]
-    assert {row[x * 3 : x * 3 + 3] for row in rows for x in range(left, right)} == {COVER}
+    assert _colours(picture.pixels, FIELDS[field]) == {COVER}
 
-    # A password field shows dots: its video is safe. A plain field shows the secret.
-    if field == "password":
-        assert "artifacts/video.webm" in found.archive.paths()
-    else:
-        assert "artifacts/video.webm" not in found.archive.paths()
-        assert (
-            "The video of the run is not stored: a secret or sensitive value was given to a "
-            "field that shows its text." in log
-        )
+
+def test_a_field_shows_dots_for_a_private_value_while_the_browser_films(
+    site: str, tmp_path: Path
+) -> None:
+    plain = {"strategy": "css", "value": "#plain"}
+
+    def pictures(session: WebSession) -> list[bytes]:
+        """The page after each of two values of the same length went into its field."""
+        try:
+            actions.goto(session, site + "/login", timeout_ms=5000)
+            shots = []
+            for value in ("first private value", "other private value"):
+                actions.fill(session, plain, value, sensitive=True, timeout_ms=5000)
+                shots.append(session.page.screenshot())
+            return shots
+        finally:
+            session.close()
+
+    filming = WebSession(BrowserSettings(width=WIDTH, height=HEIGHT))
+    filming.record(Recording(tmp_path, video=True))
+    first, other = pictures(filming)
+    assert first == other
+    assert not filming.revealed
+    # A run that records no pictures of its pages does not touch the field.
+    first, other = pictures(WebSession(BrowserSettings(width=WIDTH, height=HEIGHT)))
+    assert first != other
+
+
+def test_a_page_that_repeats_a_secret_has_it_covered_in_the_picture_and_loses_its_recordings(
+    site: str, tmp_path: Path
+) -> None:
+    steps = [
+        node("open", "web.goto", inputs={"url": site + "/repeat"}),
+        _css("fill", "web.fill", "#plain", value={"param": "password"}),
+        _css("show", "web.click", "#show"),
+        MISSING,
+    ]
+    logic = _logic(steps, parameters=({"name": "password", "type": "secret"},))
+    logic["settings"]["artifacts"]["diagnostic_trace"] = "always"
+    found = _report(logic, tmp_path, secrets={"password": HIDDEN})
+
+    picture = Store(found.archive.get("screenshots/run.axs") or b"").rebuild(
+        _span(found, "missing")["screenshots"]["on_failure"]
+    )
+    for box in REPEATED.values():
+        assert _colours(picture.pixels, box) == {COVER}
+    assert not {"artifacts/video.webm", "artifacts/diagnostic.zip"} & set(found.archive.paths())
+    reason = "The {} of the run is not stored: a page showed a secret or sensitive value in clear."
+    assert [line for line in _log(found) if "is not stored" in line] == [
+        reason.format("video"),
+        reason.format("diagnostic trace"),
+    ]
+
+
+def test_a_button_that_shows_the_password_still_shows_dots(site: str, tmp_path: Path) -> None:
+    steps = [
+        node("open", "web.goto", inputs={"url": site + "/toggle"}),
+        _css("fill", "web.fill", "#password", value={"param": "password"}),
+        _css("eye", "web.click", "#eye"),
+        MISSING,
+    ]
+    logic = _logic(steps, parameters=({"name": "password", "type": "secret"},))
+    found = _report(logic, tmp_path, secrets={"password": HIDDEN})
+    assert found.run["exit"] == "failed"
+    assert "artifacts/video.webm" in found.archive.paths()
+    assert not [line for line in _log(found) if "is not stored" in line]
+
+
+def test_a_sensitive_value_is_masked_in_the_trace_and_a_short_one_drops_it(
+    site: str, tmp_path: Path
+) -> None:
+    def trace_of(value: str, folder: Path) -> report.Report:
+        steps = [
+            node("open", "web.goto", inputs={"url": site + "/login"}),
+            _css("fill", "web.fill", "#plain", value={"value": value}, sensitive={"value": True}),
+        ]
+        logic = _logic(steps)
+        logic["settings"]["artifacts"]["diagnostic_trace"] = "always"
+        return _report(logic, folder)
+
+    long = trace_of("badge 7731-K", tmp_path / "long")
+    for name, content in _trace(long).items():
+        assert b"7731-K" not in content, name
+    short = trace_of("77", tmp_path / "short")
+    assert "artifacts/diagnostic.zip" not in short.archive.paths()
+    assert (
+        "The diagnostic trace of the run is not stored: a secret or sensitive value shorter "
+        "than 4 characters cannot be masked in it." in _log(short)
+    )
+
+
+def test_every_page_of_the_run_has_its_video(site: str, tmp_path: Path) -> None:
+    steps = [
+        node("open", "web.goto", inputs={"url": site + "/page"}),
+        node("tab", "web.new_page", inputs={"url": {"value": site + "/login"}}),
+    ]
+    found = _report(_logic(steps, policy="always"), tmp_path)
+    videos = sorted(path for path in found.archive.paths() if path.endswith(".webm"))
+    assert videos == ["artifacts/video-2.webm", "artifacts/video.webm"]
+    for path in videos:
+        assert (found.archive.get(path) or b"").startswith(b"\x1a\x45\xdf\xa3")
 
 
 def test_a_secret_for_a_field_that_is_not_there_keeps_the_video_of_the_failure(
