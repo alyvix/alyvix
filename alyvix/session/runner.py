@@ -3,7 +3,9 @@
 
 """One run of a test case: what the `alyvix run` command and the `run` command of a session
 both do. The test case is validated and compiled, then the interpreter runs it with the
-recorder of the measures and a browser session; the browser is closed when the run is over,
+recorder of the measures and a browser session. When a node needs the browser, it starts as
+the run starts, before the first graph, and its start is in no measure. The browser is closed
+when the run is over,
 and the report file is written when a folder for it was given. Only then does the run take
 screenshots and record the artifacts that the settings of the test case ask for: a video, the
 network log and a diagnostic trace, recorded by the browser into a temporary folder of the run
@@ -106,13 +108,15 @@ class Run:
                 "testcase_invalid", "The test case has problems and cannot run.", problems
             )
         descriptors = spec.descriptors()
-        missing = sorted(set(flow.capabilities(case.logic, descriptors)) - set(CAPABILITIES))
+        needed = set(flow.capabilities(case.logic, descriptors))
+        missing = sorted(needed - set(CAPABILITIES))
         if missing:
             raise RunRefused(
                 "capability_missing",
                 f"This machine cannot give what the test case needs: {', '.join(missing)}.",
             )
         self.run_id = run_id
+        self._needs_browser = "browser" in needed
         self._case = case
         self._options = options
         self._emit = emit
@@ -134,6 +138,7 @@ class Run:
             emit=self._forward,
             secrets=options.secrets.values(),
             camera=self._screenshot if pictures else None,
+            prepare=self._warm_up if self._needs_browser else None,
         )
         self._session = web.WebSession(
             web.BrowserSettings.of_testcase(settings["browser"], headless=not options.headed),
@@ -189,6 +194,14 @@ class Run:
             error_message=result.error_message,
             report_path=report_path,
         )
+
+    def _warm_up(self) -> None:
+        """Start the browser ahead of the flow, so that no step and no group pays for it."""
+        try:
+            self._session.warm_up()
+        except flow.NodeFailure:
+            # The first step in the browser starts it again and reports why it cannot.
+            _LOG.info("the browser did not start ahead of the flow")
 
     def _recording(self, folder: Path) -> web.Recording | None:
         """What the browser records, by the policies of the test case: nothing that cannot be

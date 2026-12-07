@@ -124,14 +124,18 @@ class SpanRecorder(Observer):
         emit: Emit | None = None,
         secrets: Iterable[str] = (),
         camera: Camera | None = None,
+        prepare: Callable[[], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """`name` is the name of the test case, which the run span takes. `emit` gets every
         event when it happens: `span.started`, `span.finished`, `value.changed`, `log`.
         `secrets` are the texts of the secret parameters of the run. `camera` takes the run
-        screenshots; without it no node has one."""
+        screenshots; without it no node has one. `prepare` is called when the run starts,
+        before its first graph: what it does (it starts the browser of the run) is in no
+        measure."""
         self._mask = masker(secrets)
         self._camera = camera
+        self._prepare = prepare
         self._program = program
         self._descriptors = descriptors
         self._name = name
@@ -140,6 +144,8 @@ class SpanRecorder(Observer):
         self._zero = clock()
         # The seconds taken out of the measures: for them the clock of the spans stood still.
         self._unmeasured = 0.0
+        # Where the clock of the spans stands still now; None when it runs.
+        self._frozen: float | None = None
         self.started_at = datetime.now(UTC)
         self.spans: list[Record] = []
         self.values: list[Record] = []
@@ -176,11 +182,18 @@ class SpanRecorder(Observer):
         for variable in self._program.variables.values():
             if variable.has_default:
                 self._record_value(1, "variable", variable.name, variable.type, variable.default)
+        if self._prepare is not None:
+            self._off_the_clock(self._prepare)
 
     def run_finished(self, result: RunResult) -> None:
         if self._run is not None:
             if not result.ok:
                 self._run.worst = max(self._run.worst, _FAILED)
+            if self._unmeasured > 0:
+                # The offsets of the spans are on the clock of the measures: the run took
+                # this much longer on the clock of the machine.
+                attributes = self._run.record.setdefault("attributes", {})
+                attributes["unmeasured_ms"] = round(self._unmeasured * 1000, 3)
             self.exit = self._finish(self._run)["status"]
         # The order of the report file: by number, a span before the spans inside it.
         self.spans.sort(key=lambda record: record["span_id"])
@@ -539,7 +552,17 @@ class SpanRecorder(Observer):
     # Spans -----------------------------------------------------------------------------------
 
     def _now(self) -> int:
-        return max(0, round((self._clock() - self._zero - self._unmeasured) * 1_000_000))
+        clock = self._clock() if self._frozen is None else self._frozen
+        return max(0, round((clock - self._zero - self._unmeasured) * 1_000_000))
+
+    def _off_the_clock[T](self, work: Callable[[], T]) -> T:
+        """Do `work` while the clock of the spans stands still: its time is in no measure."""
+        begin = self._frozen = self._clock()
+        try:
+            return work()
+        finally:
+            self._frozen = None
+            self._unmeasured += self._clock() - begin
 
     def _start(
         self,
@@ -640,9 +663,7 @@ class SpanRecorder(Observer):
         moment = "on_failure" if record["status"] in ("failed", "timed_out") else "on_success"
         # The settings of the node come before those of the test case.
         if {**self._program.screenshots, **(node.screenshots or {})}.get(moment) is True:
-            begin = self._clock()
-            frame = self._camera()
-            self._unmeasured += self._clock() - begin
+            frame = self._off_the_clock(self._camera)
             if frame is not None:
                 record["screenshots"] = {moment: frame}
 

@@ -444,14 +444,22 @@ flowchart TB
 ```
 
 *The web layer. `alyvix.web` is the only package that imports the browser library. A run has
-one `WebSession`: one browser and one context, started when a step first needs a page; a page
+one `WebSession`: one browser and one context. A run of a test case with a node that needs
+the browser starts it, with its first page, as the run starts and before the first graph
+(`WebSession.warm_up`): the clock of the spans stands still meanwhile, so no measure holds
+the start of the browser, and the run span says in `unmeasured_ms` how long its clock stood
+still in all. Elsewhere the browser starts when a step first needs a page. A page
 that opens (a new tab, a pop-up) becomes the current page. Each web node calls one function of
 `actions.py`, which finds its elements with `locators.resolve` (the locator JSON of the test
 case: strategies, filters, frames) inside `WebSession.timed`. `timed` also gives the details of
 the detail level of the node (`details.py`, from the answer of `timing.js` and from the request
 events of the library) and the requests that a `perf.watch_request` named. `web.request` uses
 an HTTP client of the session, apart from the browser and its cookies; `web.emulate` changes the
-settings of the context, so it works only before the browser starts. An element that
+settings of the context, so it works only before the first step in the browser (a context
+that was only warmed up is made again). The certificates of the sites are checked, unless
+`settings.browser.ignore_certificate_errors` of the test case is `true` (for sites with a
+private authority): this holds for the pages and for `web.request`, and the log of the run
+says so. An element that
 `web.fill` or `web.type` gives a secret, or a value marked `sensitive`, is covered with a box in
 every later picture of its page: every picture is taken by `WebSession.screenshot`, and a
 covered locator that finds nothing in a new document covers nothing and does not stop the

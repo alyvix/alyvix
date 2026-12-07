@@ -3,7 +3,8 @@
 
 """The browser of a run: one browser, one context, the pages of the context.
 
-The browser starts when a step first needs it. Every page gets the timing script before its
+The browser starts when a step first needs it, or ahead of the flow (`WebSession.warm_up`).
+Every page gets the timing script before its
 own scripts run, and `WebSession.timed` measures an action on the clock of the browser. The
 browser can record a video, the network log and a diagnostic trace of the run into a folder
 of the run (`WebSession.record`).
@@ -57,6 +58,9 @@ _SHOWN: Final = (
     "e => !(e.localName === 'input' && e.type === 'password')).length]"
 )
 
+# The line of the run log for a test case that accepts every certificate.
+_UNCHECKED: Final = "The certificates of the sites are not checked: the test case says so."
+
 type Log = Callable[[str, str], None]
 
 
@@ -78,6 +82,8 @@ class BrowserSettings:
     timezone: str | None = None
     color_scheme: Literal["light", "dark"] | None = None
     headless: bool = True
+    # True: a certificate that is expired, or that no known authority signed, is accepted.
+    ignore_certificate_errors: bool = False
 
     @classmethod
     def of_testcase(cls, browser: Mapping[str, Any], *, headless: bool = True) -> "BrowserSettings":
@@ -91,6 +97,7 @@ class BrowserSettings:
             timezone=browser.get("timezone"),
             color_scheme=browser.get("color_scheme"),
             headless=headless,
+            ignore_certificate_errors=browser.get("ignore_certificate_errors", False),
         )
 
 
@@ -143,6 +150,9 @@ class WebSession:
         self._browser: Browser | None = None
         self._context: BrowserContext | None = None
         self._active: Page | None = None
+        self._unchecked_told = False
+        # True from `warm_up` until a step takes a page: nothing happened in the context yet.
+        self._warm = False
         self._sandbox = True
         # What a device preset adds to the settings: user agent, mobile, touch.
         self._device: dict[str, Any] = {}
@@ -203,15 +213,16 @@ class WebSession:
         color_scheme: Literal["light", "dark"] | None = None,
     ) -> None:
         """Change the settings of the browser context. The browser library fixes them when
-        it makes the context, so they can change only before the browser starts.
+        it makes the context, so they can change only before the first step in the browser.
+        A context that was only warmed up is made again with the new settings.
 
         Raises `WebFailure`.
         """
-        if self._context is not None:
+        if self._context is not None and not self._warm:
             raise WebFailure(
                 "browser_started",
                 "The device, the language, the time zone and the colour scheme can change "
-                "only before the browser opens its first page.",
+                "only before the first step in the browser.",
             )
         changes: dict[str, Any] = {}
         if device is not None:
@@ -238,6 +249,14 @@ class WebSession:
         if color_scheme is not None:
             changes["color_scheme"] = color_scheme
         self._settings = replace(self._settings, **changes)
+        if self._context is not None:
+            context, self._context, self._active = self._context, None, None
+            self._last_opened = None
+            try:
+                context.close()
+            except Error as error:
+                _LOG.info("closing the context that was warmed up: %s", error.message)
+            self.warm_up()
 
     def record(self, recording: Recording) -> None:
         """Record what `recording` asks for from the start of the browser on. The browser
@@ -247,11 +266,26 @@ class WebSession:
             raise ValueError("the recording is chosen before the browser starts")
         self._recording = recording
 
+    def warm_up(self) -> None:
+        """Start the browser and open its first page ahead of the flow, so that no step pays
+        for the start. Until a step takes a page, `emulate` can still change the settings.
+
+        Raises `WebFailure`.
+        """
+        context = self.start()
+        try:
+            if not context.pages:
+                context.new_page()
+        except Error as error:
+            raise _failure(error) from None
+        self._warm = True
+
     def start(self) -> BrowserContext:
         """Start the browser, when it is not running yet."""
         if self._context is not None:
             return self._context
         settings = self._settings
+        launched = self._browser is None
         recording = self._recording
         options: dict[str, Any] = {}
         if recording is not None and recording.video:
@@ -263,14 +297,16 @@ class WebSession:
             # Without the bodies of the answers: they are large, and may hold what a user sees.
             options.update(record_har_path=recording.network_log_file, record_har_content="omit")
         try:
-            launcher: BrowserType = getattr(self._playwright(), settings.engine)
-            self._browser = self._launch(launcher)
+            if self._browser is None:
+                launcher: BrowserType = getattr(self._playwright(), settings.engine)
+                self._browser = self._launch(launcher)
             context = self._browser.new_context(
                 viewport={"width": settings.width, "height": settings.height},
                 device_scale_factor=settings.device_scale_factor,
                 locale=settings.locale,
                 timezone_id=settings.timezone,
                 color_scheme=settings.color_scheme,
+                ignore_https_errors=settings.ignore_certificate_errors,
                 **self._device,
                 **options,
             )
@@ -283,9 +319,11 @@ class WebSession:
             self.close()
             raise _start_failure(error) from None
         self._context = context
-        self._version = self._browser.version
-        mode = "headless" if settings.headless else "with a window"
-        self._tell("info", f"Browser started: {settings.engine} {self._version}, {mode}.")
+        if launched:
+            self._version = self._browser.version
+            mode = "headless" if settings.headless else "with a window"
+            self._tell("info", f"Browser started: {settings.engine} {self._version}, {mode}.")
+            self._tell_unchecked()
         return context
 
     def _launch(self, launcher: _Launcher) -> Browser:
@@ -331,6 +369,7 @@ class WebSession:
         """The current page. The browser starts when it is not running; a page is opened
         when there is none."""
         context = self.start()
+        self._warm = False
         try:
             if self._active is None or self._active.is_closed():
                 live = [page for page in context.pages if not page.is_closed()]
@@ -341,6 +380,7 @@ class WebSession:
 
     def pages(self) -> list[Page]:
         """The open pages, in the order they were opened."""
+        self._warm = False
         return [page for page in self.start().pages if not page.is_closed()]
 
     def activate(self, page: Page) -> None:
@@ -350,6 +390,7 @@ class WebSession:
     def new_page(self) -> Page:
         """Open a new page and make it the current one."""
         context = self.start()
+        self._warm = False
         try:
             self._active = context.new_page()
         except Error as error:
@@ -375,10 +416,14 @@ class WebSession:
     def requests(self) -> APIRequestContext:
         """The HTTP client of the run, apart from the browser: it has cookies of its own."""
         if self._requests is None:
+            unchecked = self._settings.ignore_certificate_errors
             try:
-                self._requests = self._playwright().request.new_context()
+                self._requests = self._playwright().request.new_context(
+                    ignore_https_errors=unchecked
+                )
             except Error as error:
                 raise _start_failure(error) from None
+            self._tell_unchecked()
         return self._requests
 
     def _opened(self, page: Page) -> None:
@@ -527,6 +572,7 @@ class WebSession:
             steps.append(self._library.stop)
         self._context, self._browser, self._library, self._active = None, None, None, None
         self._requests = None
+        self._warm = False
         self._finished = []
         self._covered = {}
         for step in steps:
@@ -550,6 +596,12 @@ class WebSession:
         except Error as error:
             # The file is missing then, and the run says that it could not be read.
             _LOG.warning("the recording of the run could not be ended: %s", error.message)
+
+    def _tell_unchecked(self) -> None:
+        """Say once in the log of the run that the certificates are not checked."""
+        if self._settings.ignore_certificate_errors and not self._unchecked_told:
+            self._unchecked_told = True
+            self._tell("warning", _UNCHECKED)
 
     def _tell(self, level: str, message: str) -> None:
         if self._log is not None:

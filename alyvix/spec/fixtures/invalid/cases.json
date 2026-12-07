@@ -29,6 +29,17 @@
     }
   },
   {
+    "schema": "testcase.schema.json#/$defs/settings/properties/browser",
+    "reason": "the setting that accepts every certificate is true or false",
+    "document": {
+      "engine": "chromium",
+      "viewport": { "width": 1280, "height": 800 },
+      "device_scale_factor": 1,
+      "locale": "en-US",
+      "ignore_certificate_errors": "yes"
+    }
+  },
+  {
     "schema": "testcase.schema.json#/$defs/parameter",
     "reason": "a secret parameter has a default value",
     "document": { "name": "password", "type": "secret", "default": "not-allowed" }

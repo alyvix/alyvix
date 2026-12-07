@@ -7,6 +7,7 @@ with the value of a secret in them."""
 
 import itertools
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -95,6 +96,44 @@ def _report(logic: dict[str, Any], folder: Path, **options: Any) -> report.Repor
     found = report.read(outcome.report_path)
     found.archive.verify()
     return found
+
+
+def test_the_browser_starts_ahead_of_the_flow_and_is_in_no_measure(
+    site: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warm_up = WebSession.warm_up
+
+    def slow(session: WebSession) -> None:
+        time.sleep(1.5)
+        warm_up(session)
+
+    monkeypatch.setattr(WebSession, "warm_up", slow)
+    logic = _logic(_steps(site, fail=False))
+    logic["graphs"]["main"]["groups"] = [
+        {"id": "g1", "name": "Open", "nodes": ["open", "press"], "measure": {"enabled": True}}
+    ]
+    found = _report(logic, tmp_path)
+    assert found.run["exit"] == "ok"
+    group = next(span for span in found.spans if span["kind"] == "group")
+    # Neither the group that holds the first step in the browser nor the run pays for the
+    # start of the browser.
+    assert group["wall_us"] < 1_500_000
+    assert found.run["duration_us"] < 1_500_000
+    assert found.spans[0]["attributes"]["unmeasured_ms"] >= 1500
+
+
+def test_a_test_case_without_a_step_in_the_browser_starts_no_browser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: list[WebSession] = []
+    monkeypatch.setattr(WebSession, "warm_up", started.append)
+    monkeypatch.setattr(WebSession, "start", started.append)
+    found = _report(
+        _logic([node("say", "util.log", inputs={"message": {"value": "hello"}})]), tmp_path
+    )
+    assert found.run["exit"] == "ok"
+    assert "browser" not in found.run
+    assert started == []
 
 
 def _span(found: report.Report, node_id: str) -> dict[str, Any]:

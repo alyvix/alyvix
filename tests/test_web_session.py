@@ -333,6 +333,58 @@ def test_a_step_that_takes_too_long_is_a_timeout(session: WebSession, site: str)
     assert raised.value.message == "The browser did not finish this step in its time."
 
 
+def test_a_certificate_that_nobody_trusts_is_refused_unless_the_test_case_accepts_it(
+    session: WebSession, secure_site: str
+) -> None:
+    with pytest.raises(WebFailure) as raised:
+        actions.goto(session, secure_site + "/", timeout_ms=5000)
+    assert raised.value.code == "navigation_failed"
+    assert raised.value.message == "The page could not be opened (ERR_CERT_AUTHORITY_INVALID)."
+    with pytest.raises(WebFailure) as raised:
+        actions.request(session, secure_site + "/echo", timeout_ms=5000)
+    assert raised.value.code == "request_failed"
+    session.close()
+
+    logs: list[tuple[str, str]] = []
+    browser = {
+        "engine": "chromium",
+        "viewport": {"width": 800, "height": 600},
+        "device_scale_factor": 1,
+        "locale": "en-US",
+        "ignore_certificate_errors": True,
+    }
+    trusting = WebSession(
+        BrowserSettings.of_testcase(browser), log=lambda level, line: logs.append((level, line))
+    )
+    try:
+        # The client of the requests comes first: it says the same line, and only once.
+        status, _, _ = actions.request(trusting, secure_site + "/echo", timeout_ms=5000)
+        actions.goto(trusting, secure_site + "/", timeout_ms=5000)
+        assert (status, trusting.page.title()) == (200, "Home")
+    finally:
+        trusting.close()
+    unchecked = "The certificates of the sites are not checked: the test case says so."
+    assert [line for line in logs if line[0] == "warning"] == [("warning", unchecked)]
+
+
+def test_a_browser_that_was_warmed_up_has_a_page_and_can_still_be_emulated(
+    session: WebSession, site: str
+) -> None:
+    session.warm_up()
+    assert session.started
+    first = session.start()
+    assert len(first.pages) == 1
+    # Nothing used the page: the context is made again with the new settings.
+    session.emulate(locale="it-IT")
+    assert session.start() is not first
+    assert len(session.start().pages) == 1
+    actions.goto(session, site + "/", timeout_ms=5000)
+    assert session.page.evaluate("navigator.language") == "it-IT"
+    with pytest.raises(WebFailure) as raised:
+        session.emulate(locale="de-DE")
+    assert raised.value.code == "browser_started"
+
+
 def test_a_page_that_cannot_be_opened_is_a_failure_that_says_why(session: WebSession) -> None:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))

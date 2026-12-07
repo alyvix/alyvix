@@ -95,8 +95,10 @@ def record(
     *,
     secrets: dict[str, str] | None = None,
     camera_ms: float | None = None,
+    prepare_ms: float | None = None,
 ) -> Recorded:
-    """`camera_ms`: the run has a camera, and each of its pictures takes this time."""
+    """`camera_ms`: the run has a camera, and each of its pictures takes this time.
+    `prepare_ms`: the run prepares something at its start, for this time, and logs a line."""
     _TESTCASE.validate(testcase)
     now = [0.0]
 
@@ -104,6 +106,11 @@ def record(
         assert camera_ms is not None
         now[0] += camera_ms / 1000
         return 0
+
+    def prepare() -> None:
+        assert prepare_ms is not None
+        now[0] += prepare_ms / 1000
+        recorder.runtime_log("info", "Ready.")
 
     events: list[tuple[str, object]] = []
     program = compile_testcase(testcase)
@@ -114,6 +121,7 @@ def record(
         emit=lambda event, line: events.append((event, line[_EVENT_KEYS[event]])),
         secrets=(secrets or {}).values(),
         camera=None if camera_ms is None else camera,
+        prepare=None if prepare_ms is None else prepare,
         clock=lambda: now[0],
     )
 
@@ -562,6 +570,26 @@ def test_the_time_of_a_picture_is_in_no_measure() -> None:
     # The spans follow each other as if no picture was taken.
     assert done.span("Pair")["start_offset_us"] == 4000
     assert done.span("b")["start_offset_us"] == 14000
+
+
+def test_what_the_run_prepares_at_its_start_is_in_no_measure() -> None:
+    main = chain(step("a", 10), step("b", 5), groups=[group(["a", "b"], name="Pair")])
+    done = record(document(main), prepare_ms=1500)
+    durations = {span["name"]: span["duration_us"] for span in done.recorder.spans}
+    assert durations == {
+        "case": 15000,
+        "main": 15000,
+        "Pair": 15000,
+        "a": 10000,
+        "b": 5000,
+        "exit": 0,
+    }
+    assert [span["start_offset_us"] for span in done.recorder.spans[:4]] == [0, 0, 0, 0]
+    # The line of the preparation is at the start of the run, and the run says how long its
+    # clock stood still.
+    assert [(line["offset_us"], line["message"]) for line in done.recorder.logs] == [(0, "Ready.")]
+    assert done.span("case")["attributes"] == {"unmeasured_ms": 1500}
+    assert done.events[:2] == [("span.started", 1), ("log", "Ready.")]
 
 
 def test_the_time_a_node_calls_unmeasured_is_in_no_measure() -> None:

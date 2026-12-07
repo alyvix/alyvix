@@ -9,6 +9,7 @@ before an answer. `/echo` answers with what it was sent.
 """
 
 import json
+import ssl
 import threading
 import time
 from collections.abc import Iterator, Mapping
@@ -17,6 +18,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+import trustme
 
 from alyvix.web import BrowserSettings, WebSession
 
@@ -87,6 +89,18 @@ class _Handler(BaseHTTPRequestHandler):
 @pytest.fixture(scope="module")
 def site(request: pytest.FixtureRequest) -> Iterator[str]:
     """The address of a server with the pages of the test module."""
+    yield from _serve(request, None)
+
+
+@pytest.fixture(scope="module")
+def secure_site(request: pytest.FixtureRequest) -> Iterator[str]:
+    """The same pages over HTTPS, with a certificate of an authority that nobody trusts."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    trustme.CA().issue_cert("127.0.0.1").configure_cert(context)
+    yield from _serve(request, context)
+
+
+def _serve(request: pytest.FixtureRequest, tls: ssl.SSLContext | None) -> Iterator[str]:
     handler = type(
         "Handler",
         (_Handler,),
@@ -97,9 +111,11 @@ def site(request: pytest.FixtureRequest) -> Iterator[str]:
     )
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     server.daemon_threads = True
+    if tls is not None:
+        server.socket = tls.wrap_socket(server.socket, server_side=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    yield f"http://127.0.0.1:{server.server_port}"
+    yield f"{'http' if tls is None else 'https'}://127.0.0.1:{server.server_port}"
     server.shutdown()
     server.server_close()
 

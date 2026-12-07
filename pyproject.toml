@@ -44,6 +44,8 @@ dev = [
     "pip-audit==2.10.1",
     "pytest==9.2.0",
     "ruff==0.17.6",
+    # A certificate authority for the tests of sites with a certificate nobody trusts.
+    "trustme==1.2.1",
     "types-jsonschema==4.26.0.20261006",
 ]
 

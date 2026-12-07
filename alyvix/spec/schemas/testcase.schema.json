@@ -61,7 +61,11 @@
             "device_scale_factor": { "type": "number", "exclusiveMinimum": 0 },
             "locale": { "type": "string", "minLength": 2 },
             "timezone": { "type": "string", "minLength": 1 },
-            "color_scheme": { "enum": ["light", "dark"] }
+            "color_scheme": { "enum": ["light", "dark"] },
+            "ignore_certificate_errors": {
+              "description": "True: the certificates of the sites are not checked, for sites with a private authority. Missing: false.",
+              "type": "boolean"
+            }
           },
           "required": ["engine", "viewport", "device_scale_factor", "locale"],
           "additionalProperties": false
