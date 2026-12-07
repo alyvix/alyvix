@@ -43,4 +43,11 @@ mod _native {
     fn version() -> &'static str {
         env!("CARGO_PKG_VERSION")
     }
+
+    /// A new identifier of the kind the format uses (a run, a test case): a UUID version 7,
+    /// lowercase with hyphens.
+    #[pyfunction]
+    fn new_id() -> String {
+        uuid::Uuid::now_v7().to_string()
+    }
 }

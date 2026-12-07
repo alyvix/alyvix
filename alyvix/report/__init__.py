@@ -1,0 +1,202 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""Report files (`.report.alyvix`): write the report of a run, read one back.
+
+A report is an archive of the native module, like a test case: it holds `run.json`, the lines
+of the recorder (`spans.jsonl`, `values.jsonl`, `log.jsonl`) and a copy of the test case that
+ran (`testcase/`), so the run can be shown and replayed without the original file. The rules
+are in `alyvix/spec/archive.md` and `alyvix/spec/schemas/report.schema.json`.
+"""
+
+import getpass
+import json
+import socket
+import sys
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, timedelta
+from pathlib import Path
+from typing import Any, Final, Literal, NoReturn
+from uuid import UUID
+
+from jsonschema import Draft202012Validator
+
+from alyvix import __version__, spec
+from alyvix._native import Archive, ArchiveError, new_id
+from alyvix.flow import RunResult
+from alyvix.perf import Record, SpanRecorder
+from alyvix.testcase import Testcase, put_documents, replace_file
+from alyvix.testcase.migrations import archive_error
+
+__all__ = ["ArchiveError", "Report", "Trigger", "new_run_id", "read", "write"]
+
+type Trigger = Literal["manual", "schedule", "editor"]
+
+SUFFIX: Final = ".report.alyvix"
+RUN_ENTRY: Final = "run.json"
+SPANS_ENTRY: Final = "spans.jsonl"
+# The characters that a file name cannot hold on Windows, Linux or macOS (alyvix/spec/archive.md).
+_NOT_IN_FILE_NAME: Final = frozenset('/\\:*?"<>|')
+
+
+@dataclass(frozen=True)
+class Report:
+    """A report file that was read. `run` is `run.json` and `spans` are the lines of
+    `spans.jsonl`; both follow `report.schema.json`."""
+
+    archive: Archive
+    run: Record
+    spans: list[Record]
+
+
+def new_run_id() -> UUID:
+    """A new identifier for a run, a UUID version 7. It is made before the run starts, so a
+    host can be told it at once; `write` stores it in the manifest of the report."""
+    return UUID(new_id())
+
+
+def write(
+    testcase: Testcase,
+    recorder: SpanRecorder,
+    result: RunResult,
+    *,
+    run_id: UUID,
+    name: str,
+    trigger: Trigger,
+    arguments: Mapping[str, object],
+    secrets: Iterable[str],
+    browser: Mapping[str, Any] | None,
+    folder: Path,
+) -> Path:
+    """Write the report of a finished run into `folder` and give the path of the file.
+
+    `testcase` is the test case that ran, with the documents it ran with. `name` is the name of
+    the test case, from 1 to 100 characters. `arguments` are the values of the parameters as
+    JSON gives them; `secrets`
+    are the names of the secret parameters that were given (the mapping of the secrets can be
+    passed: only its names are read), and each is written as `***`. `browser` is what
+    `WebSession.info()` says. The file is named as chapter 1.9 of the plan says, from the start
+    of the run in the local time of the host, and it is either written whole or not at all.
+    """
+    runs = [span for span in recorder.spans if span["kind"] == "run"]
+    if not runs:
+        raise ValueError("the recorder holds no finished run")
+    started = recorder.started_at.astimezone()
+    offset = started.utcoffset() or timedelta()
+    run: Record = {
+        "testcase_name": name,
+        "hostname": socket.gethostname(),
+        **_user(),
+        "runtime_version": __version__,
+        "platform": _platform(),
+        "trigger": trigger,
+        "arguments": dict(arguments) | dict.fromkeys(secrets, "***"),
+        "started_at": recorder.started_at.astimezone(UTC)
+        .isoformat(timespec="milliseconds")
+        .replace("+00:00", "Z"),
+        "utc_offset_minutes": round(offset.total_seconds() / 60),
+        "duration_us": runs[0]["duration_us"],
+        "exit": recorder.exit,
+        "state": recorder.state,
+    }
+    if result.error_code is not None:
+        run["error_code"] = result.error_code
+    if result.error_message is not None:
+        run["error_message"] = result.error_message
+    if browser is not None:
+        run["browser"] = dict(browser)
+    error = next(iter(_validator("run").iter_errors(run)), None)
+    if error is not None:
+        raise ValueError(f"run.json does not follow its schema: {error.message}")
+
+    archive = Archive.new_report(testcase.archive, str(run_id))
+    put_documents(testcase, archive, "testcase/")
+    text = json.dumps(run, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    archive.insert(RUN_ENTRY, text.encode())
+    archive.insert(SPANS_ENTRY, _lines(recorder.spans))
+    archive.insert("values.jsonl", _lines(recorder.values))
+    archive.insert("log.jsonl", _lines(recorder.logs))
+    archive.seal()
+    stamp = f"{started:%Y%m%d_%H%M%S}_{started.microsecond // 1000:03d}_UTC{started:%z}"
+    path = folder / f"{_file_name(name)}_{stamp}{SUFFIX}"
+    replace_file(path, archive.to_bytes())
+    return path
+
+
+def _file_name(name: str) -> str:
+    """The name of a test case as the start of a file name: a character that a file name
+    cannot hold on some system becomes `_`. `run.json` keeps the true name."""
+    return "".join(
+        "_" if not character.isprintable() or character in _NOT_IN_FILE_NAME else character
+        for character in name
+    )
+
+
+def read(path: Path) -> Report:
+    """Read a report file. `ArchiveError` says why a file is refused: the native module checks
+    the archive, and `run.json` and `spans.jsonl` are checked against their schema here."""
+    with path.open("rb") as file:
+        # One byte over the limit is enough for the native reader to refuse the file.
+        data = file.read(Archive.MAX_BYTES + 1)
+    archive = Archive.read(data)
+    if archive.kind != "report":
+        raise archive_error("not_a_report", "this file is a test case, not a report")
+    run = _checked(f'the entry "{RUN_ENTRY}"', "run", _entry(archive, RUN_ENTRY))
+    spans = [
+        _checked(f'line {number} of the entry "{SPANS_ENTRY}"', "span", line)
+        for number, line in enumerate(_entry(archive, SPANS_ENTRY).split(b"\n"), start=1)
+        if line.strip()
+    ]
+    return Report(archive, run, spans)
+
+
+def _platform() -> Literal["windows", "linux", "macos"]:
+    if sys.platform == "win32":
+        return "windows"
+    return "macos" if sys.platform == "darwin" else "linux"
+
+
+def _user() -> dict[str, str]:
+    """`user` of `run.json`: the account that runs the program. Empty when the system does
+    not say, because the member is optional."""
+    try:
+        return {"user": getpass.getuser()}
+    # Python 3.12 raises ImportError on Windows when the variables are not set, 3.13 OSError;
+    # KeyError comes from the user database on the other systems.
+    except (ImportError, KeyError, OSError):
+        return {}
+
+
+def _lines(records: Sequence[Record]) -> bytes:
+    """The lines of a JSON Lines entry."""
+    return "".join(
+        json.dumps(record, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n"
+        for record in records
+    ).encode()
+
+
+def _validator(definition: str) -> Draft202012Validator:
+    return spec.validator_for(f"report.schema.json#/$defs/{definition}")
+
+
+def _entry(archive: Archive, path: str) -> bytes:
+    data = archive.get(path)
+    if data is None:
+        raise archive_error("missing_entry", f'the entry "{path}" is missing')
+    return data
+
+
+def _refuse_constant(name: str) -> NoReturn:
+    raise ValueError(f"{name} is not a JSON number")
+
+
+def _checked(place: str, definition: str, data: bytes) -> Record:
+    """A JSON object of the report, which must follow its definition in the schema."""
+    try:
+        document = json.loads(data.decode(), parse_constant=_refuse_constant)
+    except ValueError as err:
+        raise archive_error("invalid_entry", f"{place} is not valid JSON") from err
+    if not isinstance(document, dict) or not _validator(definition).is_valid(document):
+        raise archive_error("invalid_entry", f"{place} does not follow the report format")
+    return document
