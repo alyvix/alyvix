@@ -647,9 +647,8 @@ viewport of the current page when it ended well (`on_success`) or failed (`on_fa
 `settings.screenshots` says and the `screenshots` of the node override; the span names the frame
 of `screenshots/run.axs`. The picture is taken after the times of the span, with a timeout of 5
 seconds, and only when the browser is running; a picture that cannot be taken is a warning in
-the log of the run, never a failure. The time of a picture is not in the measure of its
-node, but it is in the measures of the group, of the function call and of the run around
-it. Each artifact of `settings.artifacts` is `off` (not
+the log of the run, never a failure. The time of a picture is in no measure: the clock of
+the spans stands still while it is taken. Each artifact of `settings.artifacts` is `off` (not
 recorded at all), `on_failure` (kept when the run ends as `failed`) or `always`: `video.webm`,
 `network.har`, `diagnostic.zip`. With more than one page, the video is that of the current page
 at the end of the run, or, when no page is open any more, of the page that opened last.

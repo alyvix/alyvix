@@ -138,6 +138,8 @@ class SpanRecorder(Observer):
         self._emit = emit
         self._clock = clock
         self._zero = clock()
+        # The seconds taken out of the measures: for them the clock of the spans stood still.
+        self._unmeasured = 0.0
         self.started_at = datetime.now(UTC)
         self.spans: list[Record] = []
         self.values: list[Record] = []
@@ -344,6 +346,10 @@ class SpanRecorder(Observer):
         if span is not None:
             span.record.setdefault("attributes", {})[name] = value
 
+    def node_unmeasured(self, position: Position, duration_ms: float) -> None:
+        if math.isfinite(duration_ms) and duration_ms > 0:
+            self._unmeasured += duration_ms / 1000
+
     def node_detail(
         self,
         position: Position,
@@ -358,7 +364,8 @@ class SpanRecorder(Observer):
         node = self._nodes.get((position.call_stack, position.node))
         if node is None or not math.isfinite(duration_ms):
             return
-        offset = (started_at - self.started_at).total_seconds() * 1_000_000
+        # The start comes from a clock that did not stand still for the unmeasured time.
+        offset = ((started_at - self.started_at).total_seconds() - self._unmeasured) * 1_000_000
         duration = max(0, round(duration_ms * 1000))
         record: Record = {
             "span_id": self._next_id,
@@ -532,7 +539,7 @@ class SpanRecorder(Observer):
     # Spans -----------------------------------------------------------------------------------
 
     def _now(self) -> int:
-        return max(0, round((self._clock() - self._zero) * 1_000_000))
+        return max(0, round((self._clock() - self._zero - self._unmeasured) * 1_000_000))
 
     def _start(
         self,
@@ -626,16 +633,16 @@ class SpanRecorder(Observer):
         return record
 
     def _screenshot(self, node: Node, record: Record) -> None:
-        """The run screenshot of a node that can have one, as the settings ask. It is taken
-        after the times of the span, so it does not count in the measure of the node."""
+        """The run screenshot of a node that can have one, as the settings ask. The clock of
+        the spans stands still while it is taken, so its time is in no measure."""
         if self._camera is None or not self._descriptors.get(node.type, {}).get("screenshot"):
             return
         moment = "on_failure" if record["status"] in ("failed", "timed_out") else "on_success"
         # The settings of the node come before those of the test case.
         if {**self._program.screenshots, **(node.screenshots or {})}.get(moment) is True:
-            # shortcut: the time of the picture counts in the group, the function call and
-            # the run around the node; stop the clock of the measures here if that matters.
+            begin = self._clock()
             frame = self._camera()
+            self._unmeasured += self._clock() - begin
             if frame is not None:
                 record["screenshots"] = {moment: frame}
 

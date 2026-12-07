@@ -41,6 +41,7 @@ _DESCRIPTORS: dict[str, Mapping[str, Any]] = DESCRIPTORS | {
         "data_inputs": [],
         "data_outputs": [{"id": "measure", "type": "measure"}],
         "measurable": True,
+        "screenshot": True,
     },
     # Pure: asks the interpreter to stop while the node that reads it prepares its inputs.
     "test.stop_now": {"data_inputs": [], "data_outputs": [{"id": "value", "type": "integer"}]},
@@ -89,9 +90,21 @@ def step(node_id: str, ms: float = 0, **fields: Any) -> dict[str, Any]:
     return node(node_id, "test.step", config=config, **{"title": node_id, **fields})
 
 
-def record(testcase: dict[str, Any], *, secrets: dict[str, str] | None = None) -> Recorded:
+def record(
+    testcase: dict[str, Any],
+    *,
+    secrets: dict[str, str] | None = None,
+    camera_ms: float | None = None,
+) -> Recorded:
+    """`camera_ms`: the run has a camera, and each of its pictures takes this time."""
     _TESTCASE.validate(testcase)
     now = [0.0]
+
+    def camera() -> int:
+        assert camera_ms is not None
+        now[0] += camera_ms / 1000
+        return 0
+
     events: list[tuple[str, object]] = []
     program = compile_testcase(testcase)
     recorder = SpanRecorder(
@@ -100,11 +113,16 @@ def record(testcase: dict[str, Any], *, secrets: dict[str, str] | None = None) -
         name="case",
         emit=lambda event, line: events.append((event, line[_EVENT_KEYS[event]])),
         secrets=(secrets or {}).values(),
+        camera=None if camera_ms is None else camera,
         clock=lambda: now[0],
     )
 
     def run_step(ctx: NodeContext) -> str:
         now[0] += ctx.setting("ms", int) / 1000
+        extra = ctx.config.get("unmeasured_ms")
+        if isinstance(extra, int):
+            now[0] += extra / 1000
+            ctx.unmeasured(extra)
         if ctx.config["fail"] == "timeout":
             raise NodeTimeout("timeout", "The step took too long.")
         if ctx.config["fail"]:
@@ -515,6 +533,50 @@ def test_a_group_that_the_flow_did_not_reach_is_not_executed_with_its_nodes() ->
 
 
 # Function calls ----------------------------------------------------------------------------
+
+
+def test_the_time_of_a_picture_is_in_no_measure() -> None:
+    pictured = step("inner", 4, screenshots={"on_success": True})
+    f = function([ENTRY, pictured], ["entry.then -> inner"], name="Log in")
+    main = chain(
+        call(),
+        step("a", 10, screenshots={"on_success": True}),
+        step("b", 10),
+        groups=[group(["a", "b"], name="Pair")],
+    )
+    done = record(document(main, functions={"f": f}), camera_ms=200)
+    assert done.span("inner")["screenshots"] == {"on_success": 0}
+    assert done.span("a")["screenshots"] == {"on_success": 0}
+    assert "screenshots" not in done.span("b")
+    durations = {span["name"]: span["duration_us"] for span in done.recorder.spans}
+    assert durations == {
+        "case": 24000,
+        "main": 24000,
+        "Log in": 4000,
+        "inner": 4000,
+        "Pair": 20000,
+        "a": 10000,
+        "b": 10000,
+        "exit": 0,
+    }
+    # The spans follow each other as if no picture was taken.
+    assert done.span("Pair")["start_offset_us"] == 4000
+    assert done.span("b")["start_offset_us"] == 14000
+
+
+def test_the_time_a_node_calls_unmeasured_is_in_no_measure() -> None:
+    waiting = node("a", "test.step", config={"ms": 10, "fail": "", "unmeasured_ms": 300}, title="a")
+    main = chain(waiting, step("b", 5), groups=[group(["a", "b"], name="Pair")])
+    done = record(document(main))
+    durations = {span["name"]: span["duration_us"] for span in done.recorder.spans}
+    assert durations == {
+        "case": 15000,
+        "main": 15000,
+        "Pair": 15000,
+        "a": 10000,
+        "b": 5000,
+        "exit": 0,
+    }
 
 
 def call(node_id: str = "call", **fields: Any) -> dict[str, Any]:

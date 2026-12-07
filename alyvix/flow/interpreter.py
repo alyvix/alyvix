@@ -118,6 +118,10 @@ class Observer:
         """The node that runs says something small about itself: the URL it opens, the text
         it read."""
 
+    def node_unmeasured(self, position: Position, duration_ms: float) -> None:
+        """The node that runs just spent this time on something that is not part of what it
+        measures (a wait that only collects details): no measure should hold it."""
+
     def node_detail(
         self,
         position: Position,
@@ -792,6 +796,11 @@ class NodeContext:
     def attribute(self, name: str, value: str | float | bool) -> None:
         """Say something small about this node, for the report of the run."""
         self._run._observer.node_attribute(self.position, name, value)
+
+    def unmeasured(self, duration_ms: float) -> None:
+        """Say that the time that just went by, `duration_ms`, is not part of what this
+        node measures. The time left to the node does not change."""
+        self._run._observer.node_unmeasured(self.position, duration_ms)
 
     def detail(
         self,
