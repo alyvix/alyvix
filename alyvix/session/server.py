@@ -280,18 +280,18 @@ class Server:
 
     def _validate(self, params: _Json) -> _Json:
         document: object = params.get("testcase")
+        # Without the code, a test case that the host sends is checked without its files.
+        code: Mapping[str, str] | None = params.get("code")
         if document is None:
-            document = self._loaded().logic
+            case = self._loaded()
+            document, code = case.logic, case.code
+        # The document follows its schema: `load`, `save` and the parameters of this command
+        # let no other in.
+        logic = cast("Mapping[str, Any]", document)
         return {
-            "problems": _problems(flow.check(document)),
-            # The document follows its schema: `load`, `save` and the parameters of this
-            # command let no other in.
-            "required_capabilities": flow.capabilities(
-                cast("Mapping[str, Any]", document), spec.descriptors()
-            ),
-            # shortcut: the measures declared in code are not read yet, the task of the code
-            # nodes (P2-11) fills this list.
-            "declared_measures": [],
+            "problems": _problems(flow.check(document, code)),
+            "required_capabilities": flow.capabilities(logic, spec.descriptors()),
+            "declared_measures": [] if code is None else flow.declared_measures(logic, code),
         }
 
     def _start_run(self, params: _Json) -> _Json:
@@ -447,14 +447,15 @@ def _content(
 ) -> _Json:
     """The answer to `load`. `prefix` is where the entries of the test case are in the archive."""
     manifest = _document(archive, _MANIFEST)
+    code = _code_files(archive, prefix)
     result: _Json = {
         "kind": kind,
         "manifest": manifest,
         "testcase": logic,
         # A test case without a layout has no node placed yet.
         "layout": layout or {"format": manifest["format"], "graphs": {}, "functions": {}},
-        "code": _code_files(archive, prefix),
-        "problems": _problems(flow.check(logic)),
+        "code": code,
+        "problems": _problems(flow.check(logic, code)),
     }
     if archive.get(prefix + _SCREENSHOTS) is not None:
         result["screenshots"] = _document(archive, prefix + _SCREENSHOTS)

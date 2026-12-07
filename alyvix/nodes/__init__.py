@@ -4,12 +4,13 @@
 """Implementations of the node types, by the id of their descriptor."""
 
 from alyvix.flow import Implementation
-from alyvix.nodes import data, flow, numbers, perf, text, util, web
+from alyvix.nodes import code, data, flow, numbers, perf, text, util, web
 
 
 def builtin() -> dict[str, Implementation]:
     """The implementations that come with the package."""
     return {
+        **code.NODES,
         **flow.NODES,
         **data.NODES,
         **numbers.NODES,

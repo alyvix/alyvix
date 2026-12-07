@@ -45,7 +45,7 @@ def _validate(arguments: argparse.Namespace) -> int:
     case = load(arguments.file)
     if case is None:
         return 2
-    issues = flow.check(case.logic)
+    issues = flow.check(case.logic, case.code)
     if issues:
         show(issues)
         return 1

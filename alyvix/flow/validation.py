@@ -12,11 +12,12 @@ for a problem of the document.
 What is checked: node types and versions, the config of each node against the schema of its
 descriptor, pins, edges (ends, kind, one edge for an execution output, one source for a data
 input, types), required inputs, literals, the names that inputs and nodes use, the failure
-policy, recursion, circles of pure nodes.
+policy, recursion, circles of pure nodes. With the code files, `check` also checks that each
+code node has its file, that the file can be read, and that the pins of a `code.python` node
+are those of the signature of its function.
 
-Not checked here, and so a failure at run time: `flow.break_loop` outside a loop, an output
-read before its node ran, and the signature of a `code.python` node against its file (the
-document alone does not hold the file).
+Not checked here, and so a failure at run time: `flow.break_loop` outside a loop, and an output
+read before its node ran.
 """
 
 from collections.abc import Iterator, Mapping
@@ -26,6 +27,7 @@ from typing import Any, Final, cast
 from jsonschema import Draft202012Validator
 
 from alyvix import spec
+from alyvix.flow.code import PYTHON, SCRIPT, CodeInvalid, parse, path_of, signature
 from alyvix.flow.pins import (
     SCALAR_TYPES,
     NodePin,
@@ -56,9 +58,10 @@ class Issue:
     pin: str | None = None
 
 
-def check(document: object) -> list[Issue]:
+def check(document: object, code: Mapping[str, str] | None = None) -> list[Issue]:
     """Every problem of a `testcase.json` document: those of its schema, or, when it follows
-    the schema, those of its graphs."""
+    the schema, those of its graphs. `code` holds the code files by their path in the archive
+    (`code/n7.py`); without it the code nodes are not compared with their files."""
     places = dict.fromkeys(
         "/".join(str(step) for step in error.absolute_path) or "the whole document"
         for error in spec.validator_for("testcase.schema.json").iter_errors(document)
@@ -71,7 +74,11 @@ def check(document: object) -> list[Issue]:
             for place in places
         ]
     # The schema says that the document is an object.
-    return validate(cast("Mapping[str, Any]", document), spec.descriptors())
+    testcase = cast("Mapping[str, Any]", document)
+    issues = validate(testcase, spec.descriptors())
+    if code is not None:
+        issues += _code(testcase, code)
+    return issues
 
 
 def validate(
@@ -117,6 +124,49 @@ def _names(testcase: Mapping[str, Any]) -> Iterator[Issue]:
     for name, function in testcase["functions"].items():
         for item in function.get("variables", []):
             yield from _default(item, "variable", name)
+
+
+def _code(testcase: Mapping[str, Any], code: Mapping[str, str]) -> Iterator[Issue]:
+    """The code nodes against their files."""
+    for graph, body in (*testcase["graphs"].items(), *testcase["functions"].items()):
+        for node in body["nodes"]:
+            if node["type"] not in (PYTHON, SCRIPT):
+                continue
+            path = path_of(node["id"])
+            source = code.get(path)
+            if source is None:
+                yield Issue("code_missing", f"The code file {path} is missing.", graph, node["id"])
+                continue
+            try:
+                tree, _ = parse(source, path)
+                found = signature(tree) if node["type"] == PYTHON else None
+            except CodeInvalid as error:
+                yield Issue("code_invalid", error.message, graph, node["id"])
+                continue
+            config = node.get("config", {})
+            if found is not None and (
+                _pins(config.get("inputs")) != found.inputs
+                or _pins(config.get("outputs")) != found.outputs
+            ):
+                yield Issue(
+                    "code_signature_mismatch",
+                    "The pins of the node are not those of the function in its code: read the "
+                    "code again in the editor.",
+                    graph,
+                    node["id"],
+                )
+
+
+def _pins(items: object) -> list[dict[str, Any]]:
+    """Pins of the config of a code node in the form `signature` gives them."""
+    if not isinstance(items, list):
+        return []
+    return [
+        {"id": item.get("id"), "type": item.get("type")}
+        | ({"optional": True} if item.get("optional") else {})
+        for item in items
+        if isinstance(item, dict)
+    ]
 
 
 def _repeated(items: list[Mapping[str, Any]], what: str, graph: str | None) -> Iterator[Issue]:
@@ -305,9 +355,18 @@ class _Graph:
         listed = {pin["id"]: pin for pin in descriptor.get("data_inputs", [])}
         fed = {edge["to"][1] for edge in self._data_edges if edge["to"][0] == node_id}
         sources: Mapping[str, Mapping[str, Any]] = node.get("inputs", {})
-        from_template = any(
-            rule["from"] == "template_names" for rule in descriptor.get("dynamic_pins", [])
-        )
+        rules = descriptor.get("dynamic_pins", [])
+        from_template = any(rule["from"] == "template_names" for rule in rules)
+        # Pin definitions in the config can say that their input is optional.
+        optional: set[object] = set()
+        for rule in rules:
+            items = node.get("config", {}).get(rule.get("config", ""))
+            if rule["from"] == "config_pins" and rule["as"] == "data_inputs":
+                optional |= {
+                    item.get("id")
+                    for item in (items if isinstance(items, list) else [])
+                    if isinstance(item, dict) and item.get("optional") is True
+                }
         for pin_id, source in sources.items():
             pin = self._pins.get((node_id, False, pin_id))
             if pin is None or pin.type is None:
@@ -322,7 +381,7 @@ class _Graph:
             declared = listed.get(pin_id, {})
             if pin_id in fed or pin_id in sources:
                 continue
-            if "default" in declared or declared.get("optional"):
+            if "default" in declared or declared.get("optional") or pin_id in optional:
                 continue
             if pin_id not in listed and from_template:
                 # A place of a template without a value stays in the text as it is written.
