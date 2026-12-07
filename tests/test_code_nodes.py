@@ -382,3 +382,8 @@ def test_outputs_must_be_returned_with_their_types() -> None:
 def test_the_functions_for_code_work_only_while_a_code_node_runs() -> None:
     with pytest.raises(RuntimeError, match="only in the code of a code node"), perf.measure("x"):
         pass
+
+
+def test_code_nested_too_deeply_is_refused_and_does_not_stop_the_program() -> None:
+    with pytest.raises(CodeInvalid, match="nested too deeply"):
+        parse("x = a" + ".b" * 200_000, "code/n1.py")

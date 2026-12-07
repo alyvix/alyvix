@@ -12,11 +12,13 @@ from pathlib import Path
 from typing import Any
 
 from alyvix import flow, spec, testcase
+from alyvix.cli.options import add_verbose
 
 
 def register(commands: "argparse._SubParsersAction[Any]") -> None:
     parser = commands.add_parser("validate", help="Check a test case file.")
     parser.add_argument("file", type=Path, metavar="FILE", help="A .alyvix test case file.")
+    add_verbose(parser)
     parser.set_defaults(handler=_validate)
 
 

@@ -7,6 +7,7 @@ import argparse
 import sys
 from typing import Any
 
+from alyvix.cli.options import add_verbose
 from alyvix.web import browsers
 
 
@@ -26,6 +27,7 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
         action="store_true",
         help="Also install the system packages that the browsers need (Linux).",
     )
+    add_verbose(install)
     install.set_defaults(handler=lambda arguments: _install(install, arguments))
 
 

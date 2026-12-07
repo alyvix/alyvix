@@ -34,7 +34,12 @@ _TYPES: Final = {
 }
 _MEASURES: Final = frozenset({"measure", "measured"})
 
+# The detail levels of a web step (`common.schema.json#/$defs/detailLevel`).
+DETAIL_LEVELS: Final = ("none", "basic", "web_vitals", "network", "full")
+
 _RUNNING: ContextVar[NodeContext | None] = ContextVar("alyvix_code_node", default=None)
+# The detail level that the innermost `perf.measure` block of the running code asks for.
+_DETAIL: ContextVar[str | None] = ContextVar("alyvix_code_detail", default=None)
 
 
 def path_of(node_id: str) -> str:
@@ -78,6 +83,9 @@ def parse(source: str, path: str) -> tuple[ast.Module, CodeType]:
     except SyntaxError as error:
         where = f" at line {error.lineno}" if error.lineno else ""
         raise CodeInvalid(f"The code has a syntax error{where}.") from None
+    except RecursionError:
+        # An expression nested thousands of times: the parser of Python gives up.
+        raise CodeInvalid("The code is nested too deeply to be read.") from None
 
 
 def signature(tree: ast.Module) -> Signature:
@@ -152,6 +160,26 @@ def running_code(ctx: NodeContext) -> Iterator[None]:
         yield
     finally:
         _RUNNING.reset(token)
+
+
+@contextmanager
+def asking_detail(level: str | None) -> Iterator[None]:
+    """The calls of `alyvix.web` inside this block collect this detail level. None changes
+    nothing."""
+    if level is None:
+        yield
+        return
+    token = _DETAIL.set(level)
+    try:
+        yield
+    finally:
+        _DETAIL.reset(token)
+
+
+def detail_level() -> str:
+    """The detail level of a call of `alyvix.web` now: the one of the measure block around
+    it, else the one of the code node."""
+    return _DETAIL.get() or running().detail_level
 
 
 def running() -> NodeContext:

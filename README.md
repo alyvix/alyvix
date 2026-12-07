@@ -394,7 +394,7 @@ flowchart TB
   spans directly inside it (`sum_of_children`).*
 - *A node reported as not executed is a span without times. A group or a call that was not
   reached is `not_executed` too and holds the spans of its nodes.*
-- *A `detail` span is a named measure inside a node, for now a watched request. It has only the
+- *A `detail` span is a named measure inside a node. A watched request is one: it has only the
   limits it was given, and its status counts for the node as the status of any span inside.*
 - *Inside a code node, each call of `alyvix.web` and each `perf.measure` of the code is a span
   of kind `detail` (see "Code nodes" below).*
@@ -608,8 +608,11 @@ shows the browser window. Ctrl+C asks the run to stop: the `exit` graph still ru
 
 Every run writes a report file, named after the test case and the start of the run, and the
 last line of the command names it. The file goes next to the test case, or into the folder of
-`--output-dir`, which is made when it does not exist. The technical log of the program is not
-printed; `--verbose` sends it to the standard error, to find a problem.
+`--output-dir`, which is made when it does not exist.
+
+No command prints the technical log of the program; `--verbose`, on every command, sends it to
+the standard error, to find a problem. When the program itself fails, a command says only that
+something went wrong and ends with the code 3; the details are in that log.
 
 `alyvix validate` ends with the code 0 when the test case can run, 1 when it has problems (one
 line for each: the graph, the node and the pin, the message, the code of the problem) and 2
@@ -785,6 +788,11 @@ main module and has no data pins.
   decorator, also as `perf.measured`) is a span that holds the calls inside it, and
   `perf.mark(name)` is a span without a duration. A name that comes back under the same parent
   gets a key (1, 2, ...), unless `key=` gives one.
+- `perf.measure(..., detail="network")` sets the detail level of the calls of `alyvix.web`
+  inside the block; without it they have the level of the code node. The numbers of the level
+  are attributes of the span of each call. `perf.watch_request(name, url, method=...,
+  warning_ms=..., critical_ms=...)` names the requests of the page as the node
+  `perf.watch_request` does: each is a span under the span of the code node.
 - A `perf.measure` with a literal name, outside `if`, loops and `except`, is a declared
   measure: when `settings.measures.declared_from_code` is on, the editor shows it before the
   run, and it is `not_executed` when the code stops before it.
@@ -821,8 +829,8 @@ context variable that `running_code` sets, so they work only inside a code node 
 case runs; anywhere else they raise `RuntimeError`. The recorder keeps the open detail spans of
 each node and closes the ones that are left open when the node ends.*
 
-Not there yet: `perf.watch_request` and the detail levels of a measure, the `alyvix.cv` and
-`alyvix.ocr` functions, and `web.raw_page()` (the page object of the browser library).
+Not there yet: the `alyvix.cv` and `alyvix.ocr` functions, and `web.raw_page()` (the page
+object of the browser library).
 
 ## Project structure
 
@@ -832,7 +840,8 @@ alyvix/                    Python package
   __main__.py              python -m alyvix
   _native.pyi              types of the extension module
   cli/                     the alyvix command: --version; a module for each command
-                           (run.py, validate.py, report.py, session.py, browsers.py)
+                           (run.py, validate.py, report.py, session.py, browsers.py);
+                           options.py: what every command has
   testcase/                load and save test case files; migrations.py: older formats and nodes
   report/                  write the report file of a run, read one back
   flow/                    program.py, values.py, interpreter.py, postdominators.py, errors.py:
@@ -841,7 +850,8 @@ alyvix/                    Python package
   nodes/                   implementations of the node types: flow.py, data.py, numbers.py,
                            text.py, util.py, perf.py, web.py, code.py
   perf/                    recorder.py: the spans, values and log lines of a run;
-                           facade.py: perf.measure, perf.mark for the code of the user
+                           facade.py: perf.measure, perf.mark, perf.watch_request for the
+                           code of the user
   web/                     session.py, actions.py, locators.py, errors.py, browsers.py,
                            details.py, timing.js: the browser; facade.py: alyvix.web for the
                            code

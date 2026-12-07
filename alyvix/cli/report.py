@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from alyvix.cli.options import add_verbose
 from alyvix.perf import Record
 from alyvix.report import ArchiveError, read
 
@@ -18,6 +19,7 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
     actions = parser.add_subparsers(dest="action", title="actions", required=True)
     show = actions.add_parser("show", help="Print the summary of a report file.")
     show.add_argument("file", type=Path, metavar="FILE", help="A .report.alyvix file.")
+    add_verbose(show)
     show.set_defaults(handler=_show)
 
 

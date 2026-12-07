@@ -5,10 +5,19 @@
 parser and names the function that runs it."""
 
 import argparse
+import logging
+import sys
 from collections.abc import Sequence
+from typing import Final
 
 from alyvix import __version__
 from alyvix.cli import browsers, report, run, session, validate
+
+_LOG: Final = logging.getLogger(__name__)
+# The exit code when the program itself fails: "unknown" for a monitoring check.
+_PROGRAM_ERROR: Final = 3
+# The exit code of a command that Ctrl+C ended, as a shell gives it.
+_INTERRUPTED: Final = 130
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -25,5 +34,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments.command is None:
         parser.print_help()
         return 0
-    code: int = arguments.handler(arguments)
+    if arguments.verbose:
+        logging.basicConfig(stream=sys.stderr, level=logging.INFO)
+    try:
+        code: int = arguments.handler(arguments)
+    except KeyboardInterrupt:
+        return _INTERRUPTED
+    except Exception:
+        # The last safety net: the details are for the technical log, never for the user.
+        _LOG.exception("the command %s ended with an error of the program", arguments.command)
+        print(
+            "Something went wrong inside Alyvix. Run the command again with --verbose to see "
+            "the details.",
+            file=sys.stderr,
+        )
+        return _PROGRAM_ERROR
     return code

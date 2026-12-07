@@ -108,3 +108,48 @@ def test_a_wrong_locator_of_the_code_is_a_failure_of_the_node(handled: bool) -> 
     )
     done = run_code(code_case([node("n1", "code.script")], {"code/n1.py": source}))
     assert done.outcome.error_code == (None if handled else "locator_invalid")
+
+
+WATCHED = """
+from alyvix import node, perf, web
+
+@node
+def run(ctx) -> None:
+    shop = ctx.params["shop"]
+    perf.watch_request("orders page", shop + "/orders", warning_ms=60000)
+    with perf.measure("open", detail="web_vitals"):
+        web.goto(shop + "/orders")
+    web.goto(shop + "/orders/42")
+"""
+
+
+def test_the_code_names_a_request_and_asks_for_a_detail_level(site: str) -> None:
+    case = code_case(
+        [python("order")],
+        {"code/order.py": WATCHED},
+        parameters=[{"name": "shop", "type": "string"}],
+    )
+    done = run_code(case, arguments={"shop": site})
+    address = site.partition("://")[2]
+    assert done.outcome.exit == "ok", done.outcome.error_message
+    assert tree(done) == [
+        ("node", "Python code", "ok", "main"),
+        ("detail", "open", "ok", "Python code"),
+        ("detail", f"goto {address}/orders", "ok", "open"),
+        # The request that the watch takes: a measure of its own, under the node.
+        ("detail", "orders page", "ok", "Python code"),
+        ("detail", f"goto {address}/orders/42", "ok", "Python code"),
+    ]
+    # The level of the block is the level of the calls inside it, and of no other call.
+    inside = done.span(f"goto {address}/orders")
+    assert {"ttfb_ms", "dom_content_loaded_ms"} <= set(inside["attributes"])
+    assert "attributes" not in done.span(f"goto {address}/orders/42")
+    watched = done.span("orders page")
+    assert watched["warning_ms"] == 60000
+    assert watched["timing_source"] == "browser"
+
+
+def test_a_detail_level_that_does_not_exist_fails_the_node() -> None:
+    source = "from alyvix import perf\nwith perf.measure('all', detail='everything'):\n    pass\n"
+    done = run_code(code_case([node("n1", "code.script")], {"code/n1.py": source}))
+    assert done.outcome.error_code == "detail_invalid"

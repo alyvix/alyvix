@@ -17,7 +17,7 @@ from typing import Any, Literal
 
 from alyvix import spec
 from alyvix.flow import NodeFailure, Secret
-from alyvix.flow.code import running
+from alyvix.flow.code import detail_level, running
 from alyvix.perf.recorder import SpanRecorder
 from alyvix.web import actions
 from alyvix.web.errors import WebFailure
@@ -504,8 +504,10 @@ def _step[T](name: str, act: _Action[T]) -> T:
     ctx = running()
     recorder = ctx.service(SpanRecorder)
     begun = recorder.begin_detail(ctx.position, name, node_limits=True)
+    session = ctx.service(WebSession)
+    session.detail_level = detail_level()
     try:
-        value, timing = act(ctx.service(WebSession), actions.time_left(ctx.remaining_ms()))
+        value, timing = act(session, actions.time_left(ctx.remaining_ms()))
     except NodeFailure as failure:
         if begun:
             recorder.end_detail(ctx.position, failure=failure)
@@ -514,8 +516,21 @@ def _step[T](name: str, act: _Action[T]) -> T:
         if begun:
             recorder.end_detail(ctx.position, failed=True)
         raise
+    if timing is None:
+        if begun:
+            recorder.end_detail(ctx.position)
+        return value
     if begun:
-        recorder.end_detail(ctx.position, browser_ms=None if timing is None else timing.browser_ms)
+        recorder.end_detail(ctx.position, browser_ms=timing.browser_ms, attributes=timing.details)
+    # A watched request is a measure of its own, under the span of the code node.
+    for request in timing.watched:
+        ctx.detail(
+            request.name,
+            request.started_at,
+            request.duration_ms,
+            warning_ms=request.warning_ms,
+            critical_ms=request.critical_ms,
+        )
     return value
 
 

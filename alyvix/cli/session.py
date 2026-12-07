@@ -10,6 +10,7 @@ import logging
 import sys
 from typing import Any
 
+from alyvix.cli.options import add_verbose
 from alyvix.session import Server
 
 
@@ -23,6 +24,7 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
         required=True,
         help="Use the standard input and output for the messages.",
     )
+    add_verbose(parser)
     parser.set_defaults(handler=_session)
 
 
