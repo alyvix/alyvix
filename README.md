@@ -469,6 +469,9 @@ binaries are in the data folder of the user (`alyvix-alpha/browsers` under the a
 folder of the platform, or under `ALYVIX_DATA_DIR`), so every environment on the machine shares
 them.*
 
+Which features of the browser library have a node or a function of `alyvix.web`, and which
+are still missing, is in [docs/browser-library-coverage.md](docs/browser-library-coverage.md).
+
 ```mermaid
 sequenceDiagram
     participant N as Node web.goto
@@ -1017,6 +1020,7 @@ native/                    Cargo workspace
   crates/alyvix-imgstore   screenshot store codec (also used by the server)
   crates/alyvix-py         PyO3 bindings: the alyvix._native module (archive.rs, store.rs)
   deny.toml                allowed licenses and advisory checks of the Rust dependencies
+docs/                      browser-library-coverage.md: what of the browser library is reached, and how
 tests/                     Python tests
 .github/workflows/ci.yml   checks on Windows and Linux
 ```
