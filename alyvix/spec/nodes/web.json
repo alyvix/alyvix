@@ -126,6 +126,13 @@
           "type": "point",
           "optional": true,
           "advanced": true
+        },
+        {
+          "id": "follow_href",
+          "type": "boolean",
+          "default": false,
+          "advanced": true,
+          "description": "When the click of a link starts no navigation (it opens a menu), go to the address of the link."
         }
       ],
       "data_outputs": [

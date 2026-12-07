@@ -17,6 +17,7 @@ PAGES = {
         " onkeydown=\"if (event.key === 'Enter') location.href = '/orders/' + this.value\">"
     ),
     "/orders/42": '<p>Order 42</p><span data-testid="total">12.50</span>',
+    "/menu": '<a href="/orders/42" onclick="event.preventDefault()">Orders</a>',
 }
 
 EXAMPLE = """
@@ -147,6 +148,18 @@ def test_the_code_names_a_request_and_asks_for_a_detail_level(site: str) -> None
     watched = done.span("orders page")
     assert watched["warning_ms"] == 60000
     assert watched["timing_source"] == "browser"
+
+
+def test_the_code_follows_the_link_whose_click_opens_a_menu(site: str) -> None:
+    source = (
+        "from alyvix import web\n"
+        f"web.goto({site + '/menu'!r})\n"
+        "web.click(web.text('Orders'), follow_href=True)\n"
+        "assert web.evaluate('location.pathname') == '/orders/42'\n"
+    )
+    done = run_code(code_case([node("n1", "code.script")], {"code/n1.py": source}))
+    assert done.outcome.exit == "ok", done.outcome.error_message
+    assert done.span('click "Orders"')["timing_source"] == "browser"
 
 
 def test_a_detail_level_that_does_not_exist_fails_the_node() -> None:

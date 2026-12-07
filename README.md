@@ -490,6 +490,13 @@ recorder uses this measure when `settings.measures.timing_source` is `browser`; 
 clock of the program (`wall_us`) is always stored too. A page cannot replace the timing object,
 and an answer that is not a sane number is dropped: the span then has the wall time.*
 
+`web.click` has the input `follow_href` (`false` by default; in code, `web.click(...,
+follow_href=True)`) for a link whose click opens a menu in place of its page. When the element
+is a link, or is inside one, and the click starts no navigation, no pop-up and no change of the
+URL within 500 ms, the page goes to the address of the link as `web.goto` does, within the time
+left to the node, and the measure of the node is that navigation. A link to a script, to a part
+of the same page, with a scheme other than http and https, or inside a frame is only clicked.
+
 The detail level of a web node is the `detail` of its measure, else
 `settings.measures.default_detail` of the test case (`none` when its measure is switched off).
 Each level adds small named numbers to the `attributes` of the span of the node; times are in

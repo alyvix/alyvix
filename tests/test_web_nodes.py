@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from flows import node
+from playwright.sync_api import Request
 from web_cases import css, goto, lit, run, script, step
 
 from alyvix.web import BrowserSettings, WebFailure, WebSession, actions
@@ -83,9 +84,23 @@ PAGES: dict[str, str | bytes] = {
         <p id="out"></p>""",
     "/report.txt": b"a report\n",
     "/twice": "<title>Twice</title><button>Same</button><button>Same</button>",
+    # A menu as page builders make it: the click of the link opens the menu in place of its
+    # page.
+    "/menu": """<title>Menu</title>
+        <a id="products" href="/slow"
+            onclick="event.preventDefault(); document.getElementById('items').hidden = false">
+            <span id="label">Products</span></a>
+        <ul id="items" hidden><li>Item</li></ul>
+        <a id="late" href="/late">Late</a>
+        <button id="plain" onclick="out.textContent = 'clicked'">Plain</button>
+        <a id="part" href="#part">Part</a>
+        <a id="script" href="javascript:void (out.textContent = 'script')">Script</a>
+        <p id="out"></p>""",
+    "/late": "<title>Late</title>",
     "/false": "<a id='link' href='/'>Second page</a><h1 hidden>Hidden</h1><input type='checkbox'>",
 }
-DELAYS = {"/slow": 0.25}
+# /late answers after the probe of `follow_href` is over.
+DELAYS = {"/slow": 0.25, "/late": 0.8}
 
 
 @pytest.fixture(scope="module")
@@ -267,6 +282,73 @@ def test_a_locator_that_finds_two_elements_is_a_failure(browser: WebSession, sit
         "locator_not_unique",
         "The locator finds more than one element.",
     )
+
+
+def test_follow_href_opens_the_link_whose_click_opens_a_menu(
+    browser: WebSession, site: str
+) -> None:
+    done = run(
+        browser,
+        [
+            goto(site, "/menu"),
+            step("stay", "web.click", locator=css("#products")),
+            step("menu", "web.assert_visible", locator=css("#items")),
+            script("here", "location.pathname"),
+            # The element inside the link: its closest link is followed.
+            step("follow", "web.click", locator=css("#label"), follow_href=True),
+            script("there", "location.pathname"),
+        ],
+        ["here.result => r1", "there.result => r2"],
+    )
+    assert done.recorder.exit == "ok"
+    assert done.seen == ["/menu", "/slow"]
+    span = done.span("follow")
+    # The measure is the navigation to the link, which the server delays by 250 ms; the
+    # click and the probe before it are only in the time of the program.
+    assert span["timing_source"] == "browser"
+    assert 240_000 <= span["duration_us"] <= span["wall_us"] - 400_000
+
+
+def test_follow_href_does_not_open_twice_a_link_that_navigates_by_itself(
+    browser: WebSession, site: str
+) -> None:
+    page = browser.page
+    page.goto(site + "/menu")
+    sent: list[str] = []
+
+    def seen(request: Request) -> None:
+        sent.append(request.url)
+
+    page.on("request", seen)
+    try:
+        actions.click(
+            browser, {"strategy": "css", "value": "#late"}, follow_href=True, timeout_ms=5000
+        )
+        # The server answers after the probe: the navigation had started, so it is not
+        # repeated.
+        page.wait_for_url("**/late")
+    finally:
+        page.remove_listener("request", seen)
+    assert sent == [site + "/late"]
+
+
+@pytest.mark.parametrize(
+    ("target", "out"), [("#plain", "clicked"), ("#part", ""), ("#script", "script")]
+)
+def test_follow_href_only_clicks_an_element_without_an_address_to_follow(
+    browser: WebSession, site: str, target: str, out: str
+) -> None:
+    done = run(
+        browser,
+        [
+            goto(site, "/menu"),
+            step("click", "web.click", locator=css(target), follow_href=True),
+            script("seen", "[location.pathname, out.textContent]"),
+        ],
+        ["seen.result => r"],
+    )
+    assert done.recorder.exit == "ok"
+    assert done.seen == [["/menu", out]]
 
 
 def test_the_form_nodes_fill_type_press_check_and_select(browser: WebSession, site: str) -> None:
