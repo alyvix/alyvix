@@ -1,0 +1,35 @@
+/*
+SPDX-FileCopyrightText: 2026 Alan Pipitone
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+/* Pages of the golden corpus. Sizes are whole pixels, and nothing moves or blinks, so that a
+   screenshot is the same each time it is taken on one machine. */
+* { box-sizing: border-box; animation: none !important; transition: none !important; }
+html, body { margin: 0; width: 1280px; height: 800px; overflow: hidden; }
+body { font: 14px/20px Arial, Helvetica, sans-serif; color: #1f2933; background: #f4f6f8; }
+.top { position: absolute; left: 0; top: 0; width: 1280px; height: 56px; background: #1b2a41;
+       color: #fff; }
+.logo { position: absolute; left: 20px; top: 12px; width: 32px; height: 32px; }
+.brand { position: absolute; left: 64px; top: 16px; font-size: 20px; line-height: 24px;
+         font-weight: bold; }
+.user { position: absolute; right: 24px; top: 18px; }
+.card { position: absolute; background: #fff; border: 1px solid #c5ced8; border-radius: 4px; }
+.field { position: absolute; height: 36px; border: 1px solid #7b8794; border-radius: 3px;
+         background: #fff; padding: 7px 10px; }
+.label { position: absolute; font-weight: bold; }
+.button { position: absolute; height: 36px; border: 1px solid #0b4f9c; border-radius: 3px;
+          background: #1767c6; color: #fff; text-align: center; padding-top: 7px;
+          font-weight: bold; }
+.button.plain { background: #fff; color: #1f2933; border-color: #7b8794; }
+.button.danger { background: #c62828; border-color: #8e1c1c; }
+.icon { position: absolute; width: 20px; height: 20px; }
+.text { position: absolute; white-space: nowrap; }
+.badge { position: absolute; height: 22px; width: 64px; border-radius: 11px; color: #fff;
+         text-align: center; font-size: 12px; line-height: 22px; }
+.dot { position: absolute; width: 20px; height: 20px; border: 2px solid #1767c6;
+       border-radius: 3px; background: #fff; }
+.faint { position: absolute; width: 170px; height: 60px; border: 1px solid; }
+.ok { background: #2e7d32; }
+.warn { background: #ef6c00; }
+.bad { background: #c62828; }

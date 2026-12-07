@@ -28,7 +28,7 @@ use std::process::Command;
 use serde_json::Value;
 
 /// The C++ sources of the kernels, in `native/cpp/alyvix_kernels`.
-const KERNEL_SOURCES: [&str; 1] = ["versions.cpp"];
+const KERNEL_SOURCES: [&str; 3] = ["image.cpp", "rectangle.cpp", "versions.cpp"];
 
 /// What one component of a Conan package gives to the build.
 struct Component {
@@ -259,7 +259,13 @@ fn main() {
     // setting from the environment Cargo gives to build scripts. Debug information stays in
     // the object files (/Z7 on Windows), so it reaches the final library.
     let mut kernels = cc::Build::new();
-    kernels.cpp(true).std("c++17").include(&kernels_dir);
+    kernels
+        .cpp(true)
+        .std("c++17")
+        // The Microsoft compiler unwinds C++ exceptions only when it is asked to, and the
+        // kernels catch the exceptions of the libraries.
+        .flag_if_supported("/EHsc")
+        .include(&kernels_dir);
     for source in KERNEL_SOURCES {
         kernels.file(kernels_dir.join(source));
     }

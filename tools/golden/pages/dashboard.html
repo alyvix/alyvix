@@ -1,0 +1,76 @@
+<!--
+SPDX-FileCopyrightText: 2026 Alan Pipitone
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Dashboard</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<div class="top">
+  <svg class="logo" data-g="logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#f9a825"/><path d="M8 24 L16 6 L24 24 Z" fill="#1b2a41"/><circle cx="16" cy="19" r="3" fill="#f9a825"/></svg>
+  <div class="brand" data-g="brand">Orchard Monitor</div>
+  <div class="user" data-g="user">Signed in as orchard.admin</div>
+</div>
+<div class="card" data-g="menu" style="left:16px; top:72px; width:200px; height:712px">
+  <svg class="icon" data-g="home_icon" style="left:16px; top:20px" viewBox="0 0 20 20"><path d="M2 10 L10 2 L18 10 V18 H12 V12 H8 V18 H2 Z" fill="#1767c6"/></svg>
+  <div class="text" data-g="menu_overview" style="left:48px; top:20px; font-weight:bold">Overview</div>
+  <svg class="icon" data-g="hosts_icon" style="left:16px; top:60px" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="5" fill="#52606d"/><rect x="2" y="12" width="16" height="5" fill="#52606d"/><circle cx="5" cy="5.5" r="1.2" fill="#fff"/><circle cx="5" cy="14.5" r="1.2" fill="#fff"/></svg>
+  <div class="text" style="left:48px; top:60px">Hosts</div>
+  <svg class="icon" data-g="alerts_icon" style="left:16px; top:100px" viewBox="0 0 20 20"><path d="M10 2 L19 18 H1 Z" fill="#ef6c00"/><rect x="9" y="8" width="2" height="5" fill="#fff"/><rect x="9" y="14" width="2" height="2" fill="#fff"/></svg>
+  <div class="text" style="left:48px; top:100px">Alerts</div>
+  <svg class="icon" data-g="reports_icon" style="left:16px; top:140px" viewBox="0 0 20 20"><rect x="3" y="10" width="3" height="8" fill="#2e7d32"/><rect x="8" y="6" width="3" height="12" fill="#2e7d32"/><rect x="13" y="2" width="3" height="16" fill="#2e7d32"/></svg>
+  <div class="text" style="left:48px; top:140px">Reports</div>
+</div>
+<div class="field" data-g="search" style="left:232px; top:72px; width:420px; color:#7b8794">Search hosts and services</div>
+<div class="button" data-g="refresh" style="left:668px; top:72px; width:120px">Refresh</div>
+<div class="card" data-g="card_hosts" style="left:232px; top:128px; width:240px; height:120px">
+  <div class="text" style="left:20px; top:16px; color:#52606d">Hosts up</div>
+  <div class="text" data-g="hosts_number" style="left:20px; top:48px; font-size:40px; line-height:48px; font-weight:bold">128</div>
+</div>
+<div class="card" data-g="card_services" style="left:488px; top:128px; width:240px; height:120px">
+  <div class="text" style="left:20px; top:16px; color:#52606d">Services checked</div>
+  <div class="text" data-g="services_number" style="left:20px; top:48px; font-size:40px; line-height:48px; font-weight:bold">2047</div>
+</div>
+<div class="card" data-g="card_alerts" style="left:744px; top:128px; width:240px; height:120px">
+  <div class="text" style="left:20px; top:16px; color:#52606d">Open alerts</div>
+  <div class="text" data-g="alerts_number" style="left:20px; top:48px; font-size:40px; line-height:48px; font-weight:bold; color:#2e7d32">0</div>
+</div>
+<div class="card" data-g="card_time" style="left:1000px; top:128px; width:264px; height:120px">
+  <div class="text" style="left:20px; top:16px; color:#52606d">Mean response</div>
+  <div class="text" data-g="time_number" style="left:20px; top:48px; font-size:40px; line-height:48px; font-weight:bold">312 ms</div>
+</div>
+<div class="card" data-g="table" style="left:232px; top:264px; width:1032px; height:520px">
+  <div class="text" data-g="table_title" style="left:20px; top:16px; font-size:18px; line-height:24px; font-weight:bold">Latest checks</div>
+  <div class="text" style="left:20px; top:64px; font-weight:bold">Host</div>
+  <div class="text" style="left:320px; top:64px; font-weight:bold">Service</div>
+  <div class="text" style="left:620px; top:64px; font-weight:bold">Response</div>
+  <div class="text" style="left:860px; top:64px; font-weight:bold">State</div>
+  <div class="text" data-g="row1_host" style="left:20px; top:104px">web-frontend-01.orchard.example</div>
+  <div class="text" style="left:320px; top:104px">HTTPS certificate</div>
+  <div class="text" style="left:620px; top:104px">184 ms</div>
+  <div class="badge ok" data-g="badge_ok" style="left:860px; top:103px">OK</div>
+  <div class="text" style="left:20px; top:144px">db-primary.orchard.example</div>
+  <div class="text" style="left:320px; top:144px">Replication delay</div>
+  <div class="text" style="left:620px; top:144px">2 s</div>
+  <div class="badge ok" data-g="badge_row2" style="left:860px; top:143px">OK</div>
+  <div class="text" style="left:20px; top:184px">mail-gateway.orchard.example</div>
+  <div class="text" style="left:320px; top:184px">Queue length</div>
+  <div class="text" style="left:620px; top:184px">17 messages</div>
+  <div class="badge ok" style="left:860px; top:183px">OK</div>
+  <div class="text" style="left:20px; top:224px">backup-02.orchard.example</div>
+  <div class="text" style="left:320px; top:224px">Last backup</div>
+  <div class="text" style="left:620px; top:224px">26 hours ago</div>
+  <div class="badge warn" data-g="badge_row4" style="left:860px; top:223px">LATE</div>
+  <!-- Equal small boxes closer to each other than the distance under which Alyvix 4 keeps
+       only one result. -->
+  <div class="dot" data-g="pager_0" style="left:20px; top:470px"></div>
+  <div class="dot" data-g="pager_1" style="left:46px; top:470px"></div>
+  <div class="dot" data-g="pager_2" style="left:72px; top:470px"></div>
+  <div class="dot" data-g="pager_3" style="left:98px; top:470px"></div>
+  <div class="dot" data-g="pager_4" style="left:124px; top:470px"></div>
+  <div class="dot" data-g="pager_5" style="left:150px; top:470px"></div>
+  <div class="dot" data-g="pager_6" style="left:176px; top:470px"></div>
+  <div class="dot" data-g="pager_7" style="left:202px; top:470px"></div>
+</div>
+</body>
+</html>

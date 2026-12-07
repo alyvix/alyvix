@@ -48,6 +48,10 @@ cache and need a few seconds.*
 Nothing has to be configured in Conan: the profiles are in the repository, so `conan profile
 detect` is not needed.
 
+On Windows the libraries are built with Ninja, which Conan brings as a package. The project
+files of Visual Studio need a CMake that knows the installed Visual Studio, and a recipe that
+brings an older CMake fails with a newer Visual Studio.
+
 ## The libraries
 
 They are listed in `native/conan/conanfile.txt` with their options, and `native/conan/conan.lock`
@@ -131,6 +135,18 @@ ALYVIX_NATIVE_OFFLINE=1 cargo build --manifest-path native/Cargo.toml --release
   must free.
 - When a kernel fails it writes a short English text into the `ax_error` of the caller. The
   text is for the technical log, not for the user of a test case.
+
+| Kernel | Port of (Alyvix 4) | What it gives |
+| --- | --- | --- |
+| `ax_get_versions` | | The versions of OpenCV, Tesseract and Leptonica |
+| `ax_to_gray` | The gray picture of `EngineManager.worker` | The gray form of a screenshot |
+| `ax_match_template` | `ImageManager.find`, `alyvix/core/engine/image.py` | The places where a template matches, with the colour check and the score |
+| `ax_find_rectangles` | `RectangleManager.find`, `alyvix/core/engine/rectangle.py` | The closed outlines of a size inside the limits |
+
+A search writes at most as many results as the caller has room for and always says how many it
+found, so the caller can call again with more room. A kernel is a port line by line: the calls
+of OpenCV, their arguments and their order are the ones of Alyvix 4, and the golden corpus
+(`tools/golden/README.md`) fails when a result changes.
 
 To add a kernel: write its source file in `native/cpp/alyvix_kernels`, add the file name to
 `KERNEL_SOURCES` in `build.rs`, declare the function in `alyvix_kernels.h` and in `src/lib.rs`,

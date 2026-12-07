@@ -40,6 +40,17 @@ template <typename Body> int guarded(ax_error *error, Body &&body) noexcept {
     }
 }
 
+// Alyvix 4 drops a result that is close to an earlier one. `overlapping_factor` of its
+// managers is 20 pixels at a scaling of 100 %.
+constexpr double OVERLAPPING_FACTOR = 20.0;
+
+// True when (x, y) is inside the tolerance around (earlier_x, earlier_y), borders included.
+inline bool is_near(int x, int y, int earlier_x, int earlier_y, double tolerance_width,
+                    double tolerance_height) noexcept {
+    return x >= earlier_x - tolerance_width && x <= earlier_x + tolerance_width &&
+           y >= earlier_y - tolerance_height && y <= earlier_y + tolerance_height;
+}
+
 } // namespace alyvix
 
 #endif

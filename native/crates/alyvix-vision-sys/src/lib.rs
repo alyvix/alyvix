@@ -9,7 +9,7 @@
 //!
 //! This crate is only the border. The safe interface is the crate `alyvix-vision`.
 
-use std::ffi::{c_char, c_int};
+use std::ffi::{c_char, c_double, c_int};
 
 /// Size of the text buffer of [`AxError`], with the closing zero.
 pub const AX_MESSAGE_SIZE: usize = 256;
@@ -37,11 +37,96 @@ pub struct AxVersions {
     pub leptonica: [c_char; AX_VERSION_SIZE],
 }
 
+/// A screenshot in the two forms the searches need, both `width` x `height` pixels, row after
+/// row without padding. `bgr` has three bytes for each pixel (blue, green, red); `gray` has
+/// one byte for each pixel and is written by [`ax_to_gray`] from `bgr`.
+#[repr(C)]
+pub struct AxScreen {
+    pub bgr: *const u8,
+    pub gray: *const u8,
+    pub width: c_int,
+    pub height: c_int,
+}
+
+/// A picture to look for: `width` x `height` pixels of three bytes (blue, green, red).
+#[repr(C)]
+pub struct AxTemplate {
+    pub bgr: *const u8,
+    pub width: c_int,
+    pub height: c_int,
+}
+
+/// A rectangle in the pixels of the screenshot.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AxRectangle {
+    pub x: c_int,
+    pub y: c_int,
+    pub width: c_int,
+    pub height: c_int,
+}
+
+/// A place where a template was found, with the value of the comparison (1 is the same
+/// picture).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AxMatch {
+    pub x: c_int,
+    pub y: c_int,
+    pub width: c_int,
+    pub height: c_int,
+    pub score: c_double,
+}
+
+// In every function `error` may be null: the kernel then gives no text for a failure.
 unsafe extern "C" {
-    /// Fills `versions` by asking each library. Both pointers may be null: without
-    /// `versions` the kernel returns [`AX_INVALID_ARGUMENT`], without `error` it gives no
-    /// text for a failure.
+    /// Fills `versions` by asking each library. Without `versions` the kernel returns
+    /// [`AX_INVALID_ARGUMENT`].
     pub fn ax_get_versions(versions: *mut AxVersions, error: *mut AxError) -> c_int;
+
+    /// Writes into `gray` the gray form of `bgr`. `bgr` must hold `width` x `height` x 3
+    /// bytes and `gray` must have room for `width` x `height` bytes.
+    pub fn ax_to_gray(
+        bgr: *const u8,
+        width: c_int,
+        height: c_int,
+        gray: *mut u8,
+        error: *mut AxError,
+    ) -> c_int;
+
+    /// The places where `wanted` matches with at least `likelihood`, in the order of
+    /// Alyvix 4. `area` is null for the whole screenshot. At most `capacity` results are
+    /// written to `matches`, and `count` always gets the number that was found.
+    pub fn ax_match_template(
+        screen: *const AxScreen,
+        area: *const AxRectangle,
+        wanted: *const AxTemplate,
+        likelihood: c_double,
+        match_colors: c_int,
+        scaling_factor: c_double,
+        matches: *mut AxMatch,
+        capacity: usize,
+        count: *mut usize,
+        error: *mut AxError,
+    ) -> c_int;
+
+    /// The closed outlines whose bounding rectangle is inside the limits, in the order of
+    /// Alyvix 4. It reads only `bgr` of the screenshot. `area` is null for the whole
+    /// screenshot. At most `capacity` results are written to `found`, and `count` always
+    /// gets the number that was found.
+    pub fn ax_find_rectangles(
+        screen: *const AxScreen,
+        area: *const AxRectangle,
+        min_width: c_int,
+        max_width: c_int,
+        min_height: c_int,
+        max_height: c_int,
+        scaling_factor: c_double,
+        found: *mut AxRectangle,
+        capacity: usize,
+        count: *mut usize,
+        error: *mut AxError,
+    ) -> c_int;
 }
 
 #[cfg(test)]

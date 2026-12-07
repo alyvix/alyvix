@@ -1,0 +1,7050 @@
+{
+ "resolution": "1280*800@100",
+ "definitions": [
+  {
+   "id": "image_logo",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "login.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 13,
+          "screen_y": 5,
+          "width": 46,
+          "height": 46,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 32,
+          "height": 32
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_logo_strict",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "login.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.99
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 13,
+          "screen_y": 5,
+          "width": 46,
+          "height": 46,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 32,
+          "height": 32
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_sign_in",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "login.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 466,
+          "screen_y": 462,
+          "width": 174,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 160,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_sign_in_any_colour",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "login.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": false,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 466,
+          "screen_y": 462,
+          "width": 174,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 160,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_sign_in_loose",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "login.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": false,
+          "likelihood": 0.6
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 466,
+          "screen_y": 462,
+          "width": 174,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 160,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_checkbox",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "login.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 466,
+          "screen_y": 414,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_home_icon",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 26,
+          "screen_y": 86,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_alerts_icon",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 26,
+          "screen_y": 166,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_badge_ok",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 1086,
+          "screen_y": 361,
+          "width": 78,
+          "height": 36,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 64,
+          "height": 22
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_badge_any_colour",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": false,
+          "likelihood": 0.7
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 1086,
+          "screen_y": 361,
+          "width": 78,
+          "height": 36,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 64,
+          "height": 22
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_badge_late",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 1086,
+          "screen_y": 481,
+          "width": 78,
+          "height": 36,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 64,
+          "height": 22
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_alerts_number",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 758,
+          "screen_y": 170,
+          "width": 36,
+          "height": 62,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 22,
+          "height": 48
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_card_hosts",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 225,
+          "screen_y": 121,
+          "width": 254,
+          "height": 134,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 240,
+          "height": 120
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_edit",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "list.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 1134,
+          "screen_y": 164,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_trash",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "list.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 1184,
+          "screen_y": 164,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_item",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "list.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 33,
+          "screen_y": 359,
+          "width": 1214,
+          "height": 74,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 1200,
+          "height": 60
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_save",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "form.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 274,
+          "screen_y": 662,
+          "width": 174,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 160,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_remove",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "form.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 834,
+          "screen_y": 662,
+          "width": 174,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 160,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_checkbox_off",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "form.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 794,
+          "screen_y": 294,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_dialog_keep",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "list_dialog.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 598,
+          "screen_y": 406,
+          "width": 174,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 160,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_close_boxes",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 246,
+          "screen_y": 728,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_logo_with_brand",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "login.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 13,
+          "screen_y": 5,
+          "width": 46,
+          "height": 46,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 32,
+          "height": 32
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "image",
+          "features": {
+           "colors": true,
+           "likelihood": 0.9
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 36,
+           "main_dy": -4,
+           "width": 173,
+           "height": 40,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 8,
+           "roi_dy": 8,
+           "width": 157,
+           "height": 24
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_edit_with_trash",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "list.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 1134,
+          "screen_y": 164,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "image",
+          "features": {
+           "colors": true,
+           "likelihood": 0.9
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 42,
+           "main_dy": -8,
+           "width": 36,
+           "height": 36,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 8,
+           "roi_dy": 8,
+           "width": 20,
+           "height": 20
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_sign_in_with_cancel_and_checkbox",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "login.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 466,
+          "screen_y": 462,
+          "width": 174,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 160,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "image",
+          "features": {
+           "colors": true,
+           "likelihood": 0.9
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 168,
+           "main_dy": -8,
+           "width": 176,
+           "height": 52,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 8,
+           "roi_dy": 8,
+           "width": 160,
+           "height": 36
+          }
+         }
+        },
+        {
+         "detection": {
+          "type": "image",
+          "features": {
+           "colors": true,
+           "likelihood": 0.9
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": -8,
+           "main_dy": -56,
+           "width": 36,
+           "height": 36,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 8,
+           "roi_dy": 8,
+           "width": 20,
+           "height": 20
+          }
+         }
+        },
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_logo_with_search_rectangle",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 13,
+          "screen_y": 5,
+          "width": 46,
+          "height": 46,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 32,
+          "height": 32
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "rectangle",
+          "features": {
+           "width": {
+            "min": 414,
+            "max": 426
+           },
+           "height": {
+            "min": 30,
+            "max": 42
+           }
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 202,
+           "main_dy": 50,
+           "width": 440,
+           "height": 56,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 440,
+           "height": 56
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_three_groups",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "login.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 13,
+          "screen_y": 5,
+          "width": 46,
+          "height": 46,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 32,
+          "height": 32
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 466,
+          "screen_y": 462,
+          "width": 174,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 160,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 466,
+          "screen_y": 414,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "image_two_groups_with_subs",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 26,
+          "screen_y": 86,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "image",
+          "features": {
+           "colors": true,
+           "likelihood": 0.9
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": -8,
+           "main_dy": 32,
+           "width": 36,
+           "height": 36,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 8,
+           "roi_dy": 8,
+           "width": 20,
+           "height": 20
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 661,
+          "screen_y": 65,
+          "width": 134,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 120,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "rectangle",
+          "features": {
+           "width": {
+            "min": 414,
+            "max": 426
+           },
+           "height": {
+            "min": 30,
+            "max": 42
+           }
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": -446,
+           "main_dy": -10,
+           "width": 440,
+           "height": 56,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 440,
+           "height": 56
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_login_field",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "login.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 330,
+           "max": 342
+          },
+          "height": {
+           "min": 30,
+           "max": 42
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 466,
+          "screen_y": 282,
+          "width": 350,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 336,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_button",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "login.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 154,
+           "max": 166
+          },
+          "height": {
+           "min": 30,
+           "max": 42
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 466,
+          "screen_y": 462,
+          "width": 174,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 160,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_login_card",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "login.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 390,
+           "max": 410
+          },
+          "height": {
+           "min": 370,
+           "max": 390
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 433,
+          "screen_y": 173,
+          "width": 414,
+          "height": 394,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 400,
+          "height": 380
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_card",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 234,
+           "max": 246
+          },
+          "height": {
+           "min": 114,
+           "max": 126
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 225,
+          "screen_y": 121,
+          "width": 254,
+          "height": 134,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 240,
+          "height": 120
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_card_wide_limits",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 210,
+           "max": 270
+          },
+          "height": {
+           "min": 90,
+           "max": 150
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 225,
+          "screen_y": 121,
+          "width": 254,
+          "height": 134,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 240,
+          "height": 120
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_menu",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 190,
+           "max": 210
+          },
+          "height": {
+           "min": 702,
+           "max": 722
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 9,
+          "screen_y": 65,
+          "width": 214,
+          "height": 726,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 200,
+          "height": 712
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_table",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 1020,
+           "max": 1044
+          },
+          "height": {
+           "min": 508,
+           "max": 532
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 225,
+          "screen_y": 257,
+          "width": 1046,
+          "height": 534,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 1032,
+          "height": 520
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_badge",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 60,
+           "max": 68
+          },
+          "height": {
+           "min": 18,
+           "max": 26
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 1086,
+          "screen_y": 361,
+          "width": 78,
+          "height": 36,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 64,
+          "height": 22
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_search",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 414,
+           "max": 426
+          },
+          "height": {
+           "min": 30,
+           "max": 42
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 225,
+          "screen_y": 65,
+          "width": 434,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 420,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_icon",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "list.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 16,
+           "max": 24
+          },
+          "height": {
+           "min": 16,
+           "max": 24
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 1134,
+          "screen_y": 164,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_item",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "list.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 1192,
+           "max": 1208
+          },
+          "height": {
+           "min": 52,
+           "max": 68
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 33,
+          "screen_y": 143,
+          "width": 1214,
+          "height": 74,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 1200,
+          "height": 60
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_form_field",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "form.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 474,
+           "max": 486
+          },
+          "height": {
+           "min": 30,
+           "max": 42
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 274,
+          "screen_y": 202,
+          "width": 494,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 480,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_notes",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "form.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 712,
+           "max": 728
+          },
+          "height": {
+           "min": 88,
+           "max": 104
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 274,
+          "screen_y": 538,
+          "width": 734,
+          "height": 110,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 720,
+          "height": 96
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_form_card",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "form.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 788,
+           "max": 812
+          },
+          "height": {
+           "min": 628,
+           "max": 652
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 233,
+          "screen_y": 89,
+          "width": 814,
+          "height": 654,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 800,
+          "height": 640
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_dialog",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "list_dialog.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 472,
+           "max": 488
+          },
+          "height": {
+           "min": 212,
+           "max": 228
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 393,
+          "screen_y": 253,
+          "width": 494,
+          "height": 234,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 480,
+          "height": 220
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_close_boxes",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 16,
+           "max": 24
+          },
+          "height": {
+           "min": 16,
+           "max": 24
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 246,
+          "screen_y": 728,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_faint_box",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "form.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 164,
+           "max": 176
+          },
+          "height": {
+           "min": 54,
+           "max": 66
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 1063,
+          "screen_y": 563,
+          "width": 184,
+          "height": 74,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 170,
+          "height": 60
+         }
+        }
+       },
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_field_with_button_below",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "login.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 330,
+           "max": 342
+          },
+          "height": {
+           "min": 30,
+           "max": 42
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 466,
+          "screen_y": 358,
+          "width": 350,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 336,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "rectangle",
+          "features": {
+           "width": {
+            "min": 154,
+            "max": 166
+           },
+           "height": {
+            "min": 30,
+            "max": 42
+           }
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": -10,
+           "main_dy": 94,
+           "width": 180,
+           "height": 56,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 180,
+           "height": 56
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_card_with_number_image",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 234,
+           "max": 246
+          },
+          "height": {
+           "min": 114,
+           "max": 126
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 225,
+          "screen_y": 121,
+          "width": 254,
+          "height": 134,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 240,
+          "height": 120
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "image",
+          "features": {
+           "colors": true,
+           "likelihood": 0.9
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 13,
+           "main_dy": 41,
+           "width": 83,
+           "height": 64,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 8,
+           "roi_dy": 8,
+           "width": 67,
+           "height": 48
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "rectangle_dialog_with_two_buttons",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "list_dialog.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "rectangle",
+         "features": {
+          "width": {
+           "min": 472,
+           "max": 488
+          },
+          "height": {
+           "min": 212,
+           "max": 228
+          }
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 393,
+          "screen_y": 253,
+          "width": 494,
+          "height": 234,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 480,
+          "height": 220
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "rectangle",
+          "features": {
+           "width": {
+            "min": 154,
+            "max": 166
+           },
+           "height": {
+            "min": 30,
+            "max": 42
+           }
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 19,
+           "main_dy": 143,
+           "width": 180,
+           "height": 56,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 180,
+           "height": 56
+          }
+         }
+        },
+        {
+         "detection": {
+          "type": "image",
+          "features": {
+           "colors": true,
+           "likelihood": 0.9
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 197,
+           "main_dy": 145,
+           "width": 176,
+           "height": 52,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 8,
+           "roi_dy": 8,
+           "width": 160,
+           "height": 36
+          }
+         }
+        },
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_login_title",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "login.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 13,
+          "screen_y": 5,
+          "width": 46,
+          "height": 46,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 32,
+          "height": 32
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "detect",
+           "detection": "regex",
+           "regexp": "Sign in to continue"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 449,
+           "main_dy": 193,
+           "width": 205,
+           "height": 38,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 205,
+           "height": 38
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_version",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "login.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 13,
+          "screen_y": 5,
+          "width": 46,
+          "height": 46,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 32,
+          "height": 32
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "detect",
+           "detection": "regex",
+           "regexp": "Version \\d+\\.\\d+\\.\\d+"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 536,
+           "main_dy": 724,
+           "width": 166,
+           "height": 28,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 166,
+           "height": 28
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_version_read",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "login.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 13,
+          "screen_y": 5,
+          "width": 46,
+          "height": 46,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 32,
+          "height": 32
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "map",
+           "map": "None"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 536,
+           "main_dy": 724,
+           "width": 166,
+           "height": 28,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 166,
+           "height": 28
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_forgot",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "login.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 466,
+          "screen_y": 462,
+          "width": 174,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 160,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "detect",
+           "detection": "regex",
+           "regexp": "password"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": -4,
+           "main_dy": 48,
+           "width": 151,
+           "height": 28,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 151,
+           "height": 28
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_hosts_number",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 26,
+          "screen_y": 86,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "detect",
+           "detection": "number",
+           "logic": "more_than_zero"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 216,
+           "main_dy": 80,
+           "width": 75,
+           "height": 56,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 75,
+           "height": 56
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_services_number",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 26,
+          "screen_y": 86,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "detect",
+           "detection": "number",
+           "logic": "more_than_zero"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 472,
+           "main_dy": 80,
+           "width": 97,
+           "height": 56,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 97,
+           "height": 56
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_alerts_number",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 26,
+          "screen_y": 86,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "detect",
+           "detection": "number",
+           "logic": "more_than_zero"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 728,
+           "main_dy": 80,
+           "width": 30,
+           "height": 56,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 30,
+           "height": 56
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_time_number",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 26,
+          "screen_y": 86,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "detect",
+           "detection": "number",
+           "logic": "more_than_zero"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 984,
+           "main_dy": 80,
+           "width": 144,
+           "height": 56,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 144,
+           "height": 56
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_table_title",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 26,
+          "screen_y": 86,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "detect",
+           "detection": "regex",
+           "regexp": "Latest checks"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 216,
+           "main_dy": 184,
+           "width": 127,
+           "height": 32,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 127,
+           "height": 32
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_first_host",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 13,
+          "screen_y": 5,
+          "width": 46,
+          "height": 46,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 32,
+          "height": 32
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "map",
+           "map": "None"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 229,
+           "main_dy": 353,
+           "width": 218,
+           "height": 28,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 218,
+           "height": 28
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_user_unlimited",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 13,
+          "screen_y": 5,
+          "width": 46,
+          "height": 46,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 32,
+          "height": 32
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "detect",
+           "detection": "regex",
+           "regexp": "Signed in as"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 1062,
+           "main_dy": 2,
+           "width": 178,
+           "height": 28,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": true,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 178,
+           "height": 28
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_menu_unlimited",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 26,
+          "screen_y": 86,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "detect",
+           "detection": "regex",
+           "regexp": "Overview"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 28,
+           "main_dy": -4,
+           "width": 70,
+           "height": 28,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": true
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 70,
+           "height": 28
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_list_title",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "list.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 13,
+          "screen_y": 5,
+          "width": 46,
+          "height": 46,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 32,
+          "height": 32
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "detect",
+           "detection": "regex",
+           "regexp": "Monitored hosts"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 16,
+           "main_dy": 68,
+           "width": 179,
+           "height": 38,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 179,
+           "height": 38
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_item_name",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "list.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 1134,
+          "screen_y": 164,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "map",
+           "map": "None"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": -1084,
+           "main_dy": -4,
+           "width": 233,
+           "height": 28,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 233,
+           "height": 28
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_item_name_replica",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "list.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 1134,
+          "screen_y": 380,
+          "width": 34,
+          "height": 34,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 20,
+          "height": 20
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "detect",
+           "detection": "regex",
+           "regexp": "db-replica"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": -1084,
+           "main_dy": -4,
+           "width": 191,
+           "height": 28,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 191,
+           "height": 28
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_form_title",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "form.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 13,
+          "screen_y": 5,
+          "width": 46,
+          "height": 46,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 32,
+          "height": 32
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "detect",
+           "detection": "regex",
+           "regexp": "Add a"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 257,
+           "main_dy": 109,
+           "width": 123,
+           "height": 38,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 123,
+           "height": 38
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_address",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "form.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 274,
+          "screen_y": 662,
+          "width": 174,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 160,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "map",
+           "map": "None"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": -4,
+           "main_dy": -380,
+           "width": 488,
+           "height": 44,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 488,
+           "height": 44
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_interval",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "form.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 274,
+          "screen_y": 662,
+          "width": 174,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 160,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "detect",
+           "detection": "number",
+           "logic": "more_than_zero"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": -4,
+           "main_dy": -296,
+           "width": 488,
+           "height": 44,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 488,
+           "height": 44
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_dialog_message",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "list_dialog.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 598,
+          "screen_y": 406,
+          "width": 174,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 160,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "detect",
+           "detection": "regex",
+           "regexp": "kept for \\d+ days"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": -180,
+           "main_dy": -84,
+           "width": 388,
+           "height": 28,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 388,
+           "height": 28
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
+   "id": "text_dialog_title",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "list_dialog.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 598,
+          "screen_y": 406,
+          "width": 174,
+          "height": 50,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 160,
+          "height": 36
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "map",
+           "map": "None"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": -180,
+           "main_dy": -132,
+           "width": 187,
+           "height": 34,
+           "unlimited_left": false,
+           "unlimited_up": false,
+           "unlimited_right": false,
+           "unlimited_down": false
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 187,
+           "height": 34
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  }
+ ]
+}

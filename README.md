@@ -1034,6 +1034,8 @@ native/                    Cargo workspace
 docs/                      browser-library-coverage.md: what of the browser library is reached, and how
                            native-build.md: how the vision kernels and their libraries are built
 tests/                     Python tests
+tools/golden/              the golden corpus of the vision: pages, screenshots, definitions and
+                           the answers of Alyvix 4, with the two tools that write them
 .github/workflows/ci.yml   checks on Windows and Linux; the Rust checks also on macOS
 ```
 
