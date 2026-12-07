@@ -5,11 +5,16 @@
 both do. The test case is validated and compiled, then the interpreter runs it with the
 recorder of the measures and a browser session; the browser is closed when the run is over,
 and the report file is written when a folder for it was given.
+
+The texts of the secrets of a run are masked in everything that leaves it: the recorder masks
+its lines and events, the run masks the failure it gives back, and the technical log of the
+process masks them in every record from the start of the run on.
 """
 
 import logging
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+import threading
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final
 from uuid import UUID
@@ -98,7 +103,11 @@ class Run:
         except flow.ProgramError as error:
             raise RunRefused("testcase_invalid", error.message) from None
         self._recorder = perf.SpanRecorder(
-            program, descriptors, name=options.testcase_name, emit=self._forward
+            program,
+            descriptors,
+            name=options.testcase_name,
+            emit=self._forward,
+            secrets=options.secrets.values(),
         )
         # The document follows its schema: it was checked above.
         settings: Any = case.logic["settings"]
@@ -126,6 +135,7 @@ class Run:
             raise RunRefused("arguments_invalid", error.message) from None
 
     def execute(self) -> Outcome:
+        _TECHNICAL_LOG.hide(self._options.secrets)
         try:
             result = self._interpreter.run()
             # A closed session does not know its browser any more.
@@ -133,6 +143,8 @@ class Run:
         finally:
             self._session.close()
         recorder = self._recorder
+        if result.error_message is not None:
+            result = replace(result, error_message=recorder.mask(result.error_message))
         return Outcome(
             run_id=self.run_id,
             exit=recorder.exit,
@@ -194,3 +206,63 @@ class Run:
                 },
             )
         self._emit(event, record)
+
+
+class _TechnicalLog:
+    """Masks the secrets of the runs in the technical log of the process.
+
+    A filter on the `alyvix` logger would not see the records of the loggers below it, nor
+    those of the libraries, so the masking is done where every record is made: in the record
+    factory of `logging`. The message is formatted at once and the traceback is turned into
+    text, so no handler can format the values again without the mask. The secrets of a run
+    stay in the list after the run: a line that a thread writes after the end of the run is
+    masked too.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._secrets: set[str] = set()
+        self._mask: Callable[[str], str] = flow.masker(())
+        self._installed = False
+
+    def hide(self, secrets: Mapping[str, str]) -> None:
+        """Mask the texts of these secrets, given by name, from now on."""
+        for name, text in secrets.items():
+            if len(text) < flow.MIN_MASKED_CHARACTERS:
+                _LOG.warning(
+                    "the secret parameter %s is shorter than %d characters: it is not masked "
+                    "inside texts",
+                    name,
+                    flow.MIN_MASKED_CHARACTERS,
+                )
+        with self._lock:
+            new = set(secrets.values()) - self._secrets
+            if not new:
+                return
+            self._secrets |= new
+            self._mask = flow.masker(self._secrets)
+            if not self._installed:
+                self._installed = True
+                made = logging.getLogRecordFactory()
+                logging.setLogRecordFactory(
+                    lambda *args, **kwargs: self._masked(made(*args, **kwargs))
+                )
+
+    def _masked(self, record: logging.LogRecord) -> logging.LogRecord:
+        mask = self._mask
+        try:
+            message = record.getMessage()
+        # A log call must not fail where it is made. The values of the line may hold a secret
+        # in a form the mask does not know, so they are dropped.
+        except Exception:
+            message = "a line of the technical log could not be formatted"
+        record.msg, record.args = mask(message), None
+        if record.exc_info:
+            record.exc_text = mask(logging.Formatter().formatException(record.exc_info))
+            record.exc_info = None
+        if record.stack_info:
+            record.stack_info = mask(record.stack_info)
+        return record
+
+
+_TECHNICAL_LOG: Final = _TechnicalLog()

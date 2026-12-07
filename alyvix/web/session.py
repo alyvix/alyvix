@@ -10,7 +10,7 @@ own scripts run, and `WebSession.timed` measures an action on the clock of the b
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from importlib import resources
 from typing import Any, Final, Literal, Protocol
@@ -21,6 +21,7 @@ from playwright.sync_api import (
     BrowserContext,
     BrowserType,
     Error,
+    Locator,
     Page,
     Playwright,
     Request,
@@ -126,6 +127,8 @@ class WebSession:
         self._watches: dict[str, Watch] = {}
         # The requests that ended since the end of the last step.
         self._finished: list[Request] = []
+        # The elements that received a secret or a sensitive value, by page and by locator.
+        self._covered: dict[Page, dict[str, Locator]] = {}
 
     @property
     def started(self) -> bool:
@@ -312,6 +315,32 @@ class WebSession:
         if len(self._finished) < _REQUESTS_KEPT:
             self._finished.append(request)
 
+    def cover(self, element: Locator, key: str) -> None:
+        """Cover the elements of `element` in every later picture of its page: they received
+        a secret or a sensitive value. `key` names the locator (`locators.describe`), so a step
+        that runs again does not add it twice."""
+        self._covered.setdefault(element.page, {})[key] = element
+
+    def screenshot(
+        self,
+        page: Page,
+        *,
+        full_page: bool = False,
+        element: Locator | None = None,
+        mask: Sequence[Locator] = (),
+        timeout_ms: float,
+    ) -> bytes:
+        """A PNG picture of a page, of its whole length, or of one element. The elements of
+        `mask`, and those that received a secret or a sensitive value on this page, are covered
+        by a box. A covered locator that finds nothing any more (the page went on to another
+        document) covers nothing and does not stop the picture.
+
+        Raises the errors of the browser library."""
+        covered = [*mask, *self._covered.get(page, {}).values()]
+        if element is not None:
+            return element.screenshot(mask=covered, timeout=timeout_ms)
+        return page.screenshot(full_page=full_page, mask=covered, timeout=timeout_ms)
+
     def watch(self, watch: Watch) -> None:
         """From now on, give the requests that `watch` takes to the step during which they
         end. A watch takes the place of an earlier one with the same name."""
@@ -382,6 +411,7 @@ class WebSession:
         self._context, self._browser, self._library, self._active = None, None, None, None
         self._requests = None
         self._finished = []
+        self._covered = {}
         for step in steps:
             try:
                 step()

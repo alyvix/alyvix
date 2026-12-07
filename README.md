@@ -119,7 +119,8 @@ flowchart LR
 
 *How a report is made and read back. The caller makes the run identifier before the run starts,
 so a host can be told it at once, and gives it to `write` after the run. `write` builds
-`run.json` (a secret argument is `***`; the recorder already wrote secret outputs as `***`),
+`run.json` (a secret argument is `***`; the recorder already wrote secret outputs as `***` and
+masked the texts of the secrets in its lines, and the run masked them in its failure),
 copies the test case that ran under `testcase/` with the documents it ran with, and lets the
 native module write the hashes of that copy into both manifests. The file is written whole or
 not at all. `read` trusts nothing in the file: the native module refuses hostile archives, and
@@ -183,7 +184,7 @@ flowchart TB
     subgraph flow ["alyvix.flow"]
         PROGRAM["program.py: compile_testcase, Program, Graph, Node"]
         INTERPRETER["interpreter.py: Interpreter, NodeContext, Observer"]
-        VALUES["values.py: convert, to_text, render, Secret"]
+        VALUES["values.py: convert, to_text, render, Secret, masker"]
         POSTDOM["postdominators.py: postdominators, exec_outputs"]
         VALIDATION["validation.py: check, validate, capabilities, Issue"]
         PINS["pins.py: pins_of, parse_type"]
@@ -351,13 +352,19 @@ flowchart LR
     CODENODES -->|"not_reached: the declared measures the code did not reach"| RECORDER
     RECORDER -->|"spans, values, logs, exit, state"| CALLER
     RECORDER -->|"emit: span.started, span.finished, value.changed, log"| HOST
+    RECORDER -->|"masker: each line and event before it is kept or sent"| MASKER["flow.masker"]
 ```
 
 *The span recorder. It is the observer of the interpreter and makes the lines of the report
 files of [alyvix/spec/schemas/report.schema.json](alyvix/spec/schemas/report.schema.json): `spans`, `values`
 and `logs`. The nodes that work with measures get it from the interpreter as a service
 (`NodeContext.service`). Times come from one monotonic clock and are stored in microseconds from
-the start of the run.*
+the start of the run. The recorder gets the texts of the secret parameters of the run: every line
+it keeps and every event it sends has `***` in their place, in every member that holds a text
+(name, iteration keys, attributes, error message, stored value, log message, the name of a
+detail), whatever kind of span or attribute it is. Only the members whose form the schema fixes
+(kind, status, identifiers, error code, type, level, source) keep their form. A stored value is
+masked before it is cut at its size limit, so a cut cannot leave the start of a secret.*
 
 ```mermaid
 flowchart TB
@@ -420,6 +427,8 @@ flowchart TB
     ACTIONS -->|"timed: run on the current page and measure"| SESSION
     ACTIONS -->|"resolve: the locator of the test case, in the current page"| LOCATORS
     ACTIONS -->|"requests: the HTTP client of web.request"| SESSION
+    ACTIONS -->|"cover: an element that received a secret or a sensitive value"| SESSION
+    ACTIONS -->|"screenshot: a picture with the covered elements"| SESSION
     WATCH -->|"watch_request: a name, a URL pattern, a method, limits"| ACTIONS
     ACTIONS -->|"watch: kept for the rest of the run"| SESSION
     SESSION -->|"what end() and the request events gave, by detail level"| DETAILS
@@ -442,7 +451,11 @@ case: strategies, filters, frames) inside `WebSession.timed`. `timed` also gives
 the detail level of the node (`details.py`, from the answer of `timing.js` and from the request
 events of the library) and the requests that a `perf.watch_request` named. `web.request` uses
 an HTTP client of the session, apart from the browser and its cookies; `web.emulate` changes the
-settings of the context, so it works only before the browser starts. The browser starts with its sandbox,
+settings of the context, so it works only before the browser starts. An element that
+`web.fill` or `web.type` gives a secret, or a value marked `sensitive`, is covered with a box in
+every later picture of its page: every picture is taken by `WebSession.screenshot`, and a
+covered locator that finds nothing in a new document covers nothing and does not stop the
+picture. The browser starts with its sandbox,
 and without it only where the sandbox cannot start, which the log of the run says. The browser
 binaries are in the data folder of the user (`alyvix-alpha/browsers` under the application data
 folder of the platform, or under `ALYVIX_DATA_DIR`), so every environment on the machine shares
@@ -552,6 +565,41 @@ only to look at, and the test case that the session keeps stays the same. `Run` 
 `alyvix run` command uses, without a host. This version serves `initialize`, `load`, `save`,
 `validate`, `run`, `stop`, `break` and `shutdown`; the commands of debugging, recording,
 inspecting and vision get the answer "method not found" until their versions come.*
+
+```mermaid
+flowchart LR
+    PAGE["Page: field value, text, URL"]
+    NODES["Nodes and their code: log lines, outputs, failures"]
+    REC["perf.SpanRecorder: _keep, _send"]
+    RUN["session.Run.execute"]
+    FACTORY["session.runner._TechnicalLog: record factory of logging"]
+    SHOT["web.WebSession.screenshot"]
+    REPORT[("Report file: spans, values, log, run.json")]
+    EVENTS["Events of a session, lines of alyvix run"]
+    TECHLOG["Technical log: --verbose, standard error of a session"]
+    PICTURES["Pictures: web.screenshot, run screenshots"]
+    PAGE -->|"the secret given back as a plain text"| NODES
+    NODES -->|"spans, values, log lines"| REC
+    REC -->|"lines with *** in place of each secret"| REPORT
+    REC -->|"events with *** in place of each secret"| EVENTS
+    NODES -->|"the failure that ended the run"| RUN
+    RUN -->|"error_message with ***: Outcome, run.finished, run.json"| EVENTS
+    NODES -->|"logging calls, traces of exceptions"| FACTORY
+    FACTORY -->|"message and trace with ***"| TECHLOG
+    NODES -->|"fill or type with a secret or sensitive: cover"| SHOT
+    SHOT -->|"the covered elements as boxes"| PICTURES
+```
+
+*Where the value of a secret could leave a run, and the one place that masks it on each way. A
+page can give a secret back as a plain text (`web.get_value` on the field, a text of the page,
+a URL), so the texts of the secret parameters are looked for in every text: as they are, in any
+case of their letters, and as a URL encodes them. The recorder masks what it keeps and sends,
+the run masks the failure it gives back, and the technical log masks every record of the process
+when it is made, in all loggers: the message, already formatted, and the trace of an exception,
+already written as text. The secrets of a run stay in the mask of the technical log after the
+run, so a late line is masked too. A secret shorter than four characters is not looked for
+inside texts (it is still `***` as a value), and the technical log warns about it. No setting of
+a test case turns the masking off.*
 
 ## Getting started
 

@@ -27,7 +27,7 @@ from playwright.sync_api import TimeoutError as LibraryTimeout
 from alyvix.flow import NodeTimeout, Secret
 from alyvix.web.details import Watch
 from alyvix.web.errors import WebFailure, WebTimeout
-from alyvix.web.locators import resolve
+from alyvix.web.locators import describe, resolve
 from alyvix.web.session import DEFAULT_TIMEOUT_MS, Timing, WebSession
 
 _LOG = logging.getLogger(__name__)
@@ -113,9 +113,18 @@ def _on_element[T](
     private: bool = False,
 ) -> tuple[T, Timing]:
     """Run an action on the elements a locator finds in the current page, and measure it.
-    `late` is the message of a timeout."""
+    `late` is the message of a timeout. `private` says that the action gives the elements a
+    secret or a sensitive value: they are covered in the pictures of the page from now on,
+    also when the action fails half way."""
+
+    def run(page: Page) -> T:
+        target = resolve(page, locator)
+        if private:
+            session.cover(target, describe(locator))
+        return act(target)
+
     try:
-        return session.timed(lambda page: act(resolve(page, locator)), private=private)
+        return session.timed(run, private=private)
     except WebTimeout:
         raise WebTimeout(
             "web_timeout",
@@ -671,17 +680,20 @@ def screenshot(
     timeout_ms: float,
 ) -> tuple[bytes, Timing]:
     """A PNG picture of the viewport, of the full page or of one element. The elements of
-    `mask` are covered by a box."""
+    `mask`, and those that received a secret or a sensitive value, are covered by a box."""
     if scope not in ("viewport", "full_page", "element"):
         raise WebFailure("scope_invalid", "The scope must be viewport, full_page or element.")
     if scope == "element" and locator is None:
         raise WebFailure("locator_missing", "A picture of an element needs a locator.")
 
     def act(page: Page) -> bytes:
-        covered = [resolve(page, item) for item in mask]
-        if scope == "element" and locator is not None:
-            return resolve(page, locator).screenshot(mask=covered, timeout=timeout_ms)
-        return page.screenshot(full_page=scope == "full_page", mask=covered, timeout=timeout_ms)
+        return session.screenshot(
+            page,
+            full_page=scope == "full_page",
+            element=resolve(page, locator) if scope == "element" and locator is not None else None,
+            mask=[resolve(page, item) for item in mask],
+            timeout_ms=timeout_ms,
+        )
 
     try:
         return session.timed(act)
