@@ -19,7 +19,16 @@ from uuid import UUID
 from alyvix._native import Archive, ArchiveError
 from alyvix.testcase.migrations import JsonObject, archive_error, migrate
 
-__all__ = ["ArchiveError", "Manifest", "Testcase", "load", "new", "save"]
+__all__ = [
+    "ArchiveError",
+    "Manifest",
+    "Testcase",
+    "load",
+    "new",
+    "put_documents",
+    "replace_file",
+    "save",
+]
 
 MANIFEST_ENTRY = "manifest.json"
 TESTCASE_ENTRY = "testcase.json"
@@ -81,13 +90,19 @@ def save(testcase: Testcase, path: Path) -> None:
     `path` is replaced only by a complete new file.
     """
     archive = testcase.archive
-    _put(archive, TESTCASE_ENTRY, testcase.logic)
-    if testcase.layout is None:
-        archive.remove(LAYOUT_ENTRY)
-    else:
-        _put(archive, LAYOUT_ENTRY, testcase.layout)
+    put_documents(testcase, archive)
     archive.seal()
-    _replace(path, archive.to_bytes())
+    replace_file(path, archive.to_bytes())
+
+
+def put_documents(testcase: Testcase, archive: Archive, prefix: str = "") -> None:
+    """Put `logic` and `layout` of the test case into an archive, as `testcase.json` and
+    `layout.json` under `prefix`: its own archive, or the copy a report keeps (`testcase/`)."""
+    _put(archive, prefix + TESTCASE_ENTRY, testcase.logic)
+    if testcase.layout is None:
+        archive.remove(prefix + LAYOUT_ENTRY)
+    else:
+        _put(archive, prefix + LAYOUT_ENTRY, testcase.layout)
 
 
 def _manifest(archive: Archive) -> Manifest:
@@ -144,10 +159,10 @@ def _put(archive: Archive, path: str, document: JsonObject) -> None:
     archive.insert(path, text.encode())
 
 
-def _replace(path: Path, data: bytes) -> None:
+def replace_file(path: Path, data: bytes) -> None:
     """Write a file so that it is always either the old file or the new one, never a part."""
     # Not tempfile.mkstemp: it makes a file that only its owner can read, and the replace would
-    # give those permissions to the test case file. "x" refuses a name that exists already.
+    # give those permissions to the target file. "x" refuses a name that exists already.
     temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
     try:
         with temporary.open("xb") as file:

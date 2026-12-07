@@ -5,9 +5,9 @@
 
 use std::collections::BTreeSet;
 
-use alyvix_format::{Error, FORMAT_VERSION, Kind, Limits, TestcaseManifest};
+use alyvix_format::{Error, FORMAT_VERSION, Kind, Limits, ReportManifest, TestcaseManifest};
 use pyo3::create_exception;
-use pyo3::exceptions::PyException;
+use pyo3::exceptions::{PyException, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use uuid::Uuid;
@@ -81,6 +81,41 @@ impl Archive {
         });
         result
             .map(|()| Self(archive))
+            .map_err(|error| archive_error(py, error))
+    }
+
+    /// A report of the run `run_id` of `testcase`: a copy of every entry of the test case
+    /// under `testcase/`, and a manifest with the identifier and the hashes of the test case.
+    /// The other required entries (`run.json`, `spans.jsonl`) are added before writing.
+    #[staticmethod]
+    fn new_report(py: Python<'_>, testcase: &Self, run_id: &str) -> PyResult<Self> {
+        let run_id = Uuid::try_parse(run_id)
+            .map_err(|_| PyValueError::new_err("the run identifier is not a UUID"))?;
+        if testcase.0.kind() != Kind::Testcase {
+            return Err(with_kind(
+                py,
+                ArchiveError::new_err("this archive is a report, not a test case"),
+                "not_a_testcase",
+            ));
+        }
+        let mut report = alyvix_format::Archive::new(Kind::Report);
+        let result = testcase
+            .0
+            .paths()
+            .filter_map(|path| Some((path, testcase.0.get(path)?)))
+            .try_for_each(|(path, data)| report.insert(&format!("testcase/{path}"), data.to_vec()))
+            .and_then(|()| testcase.0.testcase_manifest())
+            .and_then(|manifest| {
+                report.set_report_manifest(&ReportManifest {
+                    format: FORMAT_VERSION,
+                    run_id,
+                    testcase_id: manifest.testcase_id,
+                    logic_sha256: manifest.logic_sha256,
+                    content_sha256: manifest.content_sha256,
+                })
+            });
+        result
+            .map(|()| Self(report))
             .map_err(|error| archive_error(py, error))
     }
 

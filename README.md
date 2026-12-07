@@ -22,6 +22,7 @@ flowchart TB
         FLOW["alyvix.flow: program, values, interpreter"]
         NODES["alyvix.nodes: implementations of the node types"]
         PERF["alyvix.perf: span recorder"]
+        REPORT["alyvix.report: write and read report files"]
         WEB["alyvix.web: browser session, actions, browser binaries"]
         NATIVE["alyvix._native: extension module"]
     end
@@ -43,6 +44,10 @@ flowchart TB
     NODES -->|"NodeContext, NodeFailure"| FLOW
     NODES -->|"SpanRecorder: measures, outputs"| PERF
     PERF -->|"Observer, Position, Program"| FLOW
+    CLI -->|"report show: read"| REPORT
+    REPORT -->|"spans, values, log lines of the run"| PERF
+    REPORT -->|"put_documents, replace_file"| TESTCASE
+    REPORT -->|"new_id, Archive.new_report, seal, to_bytes"| NATIVE
     PY -->|"is compiled into"| NATIVE
     PY -->|"Archive, ArchiveError"| FORMAT
     PY -->|"Picture, StoreWriter, Store, StoreError"| IMGSTORE
@@ -82,6 +87,42 @@ format of the manifest, and the migrations bring an older format and older node 
 current ones, in memory. `save` writes a document again only when it changed, so a file that is
 loaded and saved keeps its bytes; the native module writes the hashes into the manifest (`seal`).
 A failed save leaves the old file as it was.*
+
+```mermaid
+flowchart LR
+    HOST["Caller: alyvix run, session server"]
+    TC["alyvix.testcase.Testcase"]
+    REC["alyvix.perf.SpanRecorder"]
+    RESULT["alyvix.flow.RunResult"]
+    INFO["alyvix.web.WebSession.info"]
+    subgraph report ["alyvix.report"]
+        ID["new_run_id"]
+        WRITE["write"]
+        READ["read"]
+    end
+    ARCHIVE["alyvix._native.Archive"]
+    FILE["File: name_YYYYMMDD_HHMMSS_mmm_UTC+hhmm.report.alyvix"]
+    SHOW["alyvix.cli.report: report show"]
+    HOST -->|"before the run starts"| ID
+    ID -->|"run_id, a UUID version 7"| HOST
+    HOST -->|"run_id, name, trigger, arguments, secret names, folder"| WRITE
+    TC -->|"archive, logic, layout"| WRITE
+    REC -->|"spans, values, logs, exit, state, started_at"| WRITE
+    RESULT -->|"error_code, error_message"| WRITE
+    INFO -->|"browser of run.json"| WRITE
+    WRITE -->|"new_report: copy under testcase/, then run.json and the .jsonl entries, seal"| ARCHIVE
+    WRITE -->|"to_bytes, temporary file, then replace"| FILE
+    FILE -->|"bytes, at most Archive.MAX_BYTES"| READ
+    READ -->|"Archive.read, then run.json and spans.jsonl against report.schema.json"| SHOW
+```
+
+*How a report is made and read back. The caller makes the run identifier before the run starts,
+so a host can be told it at once, and gives it to `write` after the run. `write` builds
+`run.json` (a secret argument is `***`; the recorder already wrote secret outputs as `***`),
+copies the test case that ran under `testcase/` with the documents it ran with, and lets the
+native module write the hashes of that copy into both manifests. The file is written whole or
+not at all. `read` trusts nothing in the file: the native module refuses hostile archives, and
+the two documents that `report show` uses are checked against their schema.*
 
 ```mermaid
 flowchart TB
@@ -495,6 +536,7 @@ python -m alyvix --version      # the same command
 alyvix browsers install         # the browser binaries: chromium, or the names that follow
 alyvix run login.alyvix -p base_url=https://example.com    # runs it and prints its measures
 alyvix validate login.alyvix    # the problems of a test case file, and what it needs to run
+alyvix report show login_20261203_092000_000_UTC+0100.report.alyvix   # summary of a report
 alyvix session --stdio          # the protocol of a host program, on standard input and output
 ```
 
@@ -510,6 +552,26 @@ shows the browser window. Ctrl+C asks the run to stop: the `exit` graph still ru
 `alyvix validate` ends with the code 0 when the test case can run, 1 when it has problems (one
 line for each: the graph, the node and the pin, the message, the code of the problem) and 2
 when the file cannot be used.
+
+`alyvix report show` prints the name of the test case, the start, the duration, the exit and
+the state, the failure, and every measure of the run with its status, as a tree:
+
+```text
+Test case: portal_login
+Started:   2026-12-03T08:20:00.000Z (time zone of the host: UTC+01:00)
+Duration:  10.412 s
+Exit:      failed (state 3)
+Failure:   The page did not finish loading within 10 seconds. [web_timeout]
+Measures:
+  main               failed           10004.0 ms
+    Login            failed           10001.0 ms
+      open_login     timed_out        10000.0 ms  [web_timeout]
+      fill Password  not_executed
+  fail               ok                   1.0 ms
+  exit               ok                   1.0 ms
+```
+
+It ends with the code 0 when the summary was printed and 2 when the file cannot be used.
 
 Test case files from Python:
 
@@ -593,6 +655,29 @@ finally:
 print(session.info())  # None when no step needed the browser
 ```
 
+The report file of the run. The run identifier is made before `run.run()`, so a host can be
+told it before the first span; `result` is what `run.run()` gave:
+
+```python
+from alyvix import report
+
+run_id = report.new_run_id()  # a UUID version 7
+path = report.write(
+    case,
+    recorder,
+    result,
+    run_id=run_id,
+    name="portal_login",  # the name of the test case: its file name without .alyvix
+    trigger="manual",  # or "schedule", "editor"
+    arguments={"base_url": "https://example.com"},
+    secrets={"password": "..."},  # only the names are read: each is written as ***
+    browser=session.info(),
+    folder=Path("."),  # next to the test case, or the output folder
+)  # Path("portal_login_20261203_092000_000_UTC+0100.report.alyvix")
+found = report.read(path)  # report.ArchiveError when refused
+print(found.run["exit"], [span["name"] for span in found.spans])
+```
+
 Today the node types of `alyvix/spec/nodes/flow.json`, `data.json`, `util.json` and `perf.json` have
 an implementation, except `perf.watch_request`, and of the web nodes only `web.goto`; a node of
 another type (web, vision, code) fails with `node_not_supported` when the flow reaches it. The implementation of a node type is a
@@ -611,8 +696,9 @@ alyvix/                    Python package
   __main__.py              python -m alyvix
   _native.pyi              types of the extension module
   cli/                     the alyvix command: --version; a module for each command
-                           (run.py, validate.py, session.py, browsers.py)
+                           (run.py, validate.py, report.py, session.py, browsers.py)
   testcase/                load and save test case files; migrations.py: older formats and nodes
+  report/                  write the report file of a run, read one back
   flow/                    program.py, values.py, interpreter.py, postdominators.py, errors.py:
                            running the graphs; pins.py, validation.py: checking them before
   nodes/                   implementations of the node types: flow.py, data.py, numbers.py,
