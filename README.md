@@ -431,10 +431,15 @@ flowchart TB
     ACTIONS -->|"requests: the HTTP client of web.request"| SESSION
     ACTIONS -->|"cover: an element that received a secret or a sensitive value"| SESSION
     ACTIONS -->|"screenshot: a picture with the covered elements"| SESSION
+    ACTIONS -->|"keep_private: a secret given to the browser outside a field"| SESSION
+    ACTIONS -->|"input_file, asset, new_file: the files of the test case and of the run"| SESSION
+    ACTIONS -->|"route, unroute: the routes of the context"| SESSION
+    ACTIONS -->|"seen: requests, answers and messages since the step before"| SESSION
     WATCH -->|"watch_request: a name, a URL pattern, a method, limits"| ACTIONS
     ACTIONS -->|"watch: kept for the rest of the run"| SESSION
     SESSION -->|"what end() and the request events gave, by detail level"| DETAILS
-    LIBRARY -->|"request, requestfinished, requestfailed events"| SESSION
+    LIBRARY -->|"request, requestfinished, requestfailed, response events"| SESSION
+    LIBRARY -->|"console and weberror events: the messages of the pages"| SESSION
     LOCATORS -->|"get_by_role, get_by_text, locator, filter, nth, content_frame"| LIBRARY
     SESSION -->|"add_init_script, for every page and frame"| SCRIPT
     SESSION -->|"launch, new_context, page calls"| LIBRARY
@@ -471,8 +476,38 @@ binaries are in the data folder of the user (`alyvix-alpha/browsers` under the a
 folder of the platform, or under `ALYVIX_DATA_DIR`), so every environment on the machine shares
 them.*
 
-Which features of the browser library have a node or a function of `alyvix.web`, and which
-are still missing, is in [docs/browser-library-coverage.md](docs/browser-library-coverage.md).
+Which features of the browser library have a node or a function of `alyvix.web` is in
+[docs/browser-library-coverage.md](docs/browser-library-coverage.md): every group has one, and
+the table says which node and which function reach it. A few rules hold for all of them:
+
+- **Files.** A node that reads a file (`web.upload_file`, `web.drop`, `web.load_storage_state`,
+  `web.route_from_har`) takes a file of the assets of the test case (`assets/files/<name>` in
+  the archive, by its name) or a file that a step of the run wrote, by the path that step gave.
+  The files that steps write (`web.download`, `web.pdf`, `web.save_storage_state`) are in a
+  working folder of the session (`WebSession.new_file`), which goes away when the browser
+  closes. A file is a download, then an upload, in the same way on every host. No other path
+  of the machine, no `..` and no link that leaves the folder is taken. A network log of
+  `web.route_from_har` comes only from the assets, and a log whose answers name files outside
+  of it is refused.
+- **Secrets.** A secret that a step gives to the browser outside a field (a header, a cookie,
+  an item of the storage, the body of a route, the password of the HTTP credentials) is kept
+  as a private text of the session (`WebSession.keep_private`): the network log, the trace,
+  the lines of the run log and the video check treat it as a secret of the run. The cookies
+  and the items of the storage that a node reads are outputs of type `secret`, so the report
+  shows `***`; a storage state is given only as a file. `web.insert_text` and the nodes that
+  take a script have inputs of type `string`, and `web.insert_text` refuses a secret given
+  from code. The password of `settings.browser.http_credentials` is never written in the test
+  case: the setting names a secret parameter (`password_parameter`), and the check of the test
+  case says so when the parameter is not a secret.
+- **Messages of the pages.** The console messages and the errors of the scripts of the pages
+  are kept for `web.wait_for_message`. They go into the log of the run only when
+  `settings.browser.log_page_messages` is `true`: at most 200 lines, each cut at 500
+  characters, with the private texts masked.
+- **Settings of the context.** `web.set_geolocation`, `web.set_permissions`, `web.set_offline`,
+  `web.set_headers`, `web.emulate_media`, `web.clock`, `web.handle_overlay` and the route nodes
+  change the context at once and have no measure, as `web.set_viewport` and `web.dialog`. The
+  user agent and the HTTP credentials are fixed when the context is made: they are settings of
+  the test case, or inputs of `web.emulate`.
 
 ```mermaid
 sequenceDiagram
@@ -630,6 +665,10 @@ flowchart LR
     RUN -->|"the diagnostic trace the browser recorded"| TRACE
     TRACE -->|"*** in every text entry"| ARTIFACTS
     RUN -->|"videos, unless a page showed a private text in clear"| ARTIFACTS
+    PRIVATE["web.WebSession.keep_private"]
+    NODES -->|"a secret in a header, a cookie, the storage, a route body"| PRIVATE
+    PRIVATE -->|"private texts: masked like the secrets of the run"| HAR
+    PRIVATE -->|"private texts: masked like the secrets of the run"| TRACE
 ```
 
 *Where the value of a secret could leave a run, and the one place that masks it on each way. A
@@ -656,7 +695,10 @@ field that lost its dots, or a text that repeats the value. Then the videos and 
 not stored, and the log of the run says why; in a picture such a text is covered by a box, as
 the fields are. A trace is not stored either when a secret or a sensitive value is shorter
 than four characters, because it cannot be masked in it. Not seen by this check: what happens
-between two steps, a text inside a frame or a shadow tree, and a text drawn as a picture.*
+between two steps, a text inside a frame or a shadow tree, and a text drawn as a picture. A
+secret that a step gives to the browser outside a field (`WebSession.keep_private`) joins the
+private texts: the network log, the trace and the messages of the pages are masked with them
+too.*
 
 ### Screenshots and artifacts of a run
 
@@ -943,7 +985,10 @@ main module and has no data pins.
   `perf.measure(name, warning_ms=..., critical_ms=..., key=...)` (a `with` block or a
   decorator, also as `perf.measured`) is a span that holds the calls inside it, and
   `perf.mark(name)` is a span without a duration. A name that comes back under the same parent
-  gets a key (1, 2, ...), unless `key=` gives one.
+  gets a key (1, 2, ...), unless `key=` gives one. A call that only changes a setting of the
+  context (`web.set_geolocation`, `web.route`, `web.clock`, `web.handle_overlay`, ...) is not a
+  span, as its node has no measure. `web.get_cookies` and `web.get_storage` give their values
+  as `flow.Secret`.
 - `perf.measure(..., detail="network")` sets the detail level of the calls of `alyvix.web`
   inside the block; without it they have the level of the code node. The numbers of the level
   are attributes of the span of each call. `perf.watch_request(name, url, method=...,

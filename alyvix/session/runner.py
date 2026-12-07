@@ -52,6 +52,8 @@ _MAX_VIDEOS: Final = 99
 _REVEALED: Final = (
     "The {} of the run is not stored: a page showed a secret or sensitive value in clear."
 )
+# Where the archive of a test case keeps the files that steps send to a page.
+_FILES: Final = "assets/files/"
 # The headers of a network log that carry credentials: their values are never stored.
 _CREDENTIAL_HEADERS: Final = frozenset(
     {"authorization", "proxy-authorization", "cookie", "set-cookie"}
@@ -150,10 +152,14 @@ class Run:
             camera=self._screenshot if pictures else None,
             prepare=self._warm_up if self._needs_browser else None,
         )
+        archive = case.archive
         self._session = web.WebSession(
-            web.BrowserSettings.of_testcase(settings["browser"], headless=not options.headed),
+            web.BrowserSettings.of_testcase(
+                settings["browser"], headless=not options.headed, secrets=options.secrets
+            ),
             log=self._recorder.runtime_log,
             private=options.secrets.values(),
+            assets=lambda name: archive.get(_FILES + name),
         )
         try:
             self._interpreter = flow.Interpreter(
@@ -255,7 +261,9 @@ class Run:
             data = self._read(recording.network_log_file, "network.har")
             if data is not None:
                 try:
-                    found["network.har"] = _masked_network_log(data, self._recorder.mask)
+                    # Also the secrets that steps gave to the browser: a header, a cookie.
+                    mask = flow.masker(session.private_texts)
+                    found["network.har"] = _masked_network_log(data, mask)
                 except ValueError:
                     self._unreadable("network.har")
         if recording.video and wanted["video"]:

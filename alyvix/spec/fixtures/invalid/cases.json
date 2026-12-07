@@ -40,6 +40,28 @@
     }
   },
   {
+    "schema": "testcase.schema.json#/$defs/settings/properties/browser",
+    "reason": "the password of the HTTP credentials is never written in the settings",
+    "document": {
+      "engine": "chromium",
+      "viewport": { "width": 1280, "height": 800 },
+      "device_scale_factor": 1,
+      "locale": "en-US",
+      "http_credentials": { "username": "ada", "password": "in-clear" }
+    }
+  },
+  {
+    "schema": "testcase.schema.json#/$defs/settings/properties/browser",
+    "reason": "the setting that writes the messages of the pages in the log is true or false",
+    "document": {
+      "engine": "chromium",
+      "viewport": { "width": 1280, "height": 800 },
+      "device_scale_factor": 1,
+      "locale": "en-US",
+      "log_page_messages": "yes"
+    }
+  },
+  {
     "schema": "testcase.schema.json#/$defs/parameter",
     "reason": "a secret parameter has a default value",
     "document": { "name": "password", "type": "secret", "default": "not-allowed" }

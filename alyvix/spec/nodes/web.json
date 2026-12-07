@@ -630,6 +630,13 @@
           "type": "boolean",
           "default": false,
           "advanced": true
+        },
+        {
+          "id": "negate",
+          "type": "boolean",
+          "default": false,
+          "advanced": true,
+          "description": "Assert the opposite: fail when it is as the inputs say."
         }
       ],
       "data_outputs": [
@@ -668,6 +675,13 @@
         {
           "id": "expected",
           "type": "string"
+        },
+        {
+          "id": "negate",
+          "type": "boolean",
+          "default": false,
+          "advanced": true,
+          "description": "Assert the opposite: fail when it is as the inputs say."
         }
       ],
       "data_outputs": [
@@ -746,6 +760,13 @@
           "id": "expected",
           "type": "string",
           "widget": "multiline"
+        },
+        {
+          "id": "negate",
+          "type": "boolean",
+          "default": false,
+          "advanced": true,
+          "description": "Assert the opposite: fail when it is as the inputs say."
         }
       ],
       "data_outputs": [
@@ -1099,7 +1120,7 @@
       "id": "web.upload_file",
       "version": 1,
       "title": "Upload file",
-      "description": "Gives a file to a file input. The file is a parameter value or a file of the test case assets.",
+      "description": "Gives a file to a file input: a file of the test case, by its name, or a file that a step of this run wrote.",
       "capabilities": [
         "browser",
         "filesystem"
@@ -1123,6 +1144,13 @@
           "id": "file",
           "type": "string",
           "widget": "file"
+        },
+        {
+          "id": "chooser",
+          "type": "boolean",
+          "default": false,
+          "advanced": true,
+          "description": "The element opens a file chooser: click it and give the file to the chooser."
         }
       ],
       "data_outputs": [
@@ -1139,7 +1167,7 @@
       "id": "web.download",
       "version": 1,
       "title": "Download",
-      "description": "Clicks an element and waits for the download it starts.",
+      "description": "Clicks an element and waits for the download it starts. The file stays in a folder of the run until the browser closes.",
       "capabilities": [
         "browser",
         "filesystem"
@@ -1401,7 +1429,7 @@
       "id": "web.emulate",
       "version": 1,
       "title": "Emulate",
-      "description": "Changes device, locale, time zone or color scheme of the browser context.",
+      "description": "Changes device, locale, time zone, color scheme, user agent or HTTP credentials of the browser context, before the first step in the browser.",
       "capabilities": [
         "browser"
       ],
@@ -1439,6 +1467,24 @@
             "dark"
           ],
           "optional": true
+        },
+        {
+          "id": "user_agent",
+          "type": "string",
+          "optional": true,
+          "advanced": true
+        },
+        {
+          "id": "http_username",
+          "type": "string",
+          "optional": true,
+          "advanced": true
+        },
+        {
+          "id": "http_password",
+          "type": "secret",
+          "optional": true,
+          "advanced": true
         }
       ],
       "data_outputs": [
@@ -1740,6 +1786,2354 @@
       "timeout": false,
       "measurable": false,
       "screenshot": false
+    },
+    {
+      "id": "web.assert_state",
+      "version": 1,
+      "title": "Assert state",
+      "description": "Fails unless an element becomes enabled, disabled, editable, hidden, focused, empty, attached or in the viewport.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "state",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "enabled",
+            "disabled",
+            "editable",
+            "hidden",
+            "focused",
+            "empty",
+            "attached",
+            "in_viewport"
+          ],
+          "default": "enabled"
+        },
+        {
+          "id": "negate",
+          "type": "boolean",
+          "default": false,
+          "advanced": true,
+          "description": "Assert the opposite: fail when it is as the inputs say."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.assert_count",
+      "version": 1,
+      "title": "Assert count",
+      "description": "Fails unless a locator finds a number of elements.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "expected",
+          "type": "integer"
+        },
+        {
+          "id": "negate",
+          "type": "boolean",
+          "default": false,
+          "advanced": true,
+          "description": "Assert the opposite: fail when it is as the inputs say."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.assert_property",
+      "version": 1,
+      "title": "Assert property",
+      "description": "Fails unless an attribute, a style, the class, the id, the role or an accessible text of an element has the expected value.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "property",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "attribute",
+            "class",
+            "contains_class",
+            "css",
+            "id",
+            "role",
+            "accessible_name",
+            "accessible_description",
+            "accessible_error_message"
+          ],
+          "default": "attribute"
+        },
+        {
+          "id": "name",
+          "type": "string",
+          "optional": true,
+          "description": "The name of the attribute, or of the CSS property."
+        },
+        {
+          "id": "expected",
+          "type": "string",
+          "optional": true,
+          "description": "Missing for an attribute: the attribute must only be there."
+        },
+        {
+          "id": "negate",
+          "type": "boolean",
+          "default": false,
+          "advanced": true,
+          "description": "Assert the opposite: fail when it is as the inputs say."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.assert_js_property",
+      "version": 1,
+      "title": "Assert JavaScript property",
+      "description": "Fails unless a JavaScript property of an element has the expected value.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "name",
+          "type": "string"
+        },
+        {
+          "id": "expected",
+          "type": "any"
+        },
+        {
+          "id": "negate",
+          "type": "boolean",
+          "default": false,
+          "advanced": true,
+          "description": "Assert the opposite: fail when it is as the inputs say."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.assert_values",
+      "version": 1,
+      "title": "Assert selected values",
+      "description": "Fails unless a drop-down list with more than one choice has the expected options selected.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "expected",
+          "type": "list<string>"
+        },
+        {
+          "id": "negate",
+          "type": "boolean",
+          "default": false,
+          "advanced": true,
+          "description": "Assert the opposite: fail when it is as the inputs say."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.assert_page",
+      "version": 1,
+      "title": "Assert page",
+      "description": "Fails unless the title or the URL of the page is the expected text.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "property",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "title",
+            "url"
+          ],
+          "default": "title"
+        },
+        {
+          "id": "expected",
+          "type": "string"
+        },
+        {
+          "id": "match",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "equals",
+            "pattern"
+          ],
+          "default": "equals"
+        },
+        {
+          "id": "negate",
+          "type": "boolean",
+          "default": false,
+          "advanced": true,
+          "description": "Assert the opposite: fail when it is as the inputs say."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.get_state",
+      "version": 1,
+      "title": "Get state",
+      "description": "Tells whether an element is visible, hidden, enabled, disabled, editable or checked.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "state",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "visible",
+            "hidden",
+            "enabled",
+            "disabled",
+            "editable",
+            "checked"
+          ],
+          "default": "visible"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "value",
+          "type": "boolean"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.get_html",
+      "version": 1,
+      "title": "Get HTML",
+      "description": "Reads the HTML inside an element, or of the whole page.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator",
+          "optional": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "html",
+          "type": "string"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.get_page",
+      "version": 1,
+      "title": "Get page",
+      "description": "Reads the title and the URL of the page.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [],
+      "data_outputs": [
+        {
+          "id": "title",
+          "type": "string"
+        },
+        {
+          "id": "url",
+          "type": "string"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": false
+    },
+    {
+      "id": "web.get_box",
+      "version": 1,
+      "title": "Get position",
+      "description": "Reads where an element is in the viewport and its size, in CSS pixels.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "box",
+          "type": "map<string,float>"
+        },
+        {
+          "id": "found",
+          "type": "boolean"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.get_texts",
+      "version": 1,
+      "title": "Get texts",
+      "description": "Reads the text of every element that a locator finds. It does not wait.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "texts",
+          "type": "list<string>"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": false
+    },
+    {
+      "id": "web.tap",
+      "version": 1,
+      "title": "Tap",
+      "description": "Touches an element, or the page at a position. The page needs a touch screen.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator",
+          "optional": true
+        },
+        {
+          "id": "modifiers",
+          "type": "list<string>",
+          "widget": "key_modifiers",
+          "default": [],
+          "advanced": true
+        },
+        {
+          "id": "position",
+          "type": "point",
+          "optional": true,
+          "advanced": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.clear",
+      "version": 1,
+      "title": "Clear",
+      "description": "Empties a field.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.blur",
+      "version": 1,
+      "title": "Blur",
+      "description": "Takes the keyboard focus away from an element.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.select_text",
+      "version": 1,
+      "title": "Select text",
+      "description": "Selects the whole text of an element.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.dispatch_event",
+      "version": 1,
+      "title": "Dispatch event",
+      "description": "Sends a DOM event to an element.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "event",
+          "type": "string",
+          "description": "The type of the event, for example click or input."
+        },
+        {
+          "id": "event_init",
+          "type": "any",
+          "optional": true,
+          "advanced": true,
+          "description": "The properties of the event, as an object."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.set_checked",
+      "version": 1,
+      "title": "Set checked",
+      "description": "Checks or unchecks a checkbox or a radio button, as an input says.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "checked",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.drop",
+      "version": 1,
+      "title": "Drop",
+      "description": "Drops files or data on an element, as when they are dragged from outside the page.",
+      "capabilities": [
+        "browser",
+        "filesystem"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "files",
+          "type": "list<string>",
+          "default": [],
+          "description": "Files of the test case by name, or files that this run wrote."
+        },
+        {
+          "id": "data",
+          "type": "map<string,string>",
+          "default": {},
+          "advanced": true,
+          "description": "Data by its media type, for example text/plain."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.key",
+      "version": 1,
+      "title": "Key down or up",
+      "description": "Holds a key down, or lets it go up, on the page.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "key",
+          "type": "string",
+          "widget": "key"
+        },
+        {
+          "id": "action",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "down",
+            "up"
+          ],
+          "default": "down"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": false
+    },
+    {
+      "id": "web.insert_text",
+      "version": 1,
+      "title": "Insert text",
+      "description": "Gives a text to the element that has the focus, as one input, without key events. It takes no secret: use Fill or Type for one.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "value",
+          "type": "string"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": false
+    },
+    {
+      "id": "web.mouse",
+      "version": 1,
+      "title": "Mouse",
+      "description": "Moves the mouse of the page, presses or releases one of its buttons, or clicks at a position of the page.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "action",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "move",
+            "down",
+            "up",
+            "click"
+          ],
+          "default": "click"
+        },
+        {
+          "id": "position",
+          "type": "point",
+          "optional": true,
+          "description": "CSS pixels from the top left corner of the viewport."
+        },
+        {
+          "id": "button",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "left",
+            "middle",
+            "right"
+          ],
+          "default": "left"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": false
+    },
+    {
+      "id": "web.wait_for_load",
+      "version": 1,
+      "title": "Wait for load",
+      "description": "Waits until the page reaches a state of its loading.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "state",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "domcontentloaded",
+            "load",
+            "networkidle"
+          ],
+          "default": "load"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.wait_for_function",
+      "version": 1,
+      "title": "Wait for function",
+      "description": "Waits until a JavaScript expression of the page gives a true value.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "expression",
+          "type": "string",
+          "widget": "javascript"
+        },
+        {
+          "id": "argument",
+          "type": "any",
+          "optional": true
+        },
+        {
+          "id": "polling_ms",
+          "type": "integer",
+          "optional": true,
+          "advanced": true,
+          "description": "The time between two checks. Missing: at every frame."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "result",
+          "type": "any"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.wait_for_request",
+      "version": 1,
+      "title": "Wait for request",
+      "description": "Waits until the page sends a request to a URL, or gets its answer. A request of the step before counts.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "url",
+          "type": "string",
+          "widget": "url"
+        },
+        {
+          "id": "method",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "any",
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "HEAD"
+          ],
+          "default": "any"
+        },
+        {
+          "id": "answered",
+          "type": "boolean",
+          "default": true,
+          "description": "Wait for the answer, not only for the request."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "url",
+          "type": "string"
+        },
+        {
+          "id": "status",
+          "type": "integer"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.wait_for_message",
+      "version": 1,
+      "title": "Wait for message",
+      "description": "Waits until a page writes a console message, or fails with an error, that holds a text. A message of the step before counts.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "text",
+          "type": "string",
+          "default": "",
+          "description": "Empty: any message."
+        },
+        {
+          "id": "error",
+          "type": "boolean",
+          "default": false,
+          "description": "Wait for an error of a script of the page."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "message",
+          "type": "string"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.wait_for_event",
+      "version": 1,
+      "title": "Wait for event",
+      "description": "Waits for the next event of the page.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "event",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "close",
+            "crash",
+            "domcontentloaded",
+            "download",
+            "filechooser",
+            "frameattached",
+            "framedetached",
+            "framenavigated",
+            "load",
+            "popup",
+            "websocket",
+            "worker"
+          ],
+          "default": "load"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.get_cookies",
+      "version": 1,
+      "title": "Get cookies",
+      "description": "Reads the cookies that the browser sends to a URL or to the page, by name. Their values are secrets.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "url",
+          "type": "string",
+          "widget": "url",
+          "optional": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "cookies",
+          "type": "map<string,secret>"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.add_cookie",
+      "version": 1,
+      "title": "Add cookie",
+      "description": "Gives the browser a cookie, for a URL, for a domain, or for the page.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "name",
+          "type": "string"
+        },
+        {
+          "id": "value",
+          "type": "T"
+        },
+        {
+          "id": "url",
+          "type": "string",
+          "widget": "url",
+          "optional": true
+        },
+        {
+          "id": "domain",
+          "type": "string",
+          "optional": true,
+          "advanced": true
+        },
+        {
+          "id": "path",
+          "type": "string",
+          "default": "/",
+          "advanced": true
+        },
+        {
+          "id": "expires",
+          "type": "datetime",
+          "optional": true,
+          "advanced": true
+        },
+        {
+          "id": "http_only",
+          "type": "boolean",
+          "default": false,
+          "advanced": true
+        },
+        {
+          "id": "secure",
+          "type": "boolean",
+          "default": false,
+          "advanced": true
+        },
+        {
+          "id": "same_site",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "Strict",
+            "Lax",
+            "None"
+          ],
+          "optional": true,
+          "advanced": true
+        }
+      ],
+      "type_variables": {
+        "T": [
+          "string",
+          "secret"
+        ]
+      },
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.clear_cookies",
+      "version": 1,
+      "title": "Clear cookies",
+      "description": "Removes the cookies of the browser: all of them, or those with a name, a domain or a path.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "name",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "id": "domain",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "id": "path",
+          "type": "string",
+          "optional": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.save_storage_state",
+      "version": 1,
+      "title": "Save storage state",
+      "description": "Writes the cookies and the local storage of the browser into a file of the run, for Load storage state.",
+      "capabilities": [
+        "browser",
+        "filesystem"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "name",
+          "type": "string",
+          "default": "storage-state.json",
+          "advanced": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "path",
+          "type": "string"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.load_storage_state",
+      "version": 1,
+      "title": "Load storage state",
+      "description": "Gives the browser the cookies and the local storage of a file that Save storage state wrote, or of a file of the test case.",
+      "capabilities": [
+        "browser",
+        "filesystem"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "file",
+          "type": "string",
+          "widget": "file"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.get_storage",
+      "version": 1,
+      "title": "Get storage",
+      "description": "Reads the items of the local or of the session storage of the page. Their values are secrets.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "kind",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "local",
+            "session"
+          ],
+          "default": "local"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "items",
+          "type": "map<string,secret>"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.set_storage",
+      "version": 1,
+      "title": "Set storage item",
+      "description": "Writes an item of the local or of the session storage of the page.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "kind",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "local",
+            "session"
+          ],
+          "default": "local"
+        },
+        {
+          "id": "name",
+          "type": "string"
+        },
+        {
+          "id": "value",
+          "type": "T"
+        }
+      ],
+      "type_variables": {
+        "T": [
+          "string",
+          "secret"
+        ]
+      },
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.clear_storage",
+      "version": 1,
+      "title": "Clear storage",
+      "description": "Removes an item, or every item, of the local or of the session storage of the page.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "kind",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "local",
+            "session"
+          ],
+          "default": "local"
+        },
+        {
+          "id": "name",
+          "type": "string",
+          "optional": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.set_geolocation",
+      "version": 1,
+      "title": "Set geolocation",
+      "description": "Sets the position that the pages get from the browser, or takes it away.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "latitude",
+          "type": "float",
+          "optional": true
+        },
+        {
+          "id": "longitude",
+          "type": "float",
+          "optional": true
+        },
+        {
+          "id": "accuracy",
+          "type": "float",
+          "optional": true,
+          "advanced": true,
+          "description": "In metres."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": false,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.set_permissions",
+      "version": 1,
+      "title": "Set permissions",
+      "description": "Sets the permissions that the pages have, in place of those given before.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "permissions",
+          "type": "list<string>",
+          "default": [],
+          "description": "For example geolocation, notifications, camera. Empty: none."
+        },
+        {
+          "id": "origin",
+          "type": "string",
+          "optional": true,
+          "advanced": true,
+          "description": "Only for this site. Missing: for every site."
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": false,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.set_offline",
+      "version": 1,
+      "title": "Set offline",
+      "description": "Cuts the pages off the network, or connects them again.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "offline",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": false,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.set_headers",
+      "version": 1,
+      "title": "Set headers",
+      "description": "Sets the headers that every request of the pages carries, in place of those given before.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "headers",
+          "type": "map<string,T>",
+          "default": {}
+        }
+      ],
+      "type_variables": {
+        "T": [
+          "string",
+          "secret"
+        ]
+      },
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": false,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.emulate_media",
+      "version": 1,
+      "title": "Emulate media",
+      "description": "Changes the media features of CSS that the page sees: print, colour scheme, reduced motion, forced colours, contrast.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "media",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "screen",
+            "print"
+          ],
+          "optional": true
+        },
+        {
+          "id": "color_scheme",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "light",
+            "dark",
+            "no-preference"
+          ],
+          "optional": true
+        },
+        {
+          "id": "reduced_motion",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "reduce",
+            "no-preference"
+          ],
+          "optional": true
+        },
+        {
+          "id": "forced_colors",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "active",
+            "none"
+          ],
+          "optional": true
+        },
+        {
+          "id": "contrast",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "more",
+            "no-preference"
+          ],
+          "optional": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": false,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.route",
+      "version": 1,
+      "title": "Route",
+      "description": "Answers the requests to a URL in place of the server, aborts them, or sends them on with more headers.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "url",
+          "type": "string",
+          "widget": "url"
+        },
+        {
+          "id": "action",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "fulfill",
+            "abort",
+            "continue"
+          ],
+          "default": "fulfill"
+        },
+        {
+          "id": "status",
+          "type": "integer",
+          "default": 200
+        },
+        {
+          "id": "body",
+          "type": "T",
+          "optional": true
+        },
+        {
+          "id": "content_type",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "id": "headers",
+          "type": "map<string,string>",
+          "default": {},
+          "advanced": true,
+          "description": "Of the answer; with continue, added to the request."
+        },
+        {
+          "id": "error",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "aborted",
+            "accessdenied",
+            "addressunreachable",
+            "blockedbyclient",
+            "blockedbyresponse",
+            "connectionaborted",
+            "connectionclosed",
+            "connectionfailed",
+            "connectionrefused",
+            "connectionreset",
+            "internetdisconnected",
+            "namenotresolved",
+            "timedout",
+            "failed"
+          ],
+          "default": "failed",
+          "advanced": true
+        }
+      ],
+      "type_variables": {
+        "T": [
+          "string",
+          "secret"
+        ]
+      },
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": false,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.unroute",
+      "version": 1,
+      "title": "Remove route",
+      "description": "Removes the route of a URL, or every route.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "url",
+          "type": "string",
+          "widget": "url",
+          "optional": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": false,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.route_from_har",
+      "version": 1,
+      "title": "Route from network log",
+      "description": "Answers the requests of the pages from a network log (HAR) of the test case.",
+      "capabilities": [
+        "browser",
+        "filesystem"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "file",
+          "type": "string",
+          "widget": "file"
+        },
+        {
+          "id": "not_found",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "abort",
+            "fallback"
+          ],
+          "default": "abort"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": false,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.route_web_socket",
+      "version": 1,
+      "title": "Route web socket",
+      "description": "Keeps the web sockets to a URL away from the server: each message gets a reply, or the socket closes.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "url",
+          "type": "string",
+          "widget": "url"
+        },
+        {
+          "id": "reply",
+          "type": "string",
+          "optional": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": false,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.add_script",
+      "version": 1,
+      "title": "Add script",
+      "description": "Runs a script in the page, or in every document that the pages open from now on.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "script",
+          "type": "string",
+          "widget": "javascript"
+        },
+        {
+          "id": "every_document",
+          "type": "boolean",
+          "default": false
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": false
+    },
+    {
+      "id": "web.add_style",
+      "version": 1,
+      "title": "Add style",
+      "description": "Adds a style sheet to the page.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "css",
+          "type": "string",
+          "widget": "multiline"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": false
+    },
+    {
+      "id": "web.set_content",
+      "version": 1,
+      "title": "Set content",
+      "description": "Replaces the document of the page with an HTML text.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "html",
+          "type": "string",
+          "widget": "multiline"
+        },
+        {
+          "id": "wait_until",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "domcontentloaded",
+            "load",
+            "networkidle"
+          ],
+          "default": "load"
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": true,
+      "timeout": true
+    },
+    {
+      "id": "web.pdf",
+      "version": 1,
+      "title": "Save as PDF",
+      "description": "Prints the page into a PDF file of the run. Only Chromium without a window can do it.",
+      "capabilities": [
+        "browser",
+        "filesystem"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "name",
+          "type": "string",
+          "default": "page.pdf",
+          "advanced": true
+        },
+        {
+          "id": "paper",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "Letter",
+            "Legal",
+            "Tabloid",
+            "Ledger",
+            "A0",
+            "A1",
+            "A2",
+            "A3",
+            "A4",
+            "A5",
+            "A6"
+          ],
+          "default": "A4"
+        },
+        {
+          "id": "landscape",
+          "type": "boolean",
+          "default": false,
+          "advanced": true
+        },
+        {
+          "id": "background",
+          "type": "boolean",
+          "default": false,
+          "advanced": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "path",
+          "type": "string"
+        },
+        {
+          "id": "size_bytes",
+          "type": "integer"
+        },
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": true,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.clock",
+      "version": 1,
+      "title": "Clock",
+      "description": "Drives the clock of the pages: installs it, moves it forward, pauses or resumes it, or fixes the time.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "action",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "install",
+            "fast_forward",
+            "run_for",
+            "pause_at",
+            "resume",
+            "set_fixed_time",
+            "set_system_time"
+          ],
+          "default": "install"
+        },
+        {
+          "id": "time",
+          "type": "datetime",
+          "optional": true
+        },
+        {
+          "id": "duration_ms",
+          "type": "integer",
+          "optional": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": false,
+      "screenshot": false,
+      "timeout": false
+    },
+    {
+      "id": "web.handle_overlay",
+      "version": 1,
+      "title": "Handle overlay",
+      "description": "When an element (a banner, a dialog of the site) shows up before an action, clicks it or another element, then goes on with the action.",
+      "capabilities": [
+        "browser"
+      ],
+      "exec": {
+        "inputs": [
+          "in"
+        ],
+        "outputs": [
+          "then",
+          "on_failure"
+        ]
+      },
+      "data_inputs": [
+        {
+          "id": "locator",
+          "type": "locator",
+          "widget": "locator"
+        },
+        {
+          "id": "action",
+          "type": "string",
+          "widget": "enum",
+          "values": [
+            "add",
+            "remove"
+          ],
+          "default": "add"
+        },
+        {
+          "id": "click",
+          "type": "locator",
+          "widget": "locator",
+          "optional": true,
+          "description": "The element to click. Missing: the element that showed up."
+        },
+        {
+          "id": "times",
+          "type": "integer",
+          "optional": true,
+          "advanced": true
+        }
+      ],
+      "data_outputs": [
+        {
+          "id": "measure",
+          "type": "measure"
+        }
+      ],
+      "measurable": false,
+      "screenshot": false,
+      "timeout": false
     }
   ]
 }

@@ -65,6 +65,33 @@
             "ignore_certificate_errors": {
               "description": "True: the certificates of the sites are not checked, for sites with a private authority. Missing: false.",
               "type": "boolean"
+            },
+            "user_agent": {
+              "description": "The user agent the browser sends. Missing: the one of the browser, or of the device that web.emulate chooses.",
+              "type": "string",
+              "minLength": 1
+            },
+            "http_credentials": {
+              "description": "A user name and a password for the sites that ask for HTTP authentication. The password is the value of a secret parameter of the test case, never written here.",
+              "type": "object",
+              "properties": {
+                "username": { "type": "string", "minLength": 1 },
+                "password_parameter": {
+                  "description": "The name of a parameter of type secret.",
+                  "$ref": "common.schema.json#/$defs/identifier"
+                },
+                "origin": {
+                  "description": "Only this origin (scheme, host and port) gets the credentials. Missing: every site that asks.",
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": ["username", "password_parameter"],
+              "additionalProperties": false
+            },
+            "log_page_messages": {
+              "description": "True: the console messages and the errors of the pages are lines of the log of the run, up to a limit. Missing: false.",
+              "type": "boolean"
             }
           },
           "required": ["engine", "viewport", "device_scale_factor", "locale"],

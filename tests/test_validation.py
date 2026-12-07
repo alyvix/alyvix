@@ -439,6 +439,25 @@ def test_the_full_check_goes_on_to_the_graphs_of_a_document_that_follows_its_sch
     ]
 
 
+def test_the_password_of_the_http_credentials_is_a_secret_parameter() -> None:
+    document = minimal()
+    document["settings"]["browser"]["http_credentials"] = {
+        "username": "ada",
+        "password_parameter": "password",
+    }
+    assert [(issue.code, issue.message) for issue in check(document)] == [
+        (
+            "setting_parameter_invalid",
+            "The password of the HTTP credentials must be a secret parameter: 'password' is not "
+            "one.",
+        )
+    ]
+    document["parameters"] = [{"name": "password", "type": "string"}]
+    assert [issue.code for issue in check(document)] == ["setting_parameter_invalid"]
+    document["parameters"] = [PASSWORD]
+    assert check(document) == []
+
+
 def test_the_validate_command_says_that_a_test_case_can_run(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

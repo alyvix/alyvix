@@ -4,6 +4,7 @@
 """Web nodes. Each one is an action of `alyvix.web.actions` on the browser of the run."""
 
 import time
+from datetime import datetime
 from typing import Any
 
 from alyvix.flow import NodeContext, NodeFailure, Secret
@@ -70,7 +71,7 @@ def _position(ctx: NodeContext) -> dict[str, Any] | None:
 
 
 def _text(ctx: NodeContext) -> str | Secret:
-    """The `value` of `web.fill` and `web.type`: a text or a secret."""
+    """The `value` of a node that gives a text to the page: a text or a secret."""
     value = ctx.input("value")
     if not isinstance(value, str | Secret):
         raise NodeFailure("type_mismatch", "The input 'value' has a value of the wrong type.")
@@ -79,6 +80,20 @@ def _text(ctx: NodeContext) -> str | Secret:
 
 def _strings(ctx: NodeContext, pin: str) -> list[str]:
     return [str(item) for item in ctx.typed(pin, list)]
+
+
+def _optional_text(ctx: NodeContext, pin: str) -> str | None:
+    text = _optional(ctx, pin)
+    if text is not None and not isinstance(text, str):
+        raise NodeFailure("type_mismatch", f"The input '{pin}' has a value of the wrong type.")
+    return text
+
+
+def _number(ctx: NodeContext, pin: str) -> float | None:
+    number = _optional(ctx, pin)
+    if number is not None and not isinstance(number, float):
+        raise NodeFailure("type_mismatch", f"The input '{pin}' has a value of the wrong type.")
+    return number
 
 
 # Navigation --------------------------------------------------------------------------------
@@ -236,6 +251,71 @@ def scroll(ctx: NodeContext) -> str:
     return "then"
 
 
+@NODES.node("web.tap")
+def tap(ctx: NodeContext) -> str:
+    timing = actions.tap(
+        _session(ctx),
+        _optional_locator(ctx),
+        modifiers=_strings(ctx, "modifiers"),
+        position=_position(ctx),
+        timeout_ms=_timeout_ms(ctx),
+    )
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.blur")
+def blur(ctx: NodeContext) -> str:
+    _measured(ctx, actions.blur(_session(ctx), _locator(ctx), timeout_ms=_timeout_ms(ctx)))
+    return "then"
+
+
+@NODES.node("web.select_text")
+def select_text(ctx: NodeContext) -> str:
+    _measured(ctx, actions.select_text(_session(ctx), _locator(ctx), timeout_ms=_timeout_ms(ctx)))
+    return "then"
+
+
+@NODES.node("web.dispatch_event")
+def dispatch_event(ctx: NodeContext) -> str:
+    event = ctx.typed("event", str)
+    ctx.attribute("event", event)
+    event_init = _optional(ctx, "event_init")
+    if event_init is not None and not isinstance(event_init, dict):
+        raise NodeFailure("type_mismatch", "The properties of the event must be an object.")
+    timing = actions.dispatch_event(
+        _session(ctx), _locator(ctx), event, event_init, timeout_ms=_timeout_ms(ctx)
+    )
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.key")
+def key(ctx: NodeContext) -> str:
+    pressed = ctx.typed("key", str)
+    ctx.attribute("key", pressed)
+    _measured(ctx, actions.key(_session(ctx), pressed, action=ctx.typed("action", str)))
+    return "then"
+
+
+@NODES.node("web.insert_text")
+def insert_text(ctx: NodeContext) -> str:
+    _measured(ctx, actions.insert_text(_session(ctx), _text(ctx)))
+    return "then"
+
+
+@NODES.node("web.mouse")
+def mouse(ctx: NodeContext) -> str:
+    timing = actions.mouse(
+        _session(ctx),
+        action=ctx.typed("action", str),
+        position=_position(ctx),
+        button=ctx.typed("button", str),
+    )
+    _measured(ctx, timing)
+    return "then"
+
+
 # Forms -------------------------------------------------------------------------------------
 
 
@@ -260,10 +340,42 @@ def select(ctx: NodeContext) -> str:
     return "then"
 
 
+@NODES.node("web.clear")
+def clear(ctx: NodeContext) -> str:
+    _measured(ctx, actions.clear(_session(ctx), _locator(ctx), timeout_ms=_timeout_ms(ctx)))
+    return "then"
+
+
+@NODES.node("web.set_checked")
+def set_checked(ctx: NodeContext) -> str:
+    timing = actions.set_checked(
+        _session(ctx), _locator(ctx), ctx.typed("checked", bool), timeout_ms=_timeout_ms(ctx)
+    )
+    _measured(ctx, timing)
+    return "then"
+
+
 @NODES.node("web.upload_file")
 def upload_file(ctx: NodeContext) -> str:
     timing = actions.upload_file(
-        _session(ctx), _locator(ctx), ctx.typed("file", str), timeout_ms=_timeout_ms(ctx)
+        _session(ctx),
+        _locator(ctx),
+        ctx.typed("file", str),
+        chooser=ctx.typed("chooser", bool),
+        timeout_ms=_timeout_ms(ctx),
+    )
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.drop")
+def drop(ctx: NodeContext) -> str:
+    timing = actions.drop(
+        _session(ctx),
+        _locator(ctx),
+        files=_strings(ctx, "files"),
+        data=ctx.typed("data", dict),
+        timeout_ms=_timeout_ms(ctx),
     )
     _measured(ctx, timing)
     return "then"
@@ -311,6 +423,7 @@ def assert_text(ctx: NodeContext) -> str:
         ctx.typed("expected", str),
         match=ctx.typed("match", str),
         ignore_case=ctx.typed("ignore_case", bool),
+        negate=ctx.typed("negate", bool),
         timeout_ms=_timeout_ms(ctx),
     )
     _measured(ctx, timing)
@@ -320,7 +433,93 @@ def assert_text(ctx: NodeContext) -> str:
 @NODES.node("web.assert_value")
 def assert_value(ctx: NodeContext) -> str:
     timing = actions.assert_value(
-        _session(ctx), _locator(ctx), ctx.typed("expected", str), timeout_ms=_timeout_ms(ctx)
+        _session(ctx),
+        _locator(ctx),
+        ctx.typed("expected", str),
+        negate=ctx.typed("negate", bool),
+        timeout_ms=_timeout_ms(ctx),
+    )
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.assert_values")
+def assert_values(ctx: NodeContext) -> str:
+    timing = actions.assert_values(
+        _session(ctx),
+        _locator(ctx),
+        _strings(ctx, "expected"),
+        negate=ctx.typed("negate", bool),
+        timeout_ms=_timeout_ms(ctx),
+    )
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.assert_state")
+def assert_state(ctx: NodeContext) -> str:
+    timing = actions.assert_state(
+        _session(ctx),
+        _locator(ctx),
+        ctx.typed("state", str),
+        negate=ctx.typed("negate", bool),
+        timeout_ms=_timeout_ms(ctx),
+    )
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.assert_count")
+def assert_count(ctx: NodeContext) -> str:
+    timing = actions.assert_count(
+        _session(ctx),
+        _locator(ctx),
+        ctx.typed("expected", int),
+        negate=ctx.typed("negate", bool),
+        timeout_ms=_timeout_ms(ctx),
+    )
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.assert_property")
+def assert_property(ctx: NodeContext) -> str:
+    timing = actions.assert_property(
+        _session(ctx),
+        _locator(ctx),
+        ctx.typed("property", str),
+        _optional_text(ctx, "expected"),
+        name=_optional_text(ctx, "name"),
+        negate=ctx.typed("negate", bool),
+        timeout_ms=_timeout_ms(ctx),
+    )
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.assert_js_property")
+def assert_js_property(ctx: NodeContext) -> str:
+    timing = actions.assert_js_property(
+        _session(ctx),
+        _locator(ctx),
+        ctx.typed("name", str),
+        ctx.input("expected"),
+        negate=ctx.typed("negate", bool),
+        timeout_ms=_timeout_ms(ctx),
+    )
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.assert_page")
+def assert_page(ctx: NodeContext) -> str:
+    timing = actions.assert_page(
+        _session(ctx),
+        ctx.typed("property", str),
+        ctx.typed("expected", str),
+        match=ctx.typed("match", str),
+        negate=ctx.typed("negate", bool),
+        timeout_ms=_timeout_ms(ctx),
     )
     _measured(ctx, timing)
     return "then"
@@ -341,8 +540,77 @@ def assert_checked(ctx: NodeContext) -> str:
 @NODES.node("web.assert_snapshot")
 def assert_snapshot(ctx: NodeContext) -> str:
     timing = actions.assert_snapshot(
-        _session(ctx), _locator(ctx), ctx.typed("expected", str), timeout_ms=_timeout_ms(ctx)
+        _session(ctx),
+        _locator(ctx),
+        ctx.typed("expected", str),
+        negate=ctx.typed("negate", bool),
+        timeout_ms=_timeout_ms(ctx),
     )
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.wait_for_load")
+def wait_for_load(ctx: NodeContext) -> str:
+    timing = actions.wait_for_load(
+        _session(ctx), state=ctx.typed("state", str), timeout_ms=_timeout_ms(ctx)
+    )
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.wait_for_function")
+def wait_for_function(ctx: NodeContext) -> str:
+    polling_ms = _optional(ctx, "polling_ms")
+    if polling_ms is not None and not isinstance(polling_ms, int):
+        raise NodeFailure("type_mismatch", "The input 'polling_ms' has a value of the wrong type.")
+    result, timing = actions.wait_for_function(
+        _session(ctx),
+        ctx.typed("expression", str),
+        _optional(ctx, "argument"),
+        polling_ms=polling_ms,
+        timeout_ms=_timeout_ms(ctx),
+    )
+    ctx.set_output("result", result)
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.wait_for_request")
+def wait_for_request(ctx: NodeContext) -> str:
+    pattern = ctx.typed("url", str)
+    ctx.attribute("url", pattern)
+    url, status, timing = actions.wait_for_request(
+        _session(ctx),
+        pattern,
+        method=ctx.typed("method", str),
+        answered=ctx.typed("answered", bool),
+        timeout_ms=_timeout_ms(ctx),
+    )
+    ctx.set_output("url", url)
+    ctx.set_output("status", status)
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.wait_for_message")
+def wait_for_message(ctx: NodeContext) -> str:
+    message, timing = actions.wait_for_message(
+        _session(ctx),
+        ctx.typed("text", str),
+        error=ctx.typed("error", bool),
+        timeout_ms=_timeout_ms(ctx),
+    )
+    ctx.set_output("message", message)
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.wait_for_event")
+def wait_for_event(ctx: NodeContext) -> str:
+    event = ctx.typed("event", str)
+    ctx.attribute("event", event)
+    timing = actions.wait_for_event(_session(ctx), event, timeout_ms=_timeout_ms(ctx))
     _measured(ctx, timing)
     return "then"
 
@@ -413,6 +681,99 @@ def evaluate(ctx: NodeContext) -> str:
     return "then"
 
 
+@NODES.node("web.get_state")
+def get_state(ctx: NodeContext) -> str:
+    state = ctx.typed("state", str)
+    ctx.attribute("state", state)
+    value, timing = actions.get_state(
+        _session(ctx), _locator(ctx), state, timeout_ms=_timeout_ms(ctx)
+    )
+    ctx.set_output("value", value)
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.get_html")
+def get_html(ctx: NodeContext) -> str:
+    html, timing = actions.get_html(
+        _session(ctx), _optional_locator(ctx), timeout_ms=_timeout_ms(ctx)
+    )
+    ctx.set_output("html", html)
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.get_page")
+def get_page(ctx: NodeContext) -> str:
+    (title, url), timing = actions.get_page(_session(ctx))
+    ctx.set_output("title", title)
+    ctx.set_output("url", url)
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.get_box")
+def get_box(ctx: NodeContext) -> str:
+    box, timing = actions.get_box(_session(ctx), _locator(ctx), timeout_ms=_timeout_ms(ctx))
+    ctx.set_output("box", box or {})
+    ctx.set_output("found", box is not None)
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.get_texts")
+def get_texts(ctx: NodeContext) -> str:
+    texts, timing = actions.get_texts(_session(ctx), _locator(ctx))
+    ctx.set_output("texts", texts)
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.pdf")
+def pdf(ctx: NodeContext) -> str:
+    path, timing = actions.pdf(
+        _session(ctx),
+        name=ctx.typed("name", str),
+        paper=ctx.typed("paper", str),
+        landscape=ctx.typed("landscape", bool),
+        background=ctx.typed("background", bool),
+    )
+    ctx.set_output("path", str(path))
+    ctx.set_output("size_bytes", path.stat().st_size)
+    _measured(ctx, timing)
+    return "then"
+
+
+# Scripts and styles ------------------------------------------------------------------------
+
+
+@NODES.node("web.add_script")
+def add_script(ctx: NodeContext) -> str:
+    timing = actions.add_script(
+        _session(ctx), ctx.typed("script", str), every_document=ctx.typed("every_document", bool)
+    )
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.add_style")
+def add_style(ctx: NodeContext) -> str:
+    _measured(ctx, actions.add_style(_session(ctx), ctx.typed("css", str)))
+    return "then"
+
+
+@NODES.node("web.set_content")
+def set_content(ctx: NodeContext) -> str:
+    timing = actions.set_content(
+        _session(ctx),
+        ctx.typed("html", str),
+        wait_until=ctx.typed("wait_until", str),
+        timeout_ms=_timeout_ms(ctx),
+    )
+    _measured(ctx, timing)
+    return "then"
+
+
 # Pages and browser -------------------------------------------------------------------------
 
 
@@ -465,11 +826,21 @@ def emulate(ctx: NodeContext) -> str:
     color_scheme = _optional(ctx, "color_scheme")
     if color_scheme not in (None, "light", "dark"):
         raise NodeFailure("color_scheme_invalid", "The colour scheme must be light or dark.")
+    username = _optional_text(ctx, "http_username")
+    password = _optional(ctx, "http_password")
+    if (username is None) != (password is None) or not isinstance(password, Secret | None):
+        raise NodeFailure(
+            "credentials_invalid",
+            "The HTTP credentials need a user name and a password, and the password must be a "
+            "secret.",
+        )
     _session(ctx).emulate(
         device=_optional(ctx, "device"),
         locale=_optional(ctx, "locale"),
         timezone=_optional(ctx, "timezone"),
         color_scheme=color_scheme,
+        user_agent=_optional_text(ctx, "user_agent"),
+        http_credentials=None if username is None or password is None else (username, password),
     )
     return "then"
 
@@ -487,6 +858,216 @@ def dialog(ctx: NodeContext) -> str:
         prompt_text=_optional(ctx, "prompt_text"),
         seen=lambda message: ctx.set_output("message", message),
     )
+    return "then"
+
+
+@NODES.node("web.handle_overlay")
+def handle_overlay(ctx: NodeContext) -> str:
+    choice = ctx.typed("action", str)
+    if choice not in ("add", "remove"):
+        raise NodeFailure("action_invalid", "The action must be add or remove.")
+    click = _optional(ctx, "click")
+    times = _optional(ctx, "times")
+    if times is not None and not isinstance(times, int):
+        raise NodeFailure("type_mismatch", "The input 'times' has a value of the wrong type.")
+    actions.handle_overlay(
+        _session(ctx),
+        _locator(ctx),
+        remove=choice == "remove",
+        click=None if click is None else _locator(ctx, "click"),
+        times=times,
+    )
+    return "then"
+
+
+# Context settings --------------------------------------------------------------------------
+
+
+@NODES.node("web.set_geolocation")
+def set_geolocation(ctx: NodeContext) -> str:
+    actions.set_geolocation(
+        _session(ctx),
+        _number(ctx, "latitude"),
+        _number(ctx, "longitude"),
+        accuracy=_number(ctx, "accuracy"),
+    )
+    return "then"
+
+
+@NODES.node("web.set_permissions")
+def set_permissions(ctx: NodeContext) -> str:
+    actions.set_permissions(
+        _session(ctx), _strings(ctx, "permissions"), origin=_optional_text(ctx, "origin")
+    )
+    return "then"
+
+
+@NODES.node("web.set_offline")
+def set_offline(ctx: NodeContext) -> str:
+    actions.set_offline(_session(ctx), ctx.typed("offline", bool))
+    return "then"
+
+
+@NODES.node("web.set_headers")
+def set_headers(ctx: NodeContext) -> str:
+    headers = ctx.typed("headers", dict)
+    if not all(isinstance(value, str | Secret) for value in headers.values()):
+        raise NodeFailure("type_mismatch", "The input 'headers' has a value of the wrong type.")
+    actions.set_headers(_session(ctx), headers)
+    return "then"
+
+
+@NODES.node("web.emulate_media")
+def emulate_media(ctx: NodeContext) -> str:
+    actions.emulate_media(
+        _session(ctx),
+        media=_optional_text(ctx, "media"),
+        color_scheme=_optional_text(ctx, "color_scheme"),
+        reduced_motion=_optional_text(ctx, "reduced_motion"),
+        forced_colors=_optional_text(ctx, "forced_colors"),
+        contrast=_optional_text(ctx, "contrast"),
+    )
+    return "then"
+
+
+@NODES.node("web.clock")
+def clock(ctx: NodeContext) -> str:
+    at = _optional(ctx, "time")
+    duration_ms = _optional(ctx, "duration_ms")
+    if not isinstance(at, datetime | None) or not isinstance(duration_ms, int | None):
+        raise NodeFailure("type_mismatch", "An input of the clock has a value of the wrong type.")
+    actions.clock(_session(ctx), ctx.typed("action", str), at=at, duration_ms=duration_ms)
+    return "then"
+
+
+# Cookies and storage -----------------------------------------------------------------------
+
+
+@NODES.node("web.get_cookies")
+def get_cookies(ctx: NodeContext) -> str:
+    cookies, timing = actions.get_cookies(_session(ctx), _optional_text(ctx, "url"))
+    ctx.set_output("cookies", cookies)
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.add_cookie")
+def add_cookie(ctx: NodeContext) -> str:
+    name = ctx.typed("name", str)
+    ctx.attribute("name", name)
+    expires = _optional(ctx, "expires")
+    if not isinstance(expires, datetime | None):
+        raise NodeFailure("type_mismatch", "The input 'expires' has a value of the wrong type.")
+    timing = actions.add_cookie(
+        _session(ctx),
+        name,
+        _text(ctx),
+        url=_optional_text(ctx, "url"),
+        domain=_optional_text(ctx, "domain"),
+        path=ctx.typed("path", str),
+        expires=expires,
+        http_only=ctx.typed("http_only", bool),
+        secure=ctx.typed("secure", bool),
+        same_site=_optional_text(ctx, "same_site"),
+    )
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.clear_cookies")
+def clear_cookies(ctx: NodeContext) -> str:
+    timing = actions.clear_cookies(
+        _session(ctx),
+        name=_optional_text(ctx, "name"),
+        domain=_optional_text(ctx, "domain"),
+        path=_optional_text(ctx, "path"),
+    )
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.save_storage_state")
+def save_storage_state(ctx: NodeContext) -> str:
+    path, timing = actions.save_storage_state(_session(ctx), name=ctx.typed("name", str))
+    ctx.set_output("path", str(path))
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.load_storage_state")
+def load_storage_state(ctx: NodeContext) -> str:
+    _measured(ctx, actions.load_storage_state(_session(ctx), ctx.typed("file", str)))
+    return "then"
+
+
+@NODES.node("web.get_storage")
+def get_storage(ctx: NodeContext) -> str:
+    items, timing = actions.get_storage(_session(ctx), ctx.typed("kind", str))
+    ctx.set_output("items", items)
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.set_storage")
+def set_storage(ctx: NodeContext) -> str:
+    name = ctx.typed("name", str)
+    ctx.attribute("name", name)
+    timing = actions.set_storage(_session(ctx), name, _text(ctx), kind=ctx.typed("kind", str))
+    _measured(ctx, timing)
+    return "then"
+
+
+@NODES.node("web.clear_storage")
+def clear_storage(ctx: NodeContext) -> str:
+    timing = actions.clear_storage(
+        _session(ctx), kind=ctx.typed("kind", str), name=_optional_text(ctx, "name")
+    )
+    _measured(ctx, timing)
+    return "then"
+
+
+# Network -----------------------------------------------------------------------------------
+
+
+@NODES.node("web.route")
+def route(ctx: NodeContext) -> str:
+    url = ctx.typed("url", str)
+    ctx.attribute("url", url)
+    body = _optional(ctx, "body")
+    if not isinstance(body, str | Secret | None):
+        raise NodeFailure("type_mismatch", "The input 'body' has a value of the wrong type.")
+    actions.route(
+        _session(ctx),
+        url,
+        action=ctx.typed("action", str),
+        status=ctx.typed("status", int),
+        body="" if body is None else body,
+        content_type=_optional_text(ctx, "content_type"),
+        headers=ctx.typed("headers", dict),
+        error=ctx.typed("error", str),
+    )
+    return "then"
+
+
+@NODES.node("web.unroute")
+def unroute(ctx: NodeContext) -> str:
+    actions.unroute(_session(ctx), _optional_text(ctx, "url"))
+    return "then"
+
+
+@NODES.node("web.route_from_har")
+def route_from_har(ctx: NodeContext) -> str:
+    actions.route_from_har(
+        _session(ctx), ctx.typed("file", str), not_found=ctx.typed("not_found", str)
+    )
+    return "then"
+
+
+@NODES.node("web.route_web_socket")
+def route_web_socket(ctx: NodeContext) -> str:
+    url = ctx.typed("url", str)
+    ctx.attribute("url", url)
+    actions.route_web_socket(_session(ctx), url, reply=_optional_text(ctx, "reply"))
     return "then"
 
 

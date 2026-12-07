@@ -48,43 +48,53 @@ object of the library to the code: it reaches every feature of the tables below.
 | --- | --- | --- | --- |
 | Navigation | `goto`, `reload`, `go_back`, `go_forward`, `wait_for_url` | `web.goto`, `web.reload`, `web.back`, `web.forward`, `web.expect_url` | `goto`, `reload`, `back`, `forward`, `expect_url` |
 | Finding elements | `get_by_role`, `get_by_text`, `get_by_label`, `get_by_placeholder`, `get_by_alt_text`, `get_by_title`, `get_by_test_id`, `locator` (CSS, XPath), `filter`, `and_`, `or_`, `nth`, `first`, `last`, `frame_locator` | The locator of a node: strategies `role`, `text`, `label`, `placeholder`, `alt`, `title`, `test_id`, `css`, `xpath`, `frame`, with filters, `and`, `or`, `nth` and child locators | `role`, `text`, `label`, `placeholder`, `alt`, `title`, `test_id`, `css`, `xpath` |
-| Pointer actions | `click`, `dblclick`, `hover`, `drag_to`, `scroll_into_view_if_needed`, scrolling the page, `focus` | `web.click` (also with `follow_href`), `web.dblclick`, `web.hover`, `web.drag_and_drop`, `web.scroll`, `web.focus` | `click`, `dblclick`, `hover`, `drag_and_drop`, `scroll`, `focus` |
-| Form actions | `fill`, `press_sequentially`, `press`, `check`, `uncheck`, `select_option`, `set_input_files` | `web.fill`, `web.type`, `web.press`, `web.check`, `web.uncheck`, `web.select`, `web.upload_file` | `fill`, `type_text`, `press`, `check`, `uncheck`, `select`, `upload_file` |
-| Waiting | `wait_for` (attached, detached, visible, hidden) | `web.wait_for` | `wait_for` |
-| Assertions | `to_be_visible`, `to_have_text`, `to_contain_text`, `to_have_value`, `to_be_checked`, `aria_snapshot` | `web.assert_visible`, `web.assert_text`, `web.assert_value`, `web.assert_checked`, `web.assert_snapshot` | `assert_visible`, `assert_text`, `assert_value`, `assert_checked`, `assert_snapshot` |
-| Reading | `inner_text`, `input_value`, `get_attribute`, `count`, `evaluate`, `screenshot` | `web.get_text`, `web.get_value`, `web.get_attribute`, `web.count`, `web.evaluate`, `web.screenshot` | `get_text`, `get_value`, `get_attribute`, `count`, `evaluate`, `screenshot` |
+| Pointer actions | `click`, `dblclick`, `hover`, `drag_to`, `scroll_into_view_if_needed`, scrolling the page, `focus`, `tap`, `blur`, `select_text`, `dispatch_event` | `web.click` (also with `follow_href`), `web.dblclick`, `web.hover`, `web.drag_and_drop`, `web.scroll`, `web.focus`, `web.tap` (an element, or a point of the page with `touchscreen.tap`), `web.blur`, `web.select_text`, `web.dispatch_event` | `click`, `dblclick`, `hover`, `drag_and_drop`, `scroll`, `focus`, `tap`, `blur`, `select_text`, `dispatch_event` |
+| Form actions | `fill`, `press_sequentially`, `press`, `check`, `uncheck`, `set_checked`, `clear`, `select_option`, `set_input_files`, `FileChooser.set_files`, `drop` | `web.fill`, `web.type`, `web.press`, `web.check`, `web.uncheck`, `web.set_checked`, `web.clear`, `web.select`, `web.upload_file` (a file of the assets of the test case or a file that the run wrote; `chooser` for a file chooser), `web.drop` | `fill`, `type_text`, `press`, `check`, `uncheck`, `set_checked`, `clear`, `select`, `upload_file`, `drop` |
+| Low-level input | `keyboard.down`, `keyboard.up`, `keyboard.insert_text`, `mouse.move`, `mouse.down`, `mouse.up`, `mouse.click` on coordinates of the page | `web.key` (`action` down or up), `web.insert_text` (it takes no secret), `web.mouse` (`action` move, down, up or click) | `key`, `insert_text`, `mouse` |
+| Waiting | `wait_for` (attached, detached, visible, hidden), `wait_for_load_state`, `wait_for_function`, `expect_request`, `expect_response`, `expect_console_message`, the `pageerror` event, `wait_for_event` | `web.wait_for`, `web.wait_for_load`, `web.wait_for_function`, `web.wait_for_request` (`answered` for the answer), `web.wait_for_message` (`error` for an error of a script), `web.wait_for_event` | `wait_for`, `wait_for_load`, `wait_for_function`, `wait_for_request`, `wait_for_message`, `wait_for_event` |
+| Assertions | `to_be_visible`, `to_have_text`, `to_contain_text`, `to_have_value`, `to_have_values`, `to_be_checked`, `aria_snapshot`, `to_be_enabled`, `to_be_disabled`, `to_be_editable`, `to_be_hidden`, `to_be_focused`, `to_be_empty`, `to_be_attached`, `to_be_in_viewport`, `to_have_count`, `to_have_attribute`, `to_have_class`, `to_contain_class`, `to_have_css`, `to_have_id`, `to_have_role`, `to_have_accessible_name`, `to_have_accessible_description`, `to_have_accessible_error_message`, `to_have_js_property`, `to_have_title`, `to_have_url`, and the negative form of each | `web.assert_visible`, `web.assert_text`, `web.assert_value`, `web.assert_values`, `web.assert_checked`, `web.assert_snapshot`, `web.assert_state` (`state` enabled, disabled, editable, hidden, focused, empty, attached, in_viewport), `web.assert_count`, `web.assert_property` (`property` attribute, class, contains_class, css, id, role, accessible_name, accessible_description, accessible_error_message), `web.assert_js_property`, `web.assert_page` (title or url). The negative form is the input `negate` (and `visible` or `checked` set to false) | `assert_visible`, `assert_text`, `assert_value`, `assert_values`, `assert_checked`, `assert_snapshot`, `assert_state`, `assert_count`, `assert_property`, `assert_js_property`, `assert_page`, each with `negate` |
+| Reading | `inner_text`, `all_inner_texts`, `input_value`, `get_attribute`, `inner_html`, `content`, `title`, `url`, `is_visible`, `is_hidden`, `is_enabled`, `is_disabled`, `is_editable`, `is_checked`, `bounding_box`, `count`, `evaluate`, `screenshot` | `web.get_text`, `web.get_texts`, `web.get_value`, `web.get_attribute`, `web.get_html`, `web.get_page`, `web.get_state`, `web.get_box`, `web.count`, `web.evaluate`, `web.screenshot` | `get_text`, `get_texts`, `get_value`, `get_attribute`, `get_html`, `get_page`, `get_state`, `get_box`, `count`, `evaluate`, `screenshot` |
+| Scripts and styles | `add_script_tag`, `add_init_script`, `add_style_tag`, `set_content` | `web.add_script` (`every_document` for `add_init_script`), `web.add_style`, `web.set_content` | `add_script`, `add_style`, `set_content` |
 | Pages | `new_page`, `pages`, pop-ups, `close` | `web.new_page`, `web.switch_page`, `web.close_page`, `web.close_browser` | `new_page`, `switch_page`, `close_page`, `close_browser` |
-| Dialogs and downloads | `Dialog.accept`, `Dialog.dismiss`, `expect_download`, `Download.path` | `web.dialog`, `web.download` | `dialog`, `download` |
-| Emulation | viewport, device presets, locale, time zone, colour scheme (options of the context, and `set_viewport_size`) | `settings.browser` of the test case, `web.emulate`, `web.set_viewport` | `emulate`, `set_viewport` |
+| Dialogs, downloads and documents | `Dialog.accept`, `Dialog.dismiss`, `expect_download`, `Download.save_as`, `pdf` (Chromium without a window only) | `web.dialog`, `web.download`, `web.pdf` | `dialog`, `download`, `pdf` |
+| Locator handlers | `add_locator_handler`, `remove_locator_handler` (an overlay that may appear at any time) | `web.handle_overlay` (`action` add or remove) | `handle_overlay` |
+| Emulation | viewport, device presets, locale, time zone, colour scheme, user agent, HTTP credentials (options of the context, and `set_viewport_size`), `emulate_media` (print, colour scheme, reduced motion, forced colours, contrast) | `settings.browser` of the test case (also `user_agent` and `http_credentials`, whose password is a secret parameter), `web.emulate` (also `user_agent`, `http_username`, `http_password`), `web.set_viewport`, `web.emulate_media` | `emulate`, `set_viewport`, `emulate_media` |
+| Context settings | `set_geolocation`, `grant_permissions`, `clear_permissions`, `set_offline`, `set_extra_http_headers` | `web.set_geolocation`, `web.set_permissions`, `web.set_offline`, `web.set_headers` | `set_geolocation`, `set_permissions`, `set_offline`, `set_headers` |
+| Time | `clock` (`install`, `fast_forward`, `run_for`, `pause_at`, `resume`, `set_fixed_time`, `set_system_time`) | `web.clock` (`action`) | `clock` |
+| Cookies and storage | `cookies`, `add_cookies`, `clear_cookies`, `storage_state`, `set_storage_state`, `local_storage`, `session_storage` | `web.get_cookies`, `web.add_cookie`, `web.clear_cookies`, `web.save_storage_state`, `web.load_storage_state`, `web.get_storage`, `web.set_storage`, `web.clear_storage` (`kind` local or session) | `get_cookies`, `add_cookie`, `clear_cookies`, `save_storage_state`, `load_storage_state`, `get_storage`, `set_storage`, `clear_storage` |
+| Changing the network | `route`, `unroute`, `unroute_all`, `Route.abort`, `Route.fulfill`, `Route.continue_`, `route_from_har`, `route_web_socket` | `web.route` (`action` fulfill, abort or continue), `web.unroute`, `web.route_from_har` (a network log of the assets), `web.route_web_socket` | `route`, `unroute`, `route_from_har`, `route_web_socket` |
 | Certificates | `ignore_https_errors` | `settings.browser.ignore_certificate_errors` | The same setting |
 | HTTP calls | `APIRequestContext.fetch` | `web.request` | `request` |
 | Recording | `record_video_dir`, `record_har_path`, `tracing` | `settings.artifacts` of the test case | The same settings |
 | Requests of the page | `request`, `requestfinished`, `requestfailed` events, `Request.timing`, `Request.sizes` | `perf.watch_request`, and the detail levels `network` and `full` | `perf.watch_request`, `perf.measure(detail=...)` |
+| Messages of the page | the `console` and `pageerror` events | Lines of the run log when `settings.browser.log_page_messages` is true (off by default): at most 200 lines of at most 500 characters, with the private texts masked | The same setting |
 
-A device, a locale and a time zone are fixed by the library when it makes the context of the
-browser. So `web.emulate` works only before the first step in the browser.
+A device, a locale, a time zone, a user agent and HTTP credentials are fixed by the library
+when it makes the context of the browser. So `web.emulate` works only before the first step in
+the browser. The other settings of the context change at any time.
+
+### Secrets and files
+
+- A value that a step gives to the browser outside a field (a header of `web.set_headers`, a
+  cookie of `web.add_cookie`, an item of `web.set_storage`, the body of `web.route`, the
+  password of the HTTP credentials) may be a secret. It becomes a private text of the run: it
+  is masked in the network log, in the trace and in the lines of the run log, and a page that
+  shows it in clear drops the video and the trace. `web.insert_text` and the scripts take no
+  secret.
+- The values that the browser gives back and that are credentials by nature are secrets: the
+  values of `web.get_cookies` and `web.get_storage`. A storage state is given only as a file.
+- A file that a node reads is a file of the assets of the test case (`assets/files/<name>`, by
+  its name) or a file that a step of the run wrote (`web.download`, `web.pdf`,
+  `web.save_storage_state`), by the path the step gave. No other path of the machine, no `..`,
+  no link that leaves the folder. The files that steps write stay in a folder of the run, which
+  goes away when the browser closes.
+- `web.route_from_har` reads only a network log of the assets, and refuses a log whose answers
+  name files outside of it. A route answers only with texts of the test case.
 
 ## What is missing
 
-Each line is a gap of the nodes and of `alyvix.web`. Until its task is done, the feature is
-reached only through the raw page.
-
-| Group of the library | Calls | Plan |
-| --- | --- | --- |
-| More assertions | `to_be_enabled`, `to_be_disabled`, `to_be_editable`, `to_be_hidden`, `to_be_focused`, `to_be_empty`, `to_be_attached`, `to_be_in_viewport`, `to_have_count`, `to_have_attribute`, `to_have_class`, `to_contain_class`, `to_have_css`, `to_have_id`, `to_have_role`, `to_have_values`, `to_have_title`, `to_have_url`, the accessible name, description and error message, `to_have_js_property`, and the negative form of each | Nodes and functions |
-| More reads | `inner_html`, `content`, `title`, `url`, `is_visible`, `is_enabled`, `is_editable`, `is_checked`, `bounding_box`, `all_inner_texts` | Nodes and functions |
-| More actions | `tap`, `clear`, `blur`, `select_text`, `dispatch_event`, `set_checked`, `drop` | Nodes and functions |
-| Low-level input | `keyboard.down`, `keyboard.up`, `keyboard.insert_text`, `mouse.move`, `mouse.down`, `mouse.up`, `mouse.click` on coordinates, `touchscreen.tap` | Nodes and functions; the mouse and the keyboard on coordinates come with the vision nodes |
-| More waits | `wait_for_load_state`, `wait_for_function`, `expect_response`, `expect_request`, `expect_console_message`, `expect_event` | Nodes and functions |
-| Cookies and storage | `cookies`, `add_cookies`, `clear_cookies`, `storage_state`, `set_storage_state`, `local_storage`, `session_storage` | Nodes and functions |
-| Context settings | `set_geolocation`, `grant_permissions`, `clear_permissions`, `set_offline`, `set_extra_http_headers`, HTTP credentials, the user agent, `emulate_media` (print, reduced motion, forced colours) | Settings of the test case, nodes and functions |
-| Changing the network | `route`, `unroute`, `Route.abort`, `Route.fulfill`, `Route.continue_`, `route_from_har`, `route_web_socket` | Nodes and functions |
-| Messages of the page | `console_messages`, `page_errors`, the `console` and `pageerror` events | Lines of the run log, by a setting |
-| Scripts and styles | `add_init_script`, `add_script_tag`, `add_style_tag`, `set_content` | Nodes and functions |
-| Uploads | `set_input_files` with a file from the assets of the test case, `FileChooser` | `web.upload_file` reads the assets |
-| Documents | `pdf` | A node and a function |
-| Time | `clock` (install, fast forward, pause) | Nodes and functions |
-| Locator handlers | `add_locator_handler`, `remove_locator_handler` (an overlay that may appear at any time) | A node and a function |
+Nothing: every group of the library above is reached by a node and by a function of
+`alyvix.web`. The groups below stay with the raw page on purpose.
 
 ## What stays with the raw page
 

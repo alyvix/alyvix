@@ -5,6 +5,7 @@
 videos, the network log and the diagnostic trace, by the settings of the test case, and never
 with the value of a secret in them."""
 
+import base64
 import io
 import itertools
 import json
@@ -65,6 +66,9 @@ PAGES: dict[str, str | bytes] = {
         <input id="password" type="password">
         <button id="eye" onclick="document.querySelector('#password').type = 'text'">Show</button>
         """,
+    # A token that the page keeps, and that its source does not hold in one piece.
+    "/token": "<title>Token</title><script>localStorage.setItem('token', 'tok-' + 'ZQ93-unique')"
+    "</script>",
 }
 # The box of each field of `/login`, inside its border: left, top, right, bottom.
 FIELDS = {"password": (25, 25, 215, 45), "plain": (25, 75, 215, 95)}
@@ -383,6 +387,76 @@ def test_a_sensitive_value_is_masked_in_the_trace_and_a_short_one_drops_it(
         "The diagnostic trace of the run is not stored: a secret or sensitive value shorter "
         "than 4 characters cannot be masked in it." in _log(short)
     )
+
+
+KEPT = "tok-ZQ93-unique"
+GIVEN = """
+from alyvix import web
+
+site = {site!r}
+web.goto(site + "/token")
+token = web.get_storage()["token"]
+web.set_headers({{"X-Token": token}})
+web.add_cookie("session", token)
+web.set_storage("copy", token)
+web.route("**/answer", body=token)
+assert web.evaluate("fetch('/echo').then((answer) => answer.ok)")
+assert web.evaluate("fetch('/answer').then((answer) => answer.text())") == token.reveal()
+"""
+
+
+def test_a_secret_that_a_step_gives_to_the_browser_is_in_no_artifact(
+    site: str, tmp_path: Path
+) -> None:
+    logic = _logic([node("n1", "code.script")], policy="always")
+    made = testcase.new(logic)
+    made.archive.insert("code/n1.py", GIVEN.format(site=site).encode())
+    outcome = Run(
+        made, RunOptions(testcase_name="artifacts", report_dir=tmp_path), new_run_id()
+    ).execute()
+    assert outcome.report_path is not None
+    found = report.read(outcome.report_path)
+    assert found.run["exit"] == "ok", found.run.get("error_message")
+    # A header, a cookie, an item of the storage and the body of a route: the value that was
+    # read from the page as a secret stays a secret wherever it goes.
+    for entry in found.archive.paths():
+        assert KEPT.encode() not in (found.archive.get(entry) or b""), entry
+    assert "artifacts/diagnostic.zip" in found.archive.paths()
+    for name, content in _trace(found).items():
+        assert KEPT.encode() not in content, name
+    har = json.loads(found.archive.get("artifacts/network.har") or b"")
+    (echo,) = [
+        entry for entry in har["log"]["entries"] if entry["request"]["url"].endswith("/echo")
+    ]
+    headers = {header["name"].lower(): header["value"] for header in echo["request"]["headers"]}
+    assert headers["x-token"] == "***"
+
+
+def test_the_http_credentials_are_in_no_artifact_also_as_the_browser_sends_them(
+    site: str, tmp_path: Path
+) -> None:
+    logic = _logic(
+        [node("open", "web.goto", inputs={"url": site + "/echo?auth=1"})],
+        policy="always",
+        parameters=({"name": "password", "type": "secret"},),
+    )
+    logic["settings"]["browser"]["http_credentials"] = {
+        "username": "ada",
+        "password_parameter": "password",
+    }
+    found = _report(logic, tmp_path, secrets={"password": HIDDEN})
+
+    assert found.run["exit"] == "ok", found.run.get("error_message")
+    # The header of the request holds the user name and the password together, in base 64.
+    sent = base64.b64encode(f"ada:{HIDDEN}".encode())
+    for entry in found.archive.paths():
+        content = found.archive.get(entry) or b""
+        assert HIDDEN.encode() not in content and sent not in content, entry
+    # The page of the test shows the headers it got, so it shows that text in clear: the
+    # video and the trace, which would hold it, are not stored.
+    assert len([line for line in _log(found) if "is not stored" in line]) == 2
+    assert "artifacts/diagnostic.zip" not in found.archive.paths()
+    assert "artifacts/video.webm" not in found.archive.paths()
 
 
 def test_every_page_of_the_run_has_its_video(site: str, tmp_path: Path) -> None:

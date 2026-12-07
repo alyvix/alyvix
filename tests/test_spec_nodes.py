@@ -20,7 +20,16 @@ V1_CATALOG: dict[str, set[str]] = {
             "assert_visible assert_text assert_value assert_checked assert_snapshot reload back "
             "forward get_text get_value get_attribute count screenshot upload_file download "
             "evaluate new_page switch_page close_page close_browser set_viewport emulate dialog "
-            "drag_and_drop scroll focus request totp"
+            "drag_and_drop scroll focus request totp "
+            # The rest of what the browser library can do.
+            "assert_state assert_count assert_property assert_js_property assert_values "
+            "assert_page get_state get_html get_page get_box get_texts tap clear blur "
+            "select_text dispatch_event set_checked drop key insert_text mouse wait_for_load "
+            "wait_for_function wait_for_request wait_for_message wait_for_event get_cookies "
+            "add_cookie clear_cookies save_storage_state load_storage_state get_storage "
+            "set_storage clear_storage set_geolocation set_permissions set_offline set_headers "
+            "emulate_media route unroute route_from_har route_web_socket add_script add_style "
+            "set_content pdf clock handle_overlay"
         ).split()
     },
     "vision": {
