@@ -14,6 +14,10 @@ license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 # The version is read from the Cargo workspace (native/Cargo.toml).
 dynamic = ["version"]
+dependencies = [
+    # Windows has no time zone database of its own.
+    "tzdata>=2026.6; sys_platform == 'win32'",
+]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Rust",

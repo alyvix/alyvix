@@ -139,7 +139,10 @@ flowchart TB
     subgraph nodes ["alyvix.nodes"]
         BUILTIN["builtin: implementations by node type id"]
         FLOWNODES["flow.py: start, functions, branches, loops, try, fail, delay"]
-        DATANODES["data.py: variables, parameters"]
+        DATANODES["data.py: variables, parameters, literals, lists, maps, JSON, time, random"]
+        NUMBERNODES["numbers.py: math, compare, logic"]
+        TEXTNODES["text.py: string, convert"]
+        UTILNODES["util.py: log, reveal secret"]
     end
     OBSERVER["Observer of the caller: measures, debugger, log"]
     CALLER -->|"compile_testcase"| PROGRAM
@@ -147,9 +150,16 @@ flowchart TB
     CALLER -->|"Interpreter.run, request_stop, request_break"| INTERPRETER
     BUILTIN -->|"collects NODES"| FLOWNODES
     BUILTIN -->|"collects NODES"| DATANODES
+    BUILTIN -->|"collects NODES"| NUMBERNODES
+    BUILTIN -->|"collects NODES"| TEXTNODES
+    BUILTIN -->|"collects NODES"| UTILNODES
     INTERPRETER -->|"nodes by id, edges by pin"| PROGRAM
     INTERPRETER -->|"calls the implementation with a NodeContext"| FLOWNODES
     INTERPRETER -->|"calls the implementation with a NodeContext"| DATANODES
+    INTERPRETER -->|"calls the implementation with a NodeContext"| NUMBERNODES
+    INTERPRETER -->|"calls the implementation with a NodeContext"| TEXTNODES
+    INTERPRETER -->|"calls the implementation with a NodeContext"| UTILNODES
+    TEXTNODES -->|"to_text, render"| VALUES
     INTERPRETER -->|"type checks, templates"| VALUES
     INTERPRETER -->|"what certainly follows a node, once for each graph"| POSTDOM
     POSTDOM -->|"nodes and execution edges of a graph"| PROGRAM
@@ -331,9 +341,10 @@ result = run.run()
 print(result.ok, result.error_code, result.error_message)
 ```
 
-Today only the flow nodes and the variable and parameter nodes have an implementation; a node
-of another type fails with `node_not_supported` when the flow reaches it. The implementation of
-a node type is a function that takes a `flow.NodeContext`:
+Today the node types of `spec/nodes/flow.json`, `data.json` and `util.json` have an
+implementation, except `util.set_output`; a node of another type (web, vision, measures, code)
+fails with `node_not_supported` when the flow reaches it. The implementation of a node type is a
+function that takes a `flow.NodeContext`:
 
 ```python
 def if_(ctx: flow.NodeContext) -> str:
@@ -351,7 +362,8 @@ alyvix/                    Python package
   testcase/                load and save test case files; migrations.py: older formats and nodes
   flow/                    program.py, values.py, interpreter.py, postdominators.py, errors.py:
                            running the graphs
-  nodes/                   implementations of the node types: flow.py, data.py
+  nodes/                   implementations of the node types: flow.py, data.py, numbers.py,
+                           text.py, util.py
 native/                    Cargo workspace
   crates/alyvix-format     test case and report archives (also used by the server)
   crates/alyvix-imgstore   screenshot store codec (also used by the server)

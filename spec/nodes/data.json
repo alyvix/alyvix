@@ -295,7 +295,7 @@
       "id": "map.get",
       "version": 1,
       "title": "Map value",
-      "description": "Gives the value of a key, or the default when the key is missing.",
+      "description": "Gives the value of a key, or the default when the key is missing. Without a default, the value of a missing key has no value and a node that reads it fails; found can always be read.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -417,7 +417,7 @@
       "id": "string.replace",
       "version": 1,
       "title": "Replace",
-      "description": "Replaces every match of a text, or of a regular expression, with another text.",
+      "description": "Replaces every match of a text, or of a regular expression, with another text. An empty search text replaces nothing. With a regular expression, the replacement can name its groups as Python does.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -451,7 +451,7 @@
       "id": "string.split",
       "version": 1,
       "title": "Split",
-      "description": "Cuts a text at every separator.",
+      "description": "Cuts a text at every separator. An empty separator cuts between every two characters.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -504,7 +504,7 @@
       "id": "string.regex_extract",
       "version": 1,
       "title": "Extract by pattern",
-      "description": "Gives the first match of a regular expression, or one of its groups.",
+      "description": "Gives the first match of a regular expression, or one of its groups. When nothing is found, or the group took no part in the match, the value is an empty text and found is false.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -543,7 +543,7 @@
       "id": "string.length",
       "version": 1,
       "title": "Text length",
-      "description": "Gives the number of characters of a text.",
+      "description": "Gives the number of characters (Unicode code points) of a text.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -562,7 +562,7 @@
       "id": "math.add",
       "version": 1,
       "title": "Add",
-      "description": "Adds two numbers.",
+      "description": "Adds two numbers. Two whole numbers give a whole number, otherwise the result is a float.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -592,7 +592,7 @@
       "id": "math.sub",
       "version": 1,
       "title": "Subtract",
-      "description": "Subtracts the second number from the first.",
+      "description": "Subtracts the second number from the first. Two whole numbers give a whole number, otherwise the result is a float.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -622,7 +622,7 @@
       "id": "math.mul",
       "version": 1,
       "title": "Multiply",
-      "description": "Multiplies two numbers.",
+      "description": "Multiplies two numbers. Two whole numbers give a whole number, otherwise the result is a float.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -652,7 +652,7 @@
       "id": "math.min",
       "version": 1,
       "title": "Minimum",
-      "description": "Gives the smaller of two numbers.",
+      "description": "Gives the smaller of two numbers. Two whole numbers give a whole number, otherwise the result is a float.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -682,7 +682,7 @@
       "id": "math.max",
       "version": 1,
       "title": "Maximum",
-      "description": "Gives the larger of two numbers.",
+      "description": "Gives the larger of two numbers. Two whole numbers give a whole number, otherwise the result is a float.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -735,7 +735,7 @@
       "id": "math.mod",
       "version": 1,
       "title": "Remainder",
-      "description": "Gives the remainder of a whole division.",
+      "description": "Gives the remainder of a whole division. It has the sign of the divisor: -7 mod 3 is 2. The consumer fails on a division by zero.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -758,7 +758,7 @@
       "id": "math.round",
       "version": 1,
       "title": "Round",
-      "description": "Rounds a number to a number of decimal digits.",
+      "description": "Rounds a number to a number of decimal digits, half away from zero: 2.5 gives 3. Negative digits round to tens, hundreds and so on.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -782,7 +782,7 @@
       "id": "compare.eq",
       "version": 1,
       "title": "Equal",
-      "description": "True when the two values are equal.",
+      "description": "True when the two values are equal. Values of different types are not equal, except a whole number and a float.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -805,7 +805,7 @@
       "id": "compare.ne",
       "version": 1,
       "title": "Not equal",
-      "description": "True when the two values differ.",
+      "description": "True when the two values differ. Values of different types differ, except a whole number and a float.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -956,7 +956,7 @@
       "id": "logic.and",
       "version": 1,
       "title": "And",
-      "description": "True when both inputs are true.",
+      "description": "True when both inputs are true. When the first is false, the second is not read.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -979,7 +979,7 @@
       "id": "logic.or",
       "version": 1,
       "title": "Or",
-      "description": "True when at least one input is true.",
+      "description": "True when at least one input is true. When the first is true, the second is not read.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -1050,7 +1050,7 @@
       "id": "convert.to_integer",
       "version": 1,
       "title": "To integer",
-      "description": "Reads a whole number from a text, or cuts the decimals of a number. The consumer fails on a text that is not a number.",
+      "description": "Reads a whole number from a text, or cuts the decimals of a number: 2.9 gives 2, -2.9 gives -2. The consumer fails on a text that is not a whole number.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -1103,7 +1103,7 @@
       "id": "convert.to_boolean",
       "version": 1,
       "title": "To boolean",
-      "description": "Reads true or false from a text, or tests a number against zero.",
+      "description": "Reads true or false from a text, in any case, or tests a number against zero. The consumer fails on another text.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -1149,7 +1149,7 @@
       "id": "json.get",
       "version": 1,
       "title": "JSON value",
-      "description": "Gives the value at a path such as items[0].name.",
+      "description": "Gives the value at a path such as items[0].name. A negative index counts from the end; an empty path gives the whole value. When the path leads nowhere, found is false and the value is null. The consumer fails on a path that is not valid.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -1190,7 +1190,7 @@
       "id": "time.format",
       "version": 1,
       "title": "Format time",
-      "description": "Writes a date and time as text.",
+      "description": "Writes a date and time as text, in a time zone of the IANA database such as Europe/Rome, with the directives of Python strftime. The consumer fails on an unknown time zone.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -1220,7 +1220,7 @@
       "id": "random.integer",
       "version": 1,
       "title": "Random integer",
-      "description": "Gives a random whole number between two limits, both included.",
+      "description": "Gives a random whole number between two limits, both included. The consumer fails when the minimum is larger than the maximum.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -1244,7 +1244,7 @@
       "id": "random.string",
       "version": 1,
       "title": "Random string",
-      "description": "Gives a random text of a length, made of the characters of an alphabet.",
+      "description": "Gives a random text of a length, made of the characters of an alphabet. The length is at most 100000.",
       "capabilities": [],
       "data_inputs": [
         {
