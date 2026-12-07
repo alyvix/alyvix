@@ -811,7 +811,9 @@ def set_viewport(session: WebSession, width: int, height: int) -> None:
     """Change the size of the current page, in CSS pixels."""
     if width <= 0 or height <= 0:
         raise WebFailure("size_invalid", "The width and the height must be more than zero.")
-    session.timed(lambda page: page.set_viewport_size({"width": width, "height": height}))
+    session.timed(
+        lambda page: page.set_viewport_size({"width": width, "height": height}), settle=False
+    )
 
 
 def dialog(
@@ -836,7 +838,7 @@ def dialog(
             # It runs inside the event loop of the library: an error must not leave it.
             _LOG.info("a dialog could not be answered: %s", error.message)
 
-    session.timed(lambda page: page.once("dialog", answer))
+    session.timed(lambda page: page.once("dialog", answer), settle=False)
 
 
 def watch_request(

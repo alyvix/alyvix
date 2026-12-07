@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The details of a step in the browser, by detail level, as small named numbers.
+"""The details of a step in the browser, by detail level, as small named numbers (and the URLs
+of the slowest requests).
 
 What the page says comes from `timing.js`; the sizes and the times of the requests come from
 the request events of the browser library. Everything the page answers is checked here: a
@@ -23,8 +24,11 @@ _LOG = logging.getLogger(__name__)
 # The levels that read the page, and the levels that also read the requests.
 PAGE_LEVELS: Final = frozenset({"web_vitals", "network", "full"})
 NETWORK_LEVELS: Final = frozenset({"network", "full"})
-# A user timing name of the page is cut to this length in the name of an attribute.
+# A user timing name, or an element identifier, of the page is cut to this length in the name
+# of an attribute.
 _NAME_CHARACTERS: Final = 100
+# How many of the slowest requests of a step are named.
+_SLOWEST: Final = 5
 
 
 @dataclass(frozen=True)
@@ -144,8 +148,9 @@ def _full(
         durations = [number(entry.get("duration")) or 0.0 for entry in _of_type(entries, kind)]
         details[name] = len(durations)
         details[f"{name}_ms"] = sum(durations)
-    # A mark is the time it was made; a measure is how long it took.
-    for kind, key in (("marks", "start"), ("measures", "duration")):
+    # A mark is the time it was made; a measure is how long it took; an element is the time
+    # it was rendered.
+    for kind, key in (("marks", "start"), ("measures", "duration"), ("elements", "start")):
         items = found.get(kind)
         for item in items if isinstance(items, list) else []:
             if isinstance(item, dict) and isinstance(item.get("name"), str):
@@ -153,14 +158,19 @@ def _full(
     _put(details, "js_heap_bytes", found.get("heap"))
 
 
-def network(requests: Sequence[Request]) -> dict[str, float]:
+def network(requests: Sequence[Request]) -> dict[str, float | str]:
     """How many requests ended, and how many bytes they brought, in all and by resource
-    type (`document`, `script`, `image`, ...)."""
+    type (`document`, `script`, `image`, ...); the URL and the duration of the five slowest,
+    slowest first (`slowest.1.url`, `slowest.1.ms`, ...)."""
     counts: Counter[str] = Counter()
     sizes: Counter[str] = Counter()
+    durations: list[tuple[float, str]] = []
     for request in requests:
         kind = request.resource_type
         counts[kind] += 1
+        duration = number(request.timing["responseEnd"])
+        if duration is not None:
+            durations.append((duration, request.url))
         try:
             # One call to the browser for each request: only the network levels ask for it.
             measured = request.sizes()
@@ -170,13 +180,17 @@ def network(requests: Sequence[Request]) -> dict[str, float]:
         sizes[kind] += max(measured["responseHeadersSize"], 0) + max(
             measured["responseBodySize"], 0
         )
-    details: dict[str, float] = {
+    details: dict[str, float | str] = {
         "requests": counts.total(),
         "transfer_bytes": sizes.total(),
     }
     for kind in sorted(counts):
         details[f"requests.{kind}"] = counts[kind]
         details[f"transfer_bytes.{kind}"] = sizes[kind]
+    durations.sort(key=lambda item: item[0], reverse=True)
+    for rank, (duration, url) in enumerate(durations[:_SLOWEST], start=1):
+        details[f"slowest.{rank}.url"] = url
+        details[f"slowest.{rank}.ms"] = round(duration, 3)
     return details
 
 

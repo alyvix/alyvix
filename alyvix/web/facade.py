@@ -506,6 +506,7 @@ def _step[T](name: str, act: _Action[T]) -> T:
     begun = recorder.begin_detail(ctx.position, name, node_limits=True)
     session = ctx.service(WebSession)
     session.detail_level = detail_level()
+    session.remaining_ms = ctx.remaining_ms
     try:
         value, timing = act(session, actions.time_left(ctx.remaining_ms()))
     except NodeFailure as failure:
@@ -520,6 +521,8 @@ def _step[T](name: str, act: _Action[T]) -> T:
         if begun:
             recorder.end_detail(ctx.position)
         return value
+    # The wait of level full ends neither the detail nor the code node.
+    ctx.unmeasured(timing.unmeasured_ms)
     if begun:
         recorder.end_detail(ctx.position, browser_ms=timing.browser_ms, attributes=timing.details)
     # A watched request is a measure of its own, under the span of the code node.

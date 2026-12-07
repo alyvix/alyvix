@@ -17,6 +17,12 @@ PAGES = {
         " onkeydown=\"if (event.key === 'Enter') location.href = '/orders/' + this.value\">"
     ),
     "/orders/42": '<p>Order 42</p><span data-testid="total">12.50</span>',
+    # The DOM changes 300 ms after the load event.
+    "/late": """<p id="late">waiting</p><script>
+        addEventListener("load", () => setTimeout(() => {
+            document.getElementById("late").textContent = "loaded";
+        }, 300));
+        </script>""",
 }
 
 EXAMPLE = """
@@ -147,6 +153,34 @@ def test_the_code_names_a_request_and_asks_for_a_detail_level(site: str) -> None
     watched = done.span("orders page")
     assert watched["warning_ms"] == 60000
     assert watched["timing_source"] == "browser"
+
+
+FULL = """
+from alyvix import node, perf, web
+
+@node
+def run(ctx) -> None:
+    web.goto(ctx.params["shop"] + "/orders")
+    with perf.measure("open", detail="full"):
+        web.goto(ctx.params["shop"] + "/late", wait_until="load")
+"""
+
+
+def test_the_wait_of_level_full_in_code_is_in_no_measure(site: str) -> None:
+    case = code_case(
+        [python("order")],
+        {"code/order.py": FULL},
+        parameters=[{"name": "shop", "type": "string"}],
+    )
+    done = run_code(case, arguments={"shop": site})
+    assert done.outcome.exit == "ok", done.outcome.error_message
+    call = done.span(f"goto {site.partition('://')[2]}/late")
+    stable = call["attributes"]["dom_stable_ms"]
+    assert stable >= call["attributes"]["load_ms"] + 300
+    # The call and the measure around it ended before the DOM changed: the wait of 500 ms
+    # after the change is in neither of them.
+    for measured in (call, done.span("open")):
+        assert measured["wall_us"] < stable * 1000
 
 
 def test_a_detail_level_that_does_not_exist_fails_the_node() -> None:

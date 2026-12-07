@@ -34,12 +34,15 @@ def _measured(ctx: NodeContext, timing: Timing | None) -> None:
             warning_ms=request.warning_ms,
             critical_ms=request.critical_ms,
         )
+    # After the watched requests: their start is on a clock that did not stop for this time.
+    ctx.unmeasured(timing.unmeasured_ms)
 
 
 def _session(ctx: NodeContext) -> WebSession:
-    """The browser of the run, set to the detail level of this node."""
+    """The browser of the run, set to the detail level and the time left of this node."""
     session = ctx.service(WebSession)
     session.detail_level = ctx.detail_level
+    session.remaining_ms = ctx.remaining_ms
     return session
 
 

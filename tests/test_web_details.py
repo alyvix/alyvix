@@ -4,6 +4,8 @@
 """The detail levels of the web nodes and the watched requests, on local pages. Each test has
 a browser session of its own."""
 
+import json
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -13,6 +15,7 @@ from web_cases import css, run, step
 
 from alyvix.web import BrowserSettings, WebFailure, WebSession, actions, details
 
+HIDDEN = "Open-Sesame-4821"
 PAGES: dict[str, str | bytes] = {
     # The picture comes late, so the page is painted before its load event ends.
     "/": """<title>Home</title><h1>Home</h1><img src="/picture">
@@ -26,18 +29,38 @@ PAGES: dict[str, str | bytes] = {
             .then((answer) => answer.text())
             .then(() => document.body.append("done"));
         </script><button id="go" onclick="login()">Go</button>""",
+    # Six pictures, each 100 ms slower than the one before.
+    "/slow": "".join(f'<img src="/slow/{n}">' for n in range(1, 7)),
+    **{f"/slow/{n}": b"not really a picture" for n in range(1, 7)},
+    # A request whose URL holds the secret of the run.
+    "/secret": f'<img src="/echo/data?token={HIDDEN}&delay=0.1">',
+    # The page asks for data 300 ms after its load event; then the DOM changes.
+    "/late": """<title>Late</title><p id="late">waiting</p><script>
+        addEventListener("load", () => setTimeout(() => fetch("/echo/late")
+            .then((answer) => answer.text())
+            .then(() => { document.getElementById("late").textContent = "loaded"; }), 300));
+        </script>""",
+    # A page that asks the server for something every 100 ms, for ever.
+    "/busy": """<title>Busy</title><script>
+        setInterval(() => fetch("/echo/busy"), 100);
+        </script>""",
+    # The picture comes late, so the text is painted before the load event ends.
+    "/timed": '<p elementtiming="headline">Hello</p><img src="/picture">',
 }
-DELAYS = {"/picture": 0.3}
+DELAYS = {"/picture": 0.3, **{f"/slow/{n}": n / 10 for n in range(1, 7)}}
 
 _WEB_VITALS = {"ttfb_ms", "fcp_ms", "dom_content_loaded_ms", "load_ms", "cls"}
 _PHASES = {"dns_ms", "connect_ms", "tls_ms", "request_ms", "response_ms"}
 _FULL = {"mark.app_ready", "measure.boot", "long_tasks", "long_tasks_ms"}
 
 
-def open_home(site: str, detail: str | None = None) -> dict[str, Any]:
-    """A `web.goto` of the home page that waits for its load event."""
+_SETTLED = {"network_idle_ms", "dom_stable_ms"}
+
+
+def open_home(site: str, detail: str | None = None, path: str = "/") -> dict[str, Any]:
+    """A `web.goto` of the home page, or of another page, that waits for its load event."""
     measure = {} if detail is None else {"measure": {"enabled": True, "detail": detail}}
-    return node("open", "web.goto", inputs={"url": site + "/", "wait_until": "load"}, **measure)
+    return node("open", "web.goto", inputs={"url": site + path, "wait_until": "load"}, **measure)
 
 
 @pytest.mark.parametrize("level", ["none", "basic"])
@@ -77,14 +100,109 @@ def test_level_network_adds_the_phases_and_the_requests_by_type(
     assert found["requests"] >= 2
     assert found["transfer_bytes.image"] >= len(PAGES["/picture"])
     assert found["transfer_bytes"] >= found["transfer_bytes.document"] > 0
+    assert not _SETTLED & set(found)
+
+
+def test_level_network_names_the_slowest_requests_in_order(session: WebSession, site: str) -> None:
+    done = run(session, [open_home(site, "network", "/slow")])
+    found = done.span("open")["attributes"]
+    assert [found[f"slowest.{n}.url"] for n in range(1, 6)] == [
+        f"{site}/slow/{n}" for n in range(6, 1, -1)
+    ]
+    durations = [found[f"slowest.{n}.ms"] for n in range(1, 6)]
+    assert durations == sorted(durations, reverse=True)
+    assert durations[0] >= 600
+    # Five at most.
+    assert "slowest.6.url" not in found
+
+
+def test_the_url_of_a_slow_request_is_masked_like_every_text_of_a_span(
+    session: WebSession, site: str
+) -> None:
+    done = run(
+        session,
+        [open_home(site, "network", "/secret")],
+        parameters=[{"name": "token", "type": "secret"}],
+        secrets={"token": HIDDEN},
+    )
+    found = done.span("open")["attributes"]
+    assert f"{site}/echo/data?token=***&delay=0.1" in found.values()
+    assert HIDDEN not in json.dumps(done.recorder.spans)
 
 
 def test_level_full_adds_the_user_timing_of_the_page(session: WebSession, site: str) -> None:
     done = run(session, [open_home(site, "full")])
     found = done.span("open")["attributes"]
-    assert (_WEB_VITALS | _PHASES | _FULL | {"requests"}) <= set(found)
+    assert (_WEB_VITALS | _PHASES | _FULL | _SETTLED | {"requests", "slowest.1.url"}) <= set(found)
     assert found["measure.boot"] == 5
     assert 0 < found["mark.app_ready"] <= found["load_ms"]
+
+
+def test_level_full_gives_the_render_time_of_the_timed_elements(
+    session: WebSession, site: str
+) -> None:
+    found = run(session, [open_home(site, "full", "/timed")]).span("open")["attributes"]
+    assert 0 < found["element.headline"] <= found["load_ms"]
+
+
+def test_level_full_waits_for_the_network_and_the_dom_out_of_every_measure(
+    session: WebSession, site: str
+) -> None:
+    group = {"id": "g1", "name": "Late", "nodes": ["open"], "measure": {"enabled": True}}
+    # The browser starts in the first step, outside the group.
+    steps = [step("first", "web.goto", url=site + "/login"), open_home(site, "full", "/late")]
+    done = run(session, steps, groups=[group])
+    span = done.span("open")
+    found = span["attributes"]
+    # The data comes 300 ms after the load event at the earliest; the DOM changes after it.
+    assert found["network_idle_ms"] >= found["load_ms"] + 300
+    assert found["dom_stable_ms"] >= found["load_ms"] + 300
+    # The step went on for 500 ms of quiet after both: that time is in no measure.
+    (group_span,) = [line for line in done.recorder.spans if line["kind"] == "group"]
+    for measured in (span, group_span):
+        assert measured["wall_us"] < found["network_idle_ms"] * 1000
+    assert span["duration_us"] == pytest.approx(found["load_ms"] * 1000, abs=1)
+
+
+def test_a_request_of_a_page_that_closed_does_not_keep_the_network_busy(
+    session: WebSession, site: str
+) -> None:
+    first = session.page
+    waiting = session.new_page()
+    waiting.goto(site + "/login")
+    waiting.evaluate("() => { fetch('/echo/never?delay=3'); }")
+    waiting.close()
+    session.activate(first)
+    session.detail_level = "full"
+    timing = actions.goto(session, site + "/login", timeout_ms=10_000)
+    assert _SETTLED <= set(timing.details)
+    assert timing.unmeasured_ms < 2000
+
+
+@pytest.mark.parametrize("level", ["none", "basic", "web_vitals", "network"])
+def test_the_other_levels_wait_for_nothing(session: WebSession, site: str, level: str) -> None:
+    session.detail_level = level
+    timing = actions.goto(session, site + "/late", wait_until="load", timeout_ms=10_000)
+    assert timing.unmeasured_ms == 0
+    assert not _SETTLED & set(timing.details)
+
+
+@pytest.mark.parametrize(("left_ms", "most_ms"), [(None, 5000), (1000, 1000)])
+def test_a_page_that_never_stops_asking_has_no_network_idle_and_a_wait_with_an_end(
+    session: WebSession, site: str, left_ms: float | None, most_ms: float
+) -> None:
+    session.detail_level = "full"
+    session.remaining_ms = lambda: left_ms
+    # The browser starts before the clock of the test.
+    assert session.page.url == "about:blank"
+    begun = time.monotonic()
+    timing = actions.goto(session, site + "/busy", wait_until="load", timeout_ms=10_000)
+    took_ms = (time.monotonic() - begun) * 1000
+    assert "network_idle_ms" not in timing.details
+    assert "dom_stable_ms" in timing.details
+    # The wait lasts until its end, and not more.
+    assert most_ms - 100 <= timing.unmeasured_ms <= most_ms + 200
+    assert took_ms <= most_ms + 1000
 
 
 def test_a_step_in_one_document_has_no_times_of_the_document(
@@ -213,6 +331,7 @@ def test_what_the_page_answers_is_checked() -> None:
         "navigation": {"responseStart": -3, "domContentLoadedEventEnd": 0, "loadEventEnd": 1e999},
         "marks": [{"name": "x" * 300, "start": 2}, {"name": 5, "start": 1}, {"name": "late"}],
         "measures": "many",
+        "elements": [{"name": "y" * 300, "start": 3}, {"name": "early", "start": -4}, None],
         "heap": True,
     }
     assert details.page("full", True, found) == {
@@ -223,6 +342,7 @@ def test_what_the_page_answers_is_checked() -> None:
         "long_animation_frames": 0,
         "long_animation_frames_ms": 0,
         "mark." + "x" * 100: 2,
+        "element." + "y" * 100: 3,
     }
     assert details.page("full", False, {"entries": "none"}) == {
         "cls": 0,

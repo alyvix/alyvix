@@ -477,12 +477,12 @@ class SpanRecorder(Observer):
         failure: NodeFailure | None = None,
         failed: bool = False,
         browser_ms: float | None = None,
-        attributes: Mapping[str, float] | None = None,
+        attributes: Mapping[str, float | str] | None = None,
     ) -> None:
         """End the innermost detail of the node. `failure` is the failure of a call;
         `failed`: the code left the detail with an error. Neither counts for the spans
         around it: the code may handle it, and when it does not, the node fails.
-        `attributes` are the numbers of the detail level of a call."""
+        `attributes` are the details of the detail level of a call."""
         details = self._details.get((position.call_stack, position.node))
         if details is None or not details.open:
             return
