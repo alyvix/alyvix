@@ -4,9 +4,14 @@ This folder is the contract between the products: the runtime executes a test ca
 draws it, the server stores it, the report player replays a run. Each of them reads these files and
 none of them has a private copy of the rules.
 
+The folder is inside the Python package of the runtime (`alyvix/spec/`), because the runtime
+needs the node descriptors and the schemas when it runs: they are in its wheel, the examples
+are not. `alyvix.spec` reads them (`descriptors`, `schemas`, `validator_for`).
+
 ## What is here
 
 ```text
+__init__.py  the reading of the descriptors and of the schemas, for Python programs
 schemas/     JSON Schemas (draft 2020-12) of every JSON file inside an Alyvix archive,
              and of the node descriptors
 nodes/       the descriptor of every node type, one file for each category

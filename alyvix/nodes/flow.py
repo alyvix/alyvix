@@ -15,7 +15,7 @@ from alyvix.nodes.registry import Registry
 
 NODES = Registry()
 
-# A rule of dynamic pins gives at most this many pins (spec/README.md).
+# A rule of dynamic pins gives at most this many pins (alyvix/spec/README.md).
 _MAX_OUTPUTS = 256
 _ERROR_CODE = re.compile(r"[a-z][a-z0-9_]*")
 

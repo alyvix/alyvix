@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The example stores of `spec/fixtures/imgstore` have the byte layout of `spec/imgstore.md`.
+"""The example stores of `alyvix/spec/fixtures/imgstore` have the byte layout of
+`alyvix/spec/imgstore.md`.
 
 The stores are built here with the standard library only, from the text of the specification. This
 is not a codec: it writes one fixed example, so that the real codec has bytes to be compared with

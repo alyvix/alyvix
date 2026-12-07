@@ -104,7 +104,7 @@ flowchart TB
 *The modules of `alyvix-format`. The crate works on bytes in memory and opens no file. The reader
 refuses everything that is not exactly an Alyvix archive (names outside the known list, links,
 entries that unpack to more than they declare); the writer gives the same bytes for the same
-content. The rules are in [spec/archive.md](spec/archive.md).*
+content. The rules are in [alyvix/spec/archive.md](alyvix/spec/archive.md).*
 
 ```mermaid
 flowchart TB
@@ -133,7 +133,7 @@ that differ from the previous picture (delta frame), and is always rebuilt exact
 decodes what it wrote and compares the pixels, the reader checks a hash of the pixels. WebP files
 are written by libwebp, which gives the smallest files, and read by a decoder written in Rust,
 because the bytes of a store can come from anywhere. The rules are in
-[spec/imgstore.md](spec/imgstore.md).*
+[alyvix/spec/imgstore.md](alyvix/spec/imgstore.md).*
 
 ```mermaid
 flowchart TB
@@ -202,7 +202,7 @@ and versions, the config of each node against the schema of its descriptor, pins
 their types, required inputs, literals, names of variables and parameters, recursion. Every
 problem is an `Issue` with a stable code, its place (graph, node, pin) and a message for the
 user. `pins.py` lists the pins of a node from its descriptor and the rules of dynamic pins;
-the editor has the same rules, and both are tested against `spec/fixtures/pins`.*
+the editor has the same rules, and both are tested against `alyvix/spec/fixtures/pins`.*
 
 ```mermaid
 flowchart TB
@@ -298,7 +298,7 @@ flowchart LR
 ```
 
 *The span recorder. It is the observer of the interpreter and makes the lines of the report
-files of [spec/schemas/report.schema.json](spec/schemas/report.schema.json): `spans`, `values`
+files of [alyvix/spec/schemas/report.schema.json](alyvix/spec/schemas/report.schema.json): `spans`, `values`
 and `logs`. The nodes that work with measures get it from the interpreter as a service
 (`NodeContext.service`). Times come from one monotonic clock and are stored in microseconds from
 the start of the run.*
@@ -321,7 +321,7 @@ flowchart TB
 ```
 
 *The spans of a run that stopped at a timeout, as in the fixture
-`spec/fixtures/reports/portal_login_timeout`. The rules of the tree:*
+`alyvix/spec/fixtures/reports/portal_login_timeout`. The rules of the tree:*
 
 - *One `run` span, and a `graph` span for each event graph that ran. A group has a span when
   its measure is enabled, a node when its type is measurable and its measure is not switched
@@ -476,12 +476,12 @@ makes a test case with a new identifier, and `case.archive.verify()` checks that
 the manifest are those of the content.
 
 Running the graphs of a test case from Python (the `alyvix run` command, which will do these
-steps, is not written yet). `descriptors` are the node descriptors of `spec/nodes`, by node
-type id:
+steps, is not written yet):
 
 ```python
-from alyvix import flow, nodes
+from alyvix import flow, nodes, spec
 
+descriptors = spec.descriptors()  # the node descriptors of alyvix/spec/nodes, by node type id
 for issue in flow.validate(case.logic, descriptors):  # an empty list when it can run
     print(issue.code, issue.graph, issue.node, issue.pin, issue.message)
 print(flow.capabilities(case.logic, descriptors))  # ["browser"]: what the machine needs
@@ -539,7 +539,7 @@ finally:
 print(session.info())  # None when no step needed the browser
 ```
 
-Today the node types of `spec/nodes/flow.json`, `data.json`, `util.json` and `perf.json` have
+Today the node types of `alyvix/spec/nodes/flow.json`, `data.json`, `util.json` and `perf.json` have
 an implementation, except `perf.watch_request`, and of the web nodes only `web.goto`; a node of
 another type (web, vision, code) fails with `node_not_supported` when the flow reaches it. The implementation of a node type is a
 function that takes a `flow.NodeContext`:
@@ -564,16 +564,19 @@ alyvix/                    Python package
                            text.py, util.py, perf.py, web.py
   perf/                    recorder.py: the spans, values and log lines of a run
   web/                     session.py, actions.py, errors.py, browsers.py, timing.js: the browser
+  spec/                    the file formats, see alyvix/spec/README.md; inside the package
+                           because the descriptors and the schemas are needed at run time
+    __init__.py            descriptors, schemas, validator_for: reading them
+    archive.md             the archive file: entries, refusals, writing, hashes
+    schemas/               JSON Schemas of the files inside a test case and a report archive
+    nodes/                 descriptors of every node type
+    fixtures/              valid examples, their archive files, and documents that must be
+                           refused; not in the wheel
 native/                    Cargo workspace
   crates/alyvix-format     test case and report archives (also used by the server)
   crates/alyvix-imgstore   screenshot store codec (also used by the server)
   crates/alyvix-py         PyO3 bindings: the alyvix._native module (archive.rs, store.rs)
   deny.toml                allowed licenses and advisory checks of the Rust dependencies
-spec/                      the file formats, see spec/README.md
-  archive.md               the archive file: entries, refusals, writing, hashes
-  schemas/                 JSON Schemas of the files inside a test case and a report archive
-  nodes/                   descriptors of every node type
-  fixtures/                valid examples, their archive files, and documents that must be refused
 tests/                     Python tests
 .github/workflows/ci.yml   checks on Windows and Linux
 ```

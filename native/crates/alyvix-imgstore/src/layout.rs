@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The bytes of a store: header, frame table, payloads, and the patch list of a delta frame.
-//! Every rule of `spec/imgstore.md` that can be checked without decoding a picture is checked
+//! Every rule of `alyvix/spec/imgstore.md` that can be checked without decoding a picture is checked
 //! here.
 
 use std::ops::Range;

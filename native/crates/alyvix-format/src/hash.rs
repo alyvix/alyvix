@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The two hashes of a test case and the canonical form they are taken on. The rules are in
-//! `spec/archive.md`; a change here changes the identity of every stored test case.
+//! `alyvix/spec/archive.md`; a change here changes the identity of every stored test case.
 
 use std::borrow::Cow;
 use std::fmt::{self, Write as _};

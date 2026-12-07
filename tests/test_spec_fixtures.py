@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The schemas of `spec/schemas` accept the valid fixtures and refuse the invalid ones."""
+"""The schemas of `alyvix/spec/schemas` accept the valid fixtures and refuse the invalid ones."""
 
 import json
 from typing import Any

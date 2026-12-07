@@ -17,7 +17,7 @@ from alyvix.nodes.registry import Registry
 
 NODES = Registry()
 
-# A rule of dynamic pins gives at most this many pins (spec/README.md).
+# A rule of dynamic pins gives at most this many pins (alyvix/spec/README.md).
 _MAX_INPUTS = 256
 # The longest text `random.string` makes: enough for any name or password, and a test case
 # cannot ask for a text that fills the memory.

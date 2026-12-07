@@ -7,6 +7,7 @@ measures as data, the values and the log lines."""
 import copy
 import itertools
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -32,7 +33,7 @@ _VALUE = validator_for("report.schema.json#/$defs/value")
 _LOG = validator_for("report.schema.json#/$defs/log")
 
 # A node type that exists only here: it takes the time its config says, and can fail.
-_DESCRIPTORS: dict[str, dict[str, Any]] = DESCRIPTORS | {
+_DESCRIPTORS: dict[str, Mapping[str, Any]] = DESCRIPTORS | {
     "test.step": {
         "title": "Step",
         "exec": {"inputs": ["in"], "outputs": ["then", "on_failure"]},

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The archive files of `spec/fixtures/archives` are ZIP files that any ZIP program reads.
+"""The archive files of `alyvix/spec/fixtures/archives` are ZIP files that any ZIP program reads.
 
 The Rust crate writes them with its own ZIP code. Here the ZIP reader of Python opens them, so
 that a mistake in that code is seen by a second, independent program.

@@ -17,6 +17,8 @@ dynamic = ["version"]
 dependencies = [
     # Checks the config of a node against the schema of its descriptor.
     "jsonschema>=4.26,<5",
+    # The registry of the schemas that refer to each other; jsonschema needs it too.
+    "referencing>=0.37,<1",
     # The browser library. An exact version: the browser binaries belong to it, and an upgrade
     # is one reviewed change with the whole web test suite.
     "playwright==1.65.3",
@@ -50,6 +52,8 @@ manifest-path = "native/crates/alyvix-py/Cargo.toml"
 module-name = "alyvix._native"
 python-source = "."
 include = [{ path = "LICENSE", format = "sdist" }]
+# The examples of the specification are for the tests: a wheel does not need them.
+exclude = [{ path = "alyvix/spec/fixtures/**/*", format = "wheel" }]
 
 [tool.ruff]
 line-length = 100

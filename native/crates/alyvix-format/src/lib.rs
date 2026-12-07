@@ -3,7 +3,7 @@
 
 //! Reader and writer of the `.alyvix` test case archive and of the report archive.
 //!
-//! The rules are in `spec/archive.md`. In short: [`Archive::read`] refuses everything that is
+//! The rules are in `alyvix/spec/archive.md`. In short: [`Archive::read`] refuses everything that is
 //! not exactly an Alyvix archive, [`Archive::to_bytes`] gives the same bytes for the same
 //! content, and [`Archive::hashes`] gives the two hashes that identify a test case.
 //!

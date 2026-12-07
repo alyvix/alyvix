@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The fixtures of `spec/fixtures` as archives: their manifests hold the true hashes, and the
+//! The fixtures of `alyvix/spec/fixtures` as archives: their manifests hold the true hashes, and the
 //! archive written from each folder is, byte for byte, the file kept in `fixtures/archives`.
 //!
 //! After a wanted change of a fixture or of the writer, run the tests once with the
@@ -33,7 +33,7 @@ const FIXTURES: &[(Kind, &str, &str)] = &[
 ];
 
 fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../spec/fixtures")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../alyvix/spec/fixtures")
 }
 
 fn files_below(folder: &Path, prefix: &str, found: &mut Vec<(String, Vec<u8>)>) {

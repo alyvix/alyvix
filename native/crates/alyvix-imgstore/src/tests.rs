@@ -7,7 +7,7 @@ use crate::{Codec, Error, Picture, Store, StoreWriter};
 
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../spec/fixtures/imgstore"
+    "/../../../alyvix/spec/fixtures/imgstore"
 );
 
 fn fixture(name: &str) -> Vec<u8> {
@@ -133,7 +133,7 @@ fn the_fixtures_of_the_specification_are_read() {
 }
 
 /// `session.axs` holds 50 screenshots of a browser session of 1280 x 800 pixels (see
-/// `spec/imgstore.md`). They are packed again here, so the test measures the writer of today.
+/// `alyvix/spec/imgstore.md`). They are packed again here, so the test measures the writer of today.
 #[test]
 fn a_session_of_50_screenshots_is_five_times_smaller_than_png_files() {
     let fixture = fixture("session.axs");

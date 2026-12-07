@@ -58,7 +58,7 @@ TEST_DESCRIPTORS: dict[str, dict[str, Any]] = {
     },
 }
 
-DESCRIPTORS: dict[str, dict[str, Any]] = node_descriptors() | TEST_DESCRIPTORS
+DESCRIPTORS: dict[str, Mapping[str, Any]] = node_descriptors() | TEST_DESCRIPTORS
 START = {"id": "start", "type": "flow.start"}
 
 

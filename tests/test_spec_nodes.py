@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The node descriptors of `spec/nodes`: valid, complete for version 1, and used by the fixtures."""
+"""The node descriptors of `alyvix/spec/nodes`: valid, complete for version 1, and used by the
+fixtures."""
 
 import re
 from typing import Any

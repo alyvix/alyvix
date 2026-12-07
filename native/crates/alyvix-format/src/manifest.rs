@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `manifest.json`, as `spec/schemas/manifest.schema.json` describes it.
+//! `manifest.json`, as `alyvix/spec/schemas/manifest.schema.json` describes it.
 
 use std::collections::BTreeSet;
 

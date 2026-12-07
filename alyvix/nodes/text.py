@@ -16,7 +16,7 @@ from alyvix.nodes.registry import Registry
 
 NODES = Registry()
 
-# A rule of dynamic pins gives at most this many pins (spec/README.md).
+# A rule of dynamic pins gives at most this many pins (alyvix/spec/README.md).
 _MAX_INPUTS = 256
 _BOOLEANS = {"true": True, "false": False}
 

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """The span recorder: it turns what the interpreter tells an observer into the spans, values
-and log lines of a run, in the form of `spec/schemas/report.schema.json`.
+and log lines of a run, in the form of `alyvix/spec/schemas/report.schema.json`.
 
 The tree of spans:
 

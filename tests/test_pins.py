@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The pins of a node, against the fixture `spec/fixtures/pins`."""
+"""The pins of a node, against the fixture `alyvix/spec/fixtures/pins`."""
 
 from typing import Any
 

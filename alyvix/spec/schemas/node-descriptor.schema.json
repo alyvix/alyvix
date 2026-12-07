@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://alyvix.com/spec/1/node-descriptor.schema.json",
   "title": "Descriptors of Alyvix node types",
-  "description": "A file of spec/nodes holds the descriptors of one category. The editor palette and property panel, the dispatch table of the runtime, the graph validation, the script converter and the assistant tools all read these descriptors, so a new node type needs no new editor code.",
+  "description": "A file of alyvix/spec/nodes holds the descriptors of one category. The editor palette and property panel, the dispatch table of the runtime, the graph validation, the script converter and the assistant tools all read these descriptors, so a new node type needs no new editor code.",
   "type": "object",
   "properties": {
     "category": { "$ref": "#/$defs/category" },

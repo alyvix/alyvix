@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """The pins of a node: those its descriptor lists, then those its rules of dynamic pins give
-for the test case (spec/README.md, "Node descriptors").
+for the test case (alyvix/spec/README.md, "Node descriptors").
 
 The functions here read a node as `testcase.json` has it. The same rules are in the model of
-the editor; both are tested against `spec/fixtures/pins`.
+the editor; both are tested against `alyvix/spec/fixtures/pins`.
 """
 
 import re

@@ -3,7 +3,7 @@
 
 //! Codec of the screenshot store (`.axs`): exact key frames and delta frames.
 //!
-//! The byte layout and the rules are in `spec/imgstore.md`. [`StoreWriter`] takes pictures one
+//! The byte layout and the rules are in `alyvix/spec/imgstore.md`. [`StoreWriter`] takes pictures one
 //! after the other and stores each as a whole picture or as the parts that changed;
 //! [`Store`] reads a file and rebuilds any picture exactly.
 //!

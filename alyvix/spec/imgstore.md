@@ -196,8 +196,8 @@ The page and the script that takes the pictures are in
 [`fixtures/imgstore/session/`](fixtures/imgstore/session/). To make the fixture again:
 
 ```sh
-python spec/fixtures/imgstore/session/record.py <folder>
-cargo run --release --manifest-path native/Cargo.toml -p alyvix-imgstore --example pack -- <folder> spec/fixtures/imgstore/session.axs
+python alyvix/spec/fixtures/imgstore/session/record.py <folder>
+cargo run --release --manifest-path native/Cargo.toml -p alyvix-imgstore --example pack -- <folder> alyvix/spec/fixtures/imgstore/session.axs
 ```
 
 Another version of the browser, or other fonts, draw other pixels, and another version of libwebp

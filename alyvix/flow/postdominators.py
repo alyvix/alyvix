@@ -53,7 +53,7 @@ _ROOT: _Region = ("", "")
 
 def exec_outputs(descriptor: Mapping[str, Any], config: Mapping[str, Any]) -> list[str]:
     """The execution outputs of a node: those its descriptor lists, then those its rules of
-    dynamic pins give for this config (spec/README.md, "Node descriptors")."""
+    dynamic pins give for this config (alyvix/spec/README.md, "Node descriptors")."""
     pins = pins_of({"config": config}, descriptor)
     return [pin.id for pin in pins if pin.side == "exec_output"]
 

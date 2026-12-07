@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The fixture `spec/fixtures/pins`: a test case with every kind of pin that depends on the test
-case, and the pins each of its nodes must have.
+"""The fixture `alyvix/spec/fixtures/pins`: a test case with every kind of pin that depends on
+the test case, and the pins each of its nodes must have.
 
-The expected pins were written by hand from the rules of `spec/README.md`. Every program that
+The expected pins were written by hand from the rules of `alyvix/spec/README.md`. Every program that
 lists the pins of a node (the model of the editor, the graph validation of the runtime) is
 tested against this file, so here only the two documents themselves are checked.
 """

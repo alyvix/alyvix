@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""`alyvix.testcase` and the archive of the native module, on the fixtures of `spec/`."""
+"""`alyvix.testcase` and the archive of the native module, on the fixtures of `alyvix/spec/`."""
 
 import io
 import json

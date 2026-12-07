@@ -7,7 +7,7 @@
 //! cargo run --release -p alyvix-imgstore --example pack -- <folder of PNG files> <store.axs>
 //! ```
 //!
-//! This is how the fixture `spec/fixtures/imgstore/session.axs` is made.
+//! This is how the fixture `alyvix/spec/fixtures/imgstore/session.axs` is made.
 
 use std::error::Error;
 use std::fs::{self, File};

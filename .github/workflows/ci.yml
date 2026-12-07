@@ -113,3 +113,5 @@ jobs:
           "$bin/python" -m alyvix --version
           # The files that are not Python are in the wheel too.
           "$bin/python" -c "from importlib import resources; assert resources.files('alyvix.web').joinpath('timing.js').is_file()"
+          # The node descriptors and the schemas are in the wheel, the examples are not.
+          "$bin/python" -c "from importlib import resources; from alyvix import spec; assert 'web.goto' in spec.descriptors(); spec.validator_for('testcase.schema.json'); assert not resources.files('alyvix.spec').joinpath('fixtures').is_dir()"

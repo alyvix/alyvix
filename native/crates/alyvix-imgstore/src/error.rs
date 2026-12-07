@@ -7,7 +7,7 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum Error {
-    /// The bytes break a rule of `spec/imgstore.md`. The text names the rule.
+    /// The bytes break a rule of `alyvix/spec/imgstore.md`. The text names the rule.
     #[error("the screenshot store is not valid: {0}")]
     InvalidStore(&'static str),
 
