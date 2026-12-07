@@ -7,6 +7,12 @@
       "title": "Get variable",
       "description": "Reads a variable. The output has the type of the variable.",
       "capabilities": [],
+      "type_bindings": {
+        "T": {
+          "from": "variable",
+          "config": "variable"
+        }
+      },
       "data_inputs": [],
       "data_outputs": [
         {
@@ -34,6 +40,12 @@
       "title": "Set variable",
       "description": "Writes a variable and gives the new value on its output.",
       "capabilities": [],
+      "type_bindings": {
+        "T": {
+          "from": "variable",
+          "config": "variable"
+        }
+      },
       "exec": {
         "inputs": [
           "in"
@@ -74,6 +86,12 @@
       "title": "Get parameter",
       "description": "Reads a parameter of the test case. The output has the type of the parameter.",
       "capabilities": [],
+      "type_bindings": {
+        "T": {
+          "from": "parameter",
+          "config": "parameter"
+        }
+      },
       "data_inputs": [],
       "data_outputs": [
         {
@@ -101,6 +119,12 @@
       "title": "Literal",
       "description": "A fixed value of a chosen type.",
       "capabilities": [],
+      "type_bindings": {
+        "T": {
+          "from": "config",
+          "config": "type"
+        }
+      },
       "data_inputs": [],
       "data_outputs": [
         {
@@ -137,7 +161,15 @@
           "type": "list<T>"
         }
       ],
-      "dynamic_pins": "config_count_as_inputs",
+      "dynamic_pins": [
+        {
+          "as": "data_inputs",
+          "from": "config_count",
+          "config": "count",
+          "id": "item_{index}",
+          "type": "T"
+        }
+      ],
       "config_schema": {
         "type": "object",
         "properties": {
@@ -156,7 +188,7 @@
       "id": "data.make_map",
       "version": 1,
       "title": "Make map",
-      "description": "Builds a map with one input for each key.",
+      "description": "Builds a map with one input for each key, named value_0, value_1 and so on.",
       "capabilities": [],
       "data_inputs": [],
       "data_outputs": [
@@ -165,7 +197,16 @@
           "type": "map<string,T>"
         }
       ],
-      "dynamic_pins": "config_keys_as_inputs",
+      "dynamic_pins": [
+        {
+          "as": "data_inputs",
+          "from": "config_items",
+          "config": "keys",
+          "id": "value_{index}",
+          "title": "{item}",
+          "type": "T"
+        }
+      ],
       "config_schema": {
         "type": "object",
         "properties": {
@@ -303,7 +344,7 @@
       "id": "string.format",
       "version": 1,
       "title": "Format",
-      "description": "Fills a template: each ${name} of the template is an input with that name. Any type is written as text.",
+      "description": "Fills a template: each ${name} of the template is an input with that name. Any type is written as text. A name without an input stays in the text as it is written.",
       "capabilities": [],
       "data_inputs": [
         {
@@ -318,7 +359,14 @@
           "type": "string"
         }
       ],
-      "dynamic_pins": "template_names_as_inputs"
+      "dynamic_pins": [
+        {
+          "as": "data_inputs",
+          "from": "template_names",
+          "input": "template",
+          "type": "any"
+        }
+      ]
     },
     {
       "id": "string.concat",
@@ -339,7 +387,15 @@
           "type": "string"
         }
       ],
-      "dynamic_pins": "config_count_as_inputs",
+      "dynamic_pins": [
+        {
+          "as": "data_inputs",
+          "from": "config_count",
+          "config": "count",
+          "id": "text_{index}",
+          "type": "string"
+        }
+      ],
       "config_schema": {
         "type": "object",
         "properties": {

@@ -1,0 +1,129 @@
+{
+  "description": "The pins of every node of testcase.json in this folder, in order: execution inputs, execution outputs, data inputs, data outputs; on each side the pins listed by the descriptor, then those of its dynamic_pins rules. A type variable that a type binding decides is written as the type it takes.",
+  "graphs": {
+    "main": {
+      "start": [["exec_output", "then"]],
+      "list": [
+        ["data_input", "item_0", "T"],
+        ["data_input", "item_1", "T"],
+        ["data_input", "item_2", "T"],
+        ["data_output", "list", "list<T>"]
+      ],
+      "empty_list": [["data_output", "list", "list<T>"]],
+      "map": [
+        ["data_input", "value_0", "T"],
+        ["data_input", "value_1", "T"],
+        ["data_output", "map", "map<string,T>"]
+      ],
+      "format": [
+        ["data_input", "template", "string"],
+        ["data_input", "order_id", "any"],
+        ["data_input", "customer", "any"],
+        ["data_input", "x", "any"],
+        ["data_output", "text", "string"]
+      ],
+      "format_of_parameter": [
+        ["data_input", "template", "string"],
+        ["data_output", "text", "string"]
+      ],
+      "concat": [
+        ["data_input", "separator", "string"],
+        ["data_input", "text_0", "string"],
+        ["data_input", "text_1", "string"],
+        ["data_output", "text", "string"]
+      ],
+      "call": [
+        ["exec_input", "in"],
+        ["exec_output", "then"],
+        ["exec_output", "on_failure"],
+        ["data_input", "user", "string"],
+        ["data_input", "attempts", "integer"],
+        ["data_output", "measure", "measure"],
+        ["data_output", "ok", "boolean"]
+      ],
+      "call_of_nothing": [
+        ["exec_input", "in"],
+        ["exec_output", "then"],
+        ["exec_output", "on_failure"],
+        ["data_output", "measure", "measure"]
+      ],
+      "switch": [
+        ["exec_input", "in"],
+        ["exec_output", "default"],
+        ["exec_output", "case_0"],
+        ["exec_output", "case_1"],
+        ["data_input", "value", "string"]
+      ],
+      "sequence": [
+        ["exec_input", "in"],
+        ["exec_output", "then_0"],
+        ["exec_output", "then_1"]
+      ],
+      "vision": [
+        ["exec_input", "in"],
+        ["exec_output", "then"],
+        ["exec_output", "on_failure"],
+        ["data_input", "image", "image"],
+        ["data_input", "detection", "string"],
+        ["data_output", "found", "boolean"],
+        ["data_output", "main_rect", "rect"],
+        ["data_output", "main_point", "point"],
+        ["data_output", "sub_rects", "list<rect>"],
+        ["data_output", "sub_points", "list<point>"],
+        ["data_output", "sub_texts", "list<string>"],
+        ["data_output", "measure", "measure"],
+        ["data_output", "logo_rect", "rect"],
+        ["data_output", "price_rect", "rect"],
+        ["data_output", "logo_point", "point"],
+        ["data_output", "price_point", "point"],
+        ["data_output", "logo_text", "string"],
+        ["data_output", "price_text", "string"]
+      ],
+      "code": [
+        ["exec_input", "in"],
+        ["exec_output", "then"],
+        ["exec_output", "on_failure"],
+        ["data_input", "order_id", "string"],
+        ["data_input", "retries", "integer"],
+        ["data_output", "measure", "measure"],
+        ["data_output", "total", "float"],
+        ["data_output", "lines", "list<string>"]
+      ],
+      "get_total": [["data_output", "value", "float"]],
+      "set_total": [
+        ["exec_input", "in"],
+        ["exec_output", "then"],
+        ["data_input", "value", "float"],
+        ["data_output", "value", "float"]
+      ],
+      "get_nothing": [["data_output", "value", "T"]],
+      "get_user": [["data_output", "value", "string"]],
+      "get_password": [["data_output", "value", "secret"]],
+      "literal": [["data_output", "value", "list<integer>"]],
+      "reroute": [
+        ["data_input", "value", "T"],
+        ["data_output", "value", "T"]
+      ],
+      "reroute_exec": [
+        ["exec_input", "in"],
+        ["exec_output", "then"]
+      ]
+    },
+    "fail": { "f1": [["exec_output", "then"]] },
+    "exit": { "e1": [["exec_output", "then"]] }
+  },
+  "functions": {
+    "login": {
+      "entry": [
+        ["exec_output", "then"],
+        ["data_output", "user", "string"],
+        ["data_output", "attempts", "integer"]
+      ],
+      "get_total": [["data_output", "value", "integer"]],
+      "done": [
+        ["exec_input", "in"],
+        ["data_input", "ok", "boolean"]
+      ]
+    }
+  }
+}

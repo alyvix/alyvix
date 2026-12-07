@@ -153,7 +153,7 @@ descriptor and an implementation, and no change to the editor._
 | --- | --- | --- |
 | `nodes/web.json` | Browser actions | 40 |
 | `nodes/vision.json` | Computer vision and text reading on page pictures | 8 |
-| `nodes/flow.json` | Start, functions, branches, loops, failures | 16 |
+| `nodes/flow.json` | Start, functions, branches, loops, failures | 17 |
 | `nodes/data.json` | Variables, lists, maps, text, numbers, conversions | 45 |
 | `nodes/perf.json` | Custom measures | 5 |
 | `nodes/code.json` | Python code and whole scripts | 2 |
@@ -167,12 +167,38 @@ Rules of a descriptor:
   unless it is `optional`.
 - **Type variables.** A pin type can be `T`, `list<T>` or `map<string,T>`: the editor resolves `T`
   from what is connected. `type_variables` limits `T` to some types (numbers for `math.add`).
-- **Pins that depend on the test case** are not listed; `dynamic_pins` says where they come from
-  (the signature of a function or of a Python file, a count or a list of keys in the config, the
-  names of a text template, the components of a vision object).
+  `type_bindings` names a variable that the test case decides instead: the type of the variable or
+  of the parameter that the config names, or a type written in the config (`data.literal`). A
+  binding that finds nothing leaves the variable free.
+- **Pins that depend on the test case** are not listed one by one: `dynamic_pins` holds the rules
+  that give them (table below). A program lists the pins of a node in this order: execution
+  inputs, execution outputs, data inputs, data outputs; on each side first the pins the descriptor
+  lists, then those of its rules, in the order of the rules.
+- **`any`** takes and gives every type except `secret`: a secret becomes text only through
+  `util.reveal_secret`. It is the type of the pins of the JSON nodes, of `web.evaluate`, of the
+  names of `string.format` and of custom code that asks for it.
 - **`config_schema`** is the JSON Schema of the `config` object of a node of this type: fixed
   settings that are not pins, such as the name of a variable or the components of a vision object.
 - **`version`** is raised when pins or config change; the runtime then keeps a migration.
+
+A rule of `dynamic_pins` says which side gets the pins (`as`) and where they come from (`from`):
+
+| `from` | The pins | Used by |
+| --- | --- | --- |
+| `config_count` | The config property `config` is a whole number N: one pin for each index from 0 to N - 1, with the id of `id`, where `{index}` is the index | `data.make_list` (`item_0`, ...), `string.concat` (`text_0`, ...), `flow.sequence` (`then_0`, ...) |
+| `config_items` | The config property is a list: one pin for each item after the first `skip` items. In `id` and `title`, `{index}` is the position in the list, `{item}` a text item, `{name}` the property `name` of an item that is an object | `data.make_map` (`value_0`, ... with the key as title), `flow.switch` (`case_0`, ...), `vision.object` (`<id>_rect`, `<id>_point`, `<id>_text` of each sub) |
+| `config_pins` | The config property is a list of pin definitions (`id`, `type`): the pins are those | `code.python`: the config repeats the signature of the function in `code/<node id>.py` |
+| `function_inputs`, `function_outputs` | The inputs or outputs that a function declares: the function whose id is in the config property, or without `config` the function whose graph holds the node | `flow.call_function`, `flow.function_entry`, `flow.return` |
+| `template_names` | One pin for each different `${name}` in the literal value of the data input `input`, in the order of their first place; the id of the pin is the name | `string.format` |
+
+A rule that finds nothing gives no pin: a config property that is missing, a function that does
+not exist, a template that is not a literal. A `${name}` is a place only when the name is an
+identifier; there is no way to escape it. A pin that a rule gives must not have the id of another
+pin of the same side: the graph validation refuses such a node.
+
+`code.python` keeps its pins in the config so that the test case alone says which pins the node
+has: the editor reads the signature from the Python file without running it, writes it into the
+config, and the validation refuses a test case where the two differ.
 
 ## Fixtures
 
@@ -183,6 +209,7 @@ fixtures/reports/portal_login_timeout/  a run of portal_login where the first st
 fixtures/invalid/cases.json           documents that a schema must refuse, each with the reason
 fixtures/archives/                    the archive file of each fixture folder above
 fixtures/imgstore/                    screenshot stores: two small ones and a session of 50 pictures
+fixtures/pins/                        a test case with every kind of dynamic pin, and the pins of each node
 ```
 
 A fixture is the content of an archive as a folder, so that a change can be read in a diff. The
@@ -195,10 +222,15 @@ The screenshot stores of the fixtures were written by the codec: `definition.axs
 report, whose failed span names frame 0. Both hold one picture of 1280 × 800 pixels.
 `fixtures/imgstore/` holds stores on their own ([imgstore.md](imgstore.md), "Examples").
 
+`fixtures/pins/testcase.json` is a `testcase.json` alone, with a node for every rule of
+`dynamic_pins` and every kind of `type_bindings`, also where a rule finds nothing.
+`fixtures/pins/expected.json` lists the pins of each of its nodes, written by hand from the rules
+above. Every program that lists the pins of a node is tested against it.
+
 ## Checking
 
 ```sh
-pytest tests/test_spec_fixtures.py tests/test_spec_nodes.py tests/test_spec_archives.py
+pytest tests/test_spec_fixtures.py tests/test_spec_nodes.py tests/test_spec_archives.py tests/test_spec_pins.py
 cargo test --manifest-path native/Cargo.toml -p alyvix-format
 ```
 
@@ -206,5 +238,6 @@ The first test checks that every schema is a valid schema, that every fixture is
 every document of `invalid/cases.json` is refused. The second checks that the descriptors follow
 their schema, that the catalog of the first release is complete, and that the nodes of the fixtures
 use only pins and settings their descriptor has. The third opens the archive files with the ZIP
-reader of Python. The tests of the crate check the hashes of the fixtures, the bytes of the archive
-files, and that hostile archives are refused.
+reader of Python. The fourth checks the two documents of `fixtures/pins/`. The tests of the crate
+check the hashes of the fixtures, the bytes of the archive files, and that hostile archives are
+refused.

@@ -5,12 +5,54 @@
       "id": "code.python",
       "version": 1,
       "title": "Python code",
-      "description": "A custom node written in Python, in code/<node id>.py. Its data pins are read from the signature of the function.",
+      "description": "A custom node written in Python, in code/<node id>.py. Its data pins are those of the signature of the function, which the config repeats.",
       "capabilities": [],
       "exec": { "inputs": ["in"], "outputs": ["then", "on_failure"] },
       "data_inputs": [],
       "data_outputs": [{ "id": "measure", "type": "measure" }],
-      "dynamic_pins": "code_signature",
+      "dynamic_pins": [
+        { "as": "data_inputs", "from": "config_pins", "config": "inputs" },
+        { "as": "data_outputs", "from": "config_pins", "config": "outputs" }
+      ],
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "inputs": {
+            "description": "The parameters of the function after ctx, as the editor read them from the file. The validation refuses a test case where they differ from the file.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "maxLength": 64 },
+                "type": { "type": "string", "description": "A type of the type system." },
+                "description": { "type": "string" },
+                "optional": {
+                  "type": "boolean",
+                  "description": "True when the parameter has a default in the file."
+                }
+              },
+              "required": ["id", "type"],
+              "additionalProperties": false
+            }
+          },
+          "outputs": {
+            "description": "The names and types of the return annotation of the function.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "maxLength": 64 },
+                "type": { "type": "string", "description": "A type of the type system." },
+                "description": { "type": "string" }
+              },
+              "required": ["id", "type"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["inputs", "outputs"],
+        "additionalProperties": false
+      },
       "measurable": true,
       "screenshot": true,
       "timeout": true

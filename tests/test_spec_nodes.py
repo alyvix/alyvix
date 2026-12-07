@@ -32,7 +32,7 @@ V1_CATALOG: dict[str, set[str]] = {
         "flow." + name
         for name in (
             "start function_entry return call_function if switch sequence for_each for_range "
-            "while break_loop try fail delay comment reroute"
+            "while break_loop try fail delay comment reroute reroute_exec"
         ).split()
     },
     "data": set(
@@ -98,6 +98,17 @@ def test_descriptor_is_consistent(node_type: str) -> None:
 
     if "config_schema" in descriptor:
         Draft202012Validator.check_schema(descriptor["config_schema"])
+
+    # A rule or a binding that names a config property or an input must name one that exists.
+    config_properties = descriptor.get("config_schema", {}).get("properties", {})
+    for rule in descriptor.get("dynamic_pins", []):
+        if "config" in rule:
+            assert rule["config"] in config_properties, rule
+        if "input" in rule:
+            assert rule["input"] in {pin["id"] for pin in descriptor["data_inputs"]}, rule
+    for variable, binding in descriptor.get("type_bindings", {}).items():
+        assert variable in used
+        assert binding["config"] in config_properties, binding
 
     exec_pins = descriptor.get("exec")
     if descriptor.get("timeout") or descriptor.get("measurable"):

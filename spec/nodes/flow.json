@@ -20,7 +20,7 @@
       "exec": { "inputs": [], "outputs": ["then"] },
       "data_inputs": [],
       "data_outputs": [],
-      "dynamic_pins": "function_inputs_as_outputs"
+      "dynamic_pins": [{ "as": "data_outputs", "from": "function_inputs" }]
     },
     {
       "id": "flow.return",
@@ -31,7 +31,7 @@
       "exec": { "inputs": ["in"], "outputs": [] },
       "data_inputs": [],
       "data_outputs": [],
-      "dynamic_pins": "function_outputs_as_inputs"
+      "dynamic_pins": [{ "as": "data_inputs", "from": "function_outputs" }]
     },
     {
       "id": "flow.call_function",
@@ -42,7 +42,10 @@
       "exec": { "inputs": ["in"], "outputs": ["then", "on_failure"] },
       "data_inputs": [],
       "data_outputs": [{ "id": "measure", "type": "measure" }],
-      "dynamic_pins": "function_signature",
+      "dynamic_pins": [
+        { "as": "data_inputs", "from": "function_inputs", "config": "function" },
+        { "as": "data_outputs", "from": "function_outputs", "config": "function" }
+      ],
       "config_schema": {
         "type": "object",
         "properties": { "function": { "type": "string", "description": "Id of the function." } },
@@ -71,7 +74,15 @@
       "exec": { "inputs": ["in"], "outputs": ["default"] },
       "data_inputs": [{ "id": "value", "type": "string" }],
       "data_outputs": [],
-      "dynamic_pins": "config_cases_as_exec_outputs",
+      "dynamic_pins": [
+        {
+          "as": "exec_outputs",
+          "from": "config_items",
+          "config": "cases",
+          "id": "case_{index}",
+          "title": "{item}"
+        }
+      ],
       "config_schema": {
         "type": "object",
         "properties": {
@@ -96,7 +107,9 @@
       "exec": { "inputs": ["in"], "outputs": [] },
       "data_inputs": [],
       "data_outputs": [],
-      "dynamic_pins": "config_count_as_exec_outputs",
+      "dynamic_pins": [
+        { "as": "exec_outputs", "from": "config_count", "config": "count", "id": "then_{index}" }
+      ],
       "config_schema": {
         "type": "object",
         "properties": { "count": { "type": "integer", "minimum": 2 } },
@@ -210,17 +223,21 @@
       "id": "flow.reroute",
       "version": 1,
       "title": "Reroute",
-      "description": "A point that an edge passes through, to keep a large graph readable. The config says whether it carries an execution edge or a data edge.",
+      "description": "A point that a data edge passes through, to keep a large graph readable.",
+      "capabilities": [],
+      "data_inputs": [{ "id": "value", "type": "T" }],
+      "data_outputs": [{ "id": "value", "type": "T" }],
+      "editor_only": true
+    },
+    {
+      "id": "flow.reroute_exec",
+      "version": 1,
+      "title": "Reroute (execution)",
+      "description": "A point that an execution edge passes through, to keep a large graph readable.",
       "capabilities": [],
       "exec": { "inputs": ["in"], "outputs": ["then"] },
-      "data_inputs": [{ "id": "value", "type": "T", "optional": true }],
-      "data_outputs": [{ "id": "value", "type": "T" }],
-      "config_schema": {
-        "type": "object",
-        "properties": { "kind": { "enum": ["exec", "data"] } },
-        "required": ["kind"],
-        "additionalProperties": false
-      },
+      "data_inputs": [],
+      "data_outputs": [],
       "editor_only": true
     }
   ]

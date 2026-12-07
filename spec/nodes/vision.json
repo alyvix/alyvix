@@ -67,7 +67,32 @@
           "type": "measure"
         }
       ],
-      "dynamic_pins": "vision_components_as_outputs",
+      "dynamic_pins": [
+        {
+          "as": "data_outputs",
+          "from": "config_items",
+          "config": "components",
+          "skip": 1,
+          "id": "{id}_rect",
+          "type": "rect"
+        },
+        {
+          "as": "data_outputs",
+          "from": "config_items",
+          "config": "components",
+          "skip": 1,
+          "id": "{id}_point",
+          "type": "point"
+        },
+        {
+          "as": "data_outputs",
+          "from": "config_items",
+          "config": "components",
+          "skip": 1,
+          "id": "{id}_text",
+          "type": "string"
+        }
+      ],
       "config_schema": {
         "type": "object",
         "properties": {
@@ -79,7 +104,9 @@
               "properties": {
                 "id": {
                   "type": "string",
-                  "description": "Stable id; pins of single subs are tied to it."
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                  "maxLength": 48,
+                  "description": "Stable id, different for each component. A sub has the outputs <id>_rect, <id>_point and <id>_text; the text is empty when the sub is not a text."
                 },
                 "name": {
                   "type": "string"

@@ -1,0 +1,93 @@
+{
+  "format": 1,
+  "settings": {
+    "browser": {
+      "engine": "chromium",
+      "viewport": { "width": 1280, "height": 800 },
+      "device_scale_factor": 1,
+      "locale": "en-US"
+    },
+    "screenshots": { "on_success": false, "on_failure": true, "definition": true },
+    "artifacts": { "video": "on_failure", "network_log": "on_failure", "diagnostic_trace": "off" },
+    "measures": { "default_detail": "basic", "timing_source": "browser", "declared_from_code": true }
+  },
+  "parameters": [
+    { "name": "user", "type": "string" },
+    { "name": "password", "type": "secret" }
+  ],
+  "variables": [{ "name": "total", "type": "float", "default": 0 }],
+  "graphs": {
+    "main": {
+      "nodes": [
+        { "id": "start", "type": "flow.start" },
+        { "id": "list", "type": "data.make_list", "config": { "count": 3 } },
+        { "id": "empty_list", "type": "data.make_list", "config": { "count": 0 } },
+        { "id": "map", "type": "data.make_map", "config": { "keys": ["host", "port number"] } },
+        {
+          "id": "format",
+          "type": "string.format",
+          "inputs": { "template": { "value": "Order ${order_id} of ${customer}: ${order_id}, ${ no }, $${x}" } }
+        },
+        { "id": "format_of_parameter", "type": "string.format", "inputs": { "template": { "param": "user" } } },
+        { "id": "concat", "type": "string.concat", "config": { "count": 2 } },
+        { "id": "call", "type": "flow.call_function", "config": { "function": "login" } },
+        { "id": "call_of_nothing", "type": "flow.call_function", "config": { "function": "nowhere" } },
+        { "id": "switch", "type": "flow.switch", "config": { "cases": ["red", "green"] } },
+        { "id": "sequence", "type": "flow.sequence", "config": { "count": 2 } },
+        {
+          "id": "vision",
+          "type": "vision.object",
+          "config": {
+            "components": [
+              { "id": "panel", "type": "rectangle", "rect": { "x": 10, "y": 10, "width": 300, "height": 200 } },
+              { "id": "logo", "type": "image", "rect": { "x": 20, "y": 20, "width": 64, "height": 32 } },
+              { "id": "price", "type": "text", "rect": { "x": 200, "y": 150, "width": 80, "height": 20 } }
+            ]
+          }
+        },
+        {
+          "id": "code",
+          "type": "code.python",
+          "config": {
+            "inputs": [
+              { "id": "order_id", "type": "string" },
+              { "id": "retries", "type": "integer", "optional": true }
+            ],
+            "outputs": [
+              { "id": "total", "type": "float" },
+              { "id": "lines", "type": "list<string>" }
+            ]
+          }
+        },
+        { "id": "get_total", "type": "data.get_variable", "config": { "variable": "total" } },
+        { "id": "set_total", "type": "data.set_variable", "config": { "variable": "total" } },
+        { "id": "get_nothing", "type": "data.get_variable", "config": { "variable": "nowhere" } },
+        { "id": "get_user", "type": "data.get_parameter", "config": { "parameter": "user" } },
+        { "id": "get_password", "type": "data.get_parameter", "config": { "parameter": "password" } },
+        { "id": "literal", "type": "data.literal", "config": { "type": "list<integer>", "value": [1, 2] } },
+        { "id": "reroute", "type": "flow.reroute" },
+        { "id": "reroute_exec", "type": "flow.reroute_exec" }
+      ],
+      "edges": []
+    },
+    "fail": { "nodes": [{ "id": "f1", "type": "flow.start" }], "edges": [] },
+    "exit": { "nodes": [{ "id": "e1", "type": "flow.start" }], "edges": [] }
+  },
+  "functions": {
+    "login": {
+      "name": "Log in",
+      "inputs": [
+        { "id": "user", "type": "string" },
+        { "id": "attempts", "type": "integer" }
+      ],
+      "outputs": [{ "id": "ok", "type": "boolean" }],
+      "variables": [{ "name": "total", "type": "integer", "default": 0 }],
+      "nodes": [
+        { "id": "entry", "type": "flow.function_entry" },
+        { "id": "get_total", "type": "data.get_variable", "config": { "variable": "total" } },
+        { "id": "done", "type": "flow.return" }
+      ],
+      "edges": []
+    }
+  }
+}

@@ -74,6 +74,94 @@
       "then": { "required": ["values"] },
       "else": { "properties": { "values": false } }
     },
+    "typeBinding": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "variable: the type of the variable whose name is in the config property (a variable of the function that holds the node, else of the test case). parameter: the type of the parameter of the test case whose name is in the config property. config: the config property holds the type itself.",
+          "enum": ["variable", "parameter", "config"]
+        },
+        "config": { "description": "Name of a property of the node config.", "type": "string" }
+      },
+      "required": ["from", "config"],
+      "additionalProperties": false
+    },
+    "dynamicPinRule": {
+      "description": "Pins of a node that come from the test case. A rule that finds nothing (a missing config property, a function that does not exist) gives no pin. A pin of a rule must not have the id of another pin of the same side.",
+      "type": "object",
+      "properties": {
+        "as": {
+          "description": "The side of the node that gets the pins.",
+          "enum": ["data_inputs", "data_outputs", "exec_outputs"]
+        },
+        "from": {
+          "description": "config_count: the config property is a whole number N; one pin for each index from 0 to N - 1. config_items: the config property is a list; one pin for each item after the first `skip` items. config_pins: the config property is a list of pin definitions (id, type, optional description and optional flag); the pins are those. function_inputs, function_outputs: the inputs or outputs declared by a function: the one whose id is in the config property, or without `config` the function whose graph holds the node. template_names: one pin for each different ${name} in the literal value of the data input `input`, in the order of their first place; the id of the pin is the name. The input has no such pins when its value is not a literal.",
+          "enum": [
+            "config_count",
+            "config_items",
+            "config_pins",
+            "function_inputs",
+            "function_outputs",
+            "template_names"
+          ]
+        },
+        "config": { "description": "Name of a property of the node config.", "type": "string" },
+        "input": { "$ref": "common.schema.json#/$defs/identifier" },
+        "skip": { "type": "integer", "minimum": 1 },
+        "id": {
+          "description": "Id of each pin. {index} is the position from 0 (in the whole list, for config_items); {item} is the item of a list of strings; {name of a property} is that property of an item that is an object.",
+          "type": "string",
+          "pattern": "^[A-Za-z_{][A-Za-z0-9_{}]*$"
+        },
+        "title": {
+          "description": "Label of each pin, with the same places as `id`. Missing: the id.",
+          "type": "string",
+          "minLength": 1
+        },
+        "type": { "$ref": "#/$defs/pinType" }
+      },
+      "required": ["as", "from"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "from": { "enum": ["config_count", "config_items"] } } },
+          "then": { "required": ["config", "id"] },
+          "else": { "properties": { "id": false, "title": false } }
+        },
+        {
+          "if": { "properties": { "from": { "const": "config_items" } } },
+          "else": { "properties": { "skip": false } }
+        },
+        {
+          "if": { "properties": { "from": { "const": "config_pins" } } },
+          "then": { "required": ["config"] }
+        },
+        {
+          "if": { "properties": { "from": { "const": "template_names" } } },
+          "then": { "required": ["input"], "properties": { "as": { "const": "data_inputs" } } },
+          "else": { "properties": { "input": false } }
+        },
+        {
+          "if": {
+            "properties": { "from": { "enum": ["config_pins", "function_inputs", "function_outputs"] } }
+          },
+          "then": { "properties": { "type": false, "as": { "enum": ["data_inputs", "data_outputs"] } } }
+        },
+        {
+          "if": {
+            "properties": {
+              "from": { "enum": ["config_count", "config_items", "template_names"] },
+              "as": { "enum": ["data_inputs", "data_outputs"] }
+            }
+          },
+          "then": { "required": ["type"] }
+        },
+        {
+          "if": { "properties": { "as": { "const": "exec_outputs" } } },
+          "then": { "properties": { "type": false } }
+        }
+      ]
+    },
     "descriptor": {
       "type": "object",
       "properties": {
@@ -131,20 +219,17 @@
             "uniqueItems": true
           }
         },
+        "type_bindings": {
+          "description": "A type variable that the test case decides, not the connected pins.",
+          "type": "object",
+          "propertyNames": { "pattern": "^[A-Z]$" },
+          "additionalProperties": { "$ref": "#/$defs/typeBinding" }
+        },
         "dynamic_pins": {
-          "description": "Pins that are not listed here because they depend on the test case.",
-          "enum": [
-            "function_inputs_as_outputs",
-            "function_outputs_as_inputs",
-            "function_signature",
-            "code_signature",
-            "config_cases_as_exec_outputs",
-            "config_count_as_exec_outputs",
-            "config_count_as_inputs",
-            "config_keys_as_inputs",
-            "template_names_as_inputs",
-            "vision_components_as_outputs"
-          ]
+          "description": "Pins that are not listed above because they depend on the test case. Each rule gives pins of one side; the pins follow the listed ones, in the order of the rules.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/dynamicPinRule" },
+          "minItems": 1
         },
         "config_schema": {
           "description": "JSON Schema of the config object of the node: fixed settings that are not pins. Missing: the node has no config.",
