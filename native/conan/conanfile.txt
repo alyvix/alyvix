@@ -1,0 +1,73 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[requires]
+opencv/4.14.0
+tesseract/5.5.3
+
+[options]
+# Static libraries, linked into the one native module.
+opencv/*:shared=False
+tesseract/*:shared=False
+
+# OpenCV: only `core` and `imgproc`. `core` has no option; every other module that is on by
+# default is switched off, with every codec and back end.
+opencv/*:calib3d=False
+opencv/*:dnn=False
+opencv/*:features2d=False
+opencv/*:flann=False
+opencv/*:gapi=False
+opencv/*:highgui=False
+opencv/*:imgcodecs=False
+opencv/*:ml=False
+opencv/*:objdetect=False
+opencv/*:photo=False
+opencv/*:stitching=False
+opencv/*:video=False
+opencv/*:videoio=False
+opencv/*:with_eigen=False
+opencv/*:with_ffmpeg=False
+opencv/*:with_flatbuffers=False
+opencv/*:with_imgcodec_hdr=False
+opencv/*:with_imgcodec_pfm=False
+opencv/*:with_imgcodec_pxm=False
+opencv/*:with_imgcodec_sunraster=False
+opencv/*:with_jpeg=False
+opencv/*:with_jpeg2000=False
+opencv/*:with_msmf=False
+opencv/*:with_msmf_dxva=False
+opencv/*:with_openexr=False
+opencv/*:with_png=False
+opencv/*:with_protobuf=False
+opencv/*:with_quirc=False
+opencv/*:with_tesseract=False
+opencv/*:with_tiff=False
+opencv/*:with_wayland=False
+opencv/*:with_webp=False
+
+# Tesseract: the library only.
+tesseract/*:with_libarchive=False
+tesseract/*:with_libcurl=False
+tesseract/*:with_training=False
+
+# Leptonica: Tesseract gets pixels from memory, so no picture format is needed.
+leptonica/*:shared=False
+leptonica/*:with_gif=False
+leptonica/*:with_jpeg=False
+leptonica/*:with_openjpeg=False
+leptonica/*:with_png=False
+leptonica/*:with_tiff=False
+leptonica/*:with_webp=False
+leptonica/*:with_zlib=False
+
+# On Windows the Tesseract recipe always asks for the TIFF library. Nothing reads TIFF files
+# here, so it comes without its compression libraries.
+libtiff/*:shared=False
+libtiff/*:cxx=False
+libtiff/*:jbig=False
+libtiff/*:jpeg=False
+libtiff/*:libdeflate=False
+libtiff/*:lzma=False
+libtiff/*:webp=False
+libtiff/*:zlib=False
+libtiff/*:zstd=False

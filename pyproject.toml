@@ -48,6 +48,10 @@ dev = [
     "trustme==1.2.1",
     "types-jsonschema==4.26.0.20261006",
 ]
+# What the build of the vision kernels needs beside the compilers: see docs/native-build.md.
+native = [
+    "conan==2.35.0",
+]
 
 [tool.maturin]
 manifest-path = "native/crates/alyvix-py/Cargo.toml"

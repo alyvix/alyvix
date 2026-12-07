@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The C and C++ runtime is linked statically into the native module on Windows. With the DLL
+# runtime the module would need `msvcp140.dll` and `concrt140.dll`, which Python does not
+# bring. The build script of `alyvix-vision-sys` asks Conan for libraries built the same way.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -1,0 +1,15 @@
+{
+    "version": "0.5",
+    "requires": [
+        "zlib/1.3.1#b8bc2603263cf7eccbd6e17e66b0ed76%1733936244.862",
+        "tesseract/5.5.3#7638007b9990dae403e2616d41c31ba5%1793377314.295",
+        "opencv/4.14.0#fcdb917439f9a7b908e5b0f798deb33a%1794486069.49",
+        "libtiff/4.6.0#1979c297d270098f5adbb0974fb818d3%1736266116.64",
+        "leptonica/1.87.0#e7b999f77912d1efc51326480753f6f1%1778066844.466"
+    ],
+    "build_requires": [
+        "cmake/3.31.8#dd6e07c418afc4b30cb1c21584dccc49%1750223587.75"
+    ],
+    "python_requires": [],
+    "config_requires": []
+}

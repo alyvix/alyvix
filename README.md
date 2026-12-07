@@ -30,6 +30,7 @@ flowchart TB
         PY["alyvix-py: PyO3 bindings"]
         FORMAT["alyvix-format: test case and report archives"]
         IMGSTORE["alyvix-imgstore: screenshot store codec"]
+        VISIONSYS["alyvix-vision-sys: C++ kernels over OpenCV and Tesseract"]
     end
     SERVER["Alyvix server (other repository)"]
     LIBRARY["Browser library (Playwright) and its browsers"]
@@ -60,7 +61,8 @@ flowchart TB
 is planned and not written yet. The graph interpreter is Python; heavy work (archives, screenshot
 encoding, later vision and text reading) is Rust, reached through the single extension module
 `alyvix._native`, which releases the GIL during the long calls. The two format crates have no
-Python dependency because the server uses them too.*
+Python dependency because the server uses them too. `alyvix-vision-sys` is built and tested, and
+no other crate uses it yet; [docs/native-build.md](docs/native-build.md) says how it is built.*
 
 ```mermaid
 flowchart LR
@@ -707,6 +709,10 @@ temporary folder is removed at the end, also after an error.*
 - A stable Rust toolchain (edition 2024, Rust 1.85 or newer) with `rustfmt` and `clippy`
 - A C compiler (the build tools of Visual Studio on Windows, `gcc` or `clang` elsewhere): the
   WebP encoder, libwebp, is compiled from the sources that its crate brings
+- For the Rust checks of the whole workspace: a C++17 compiler, CMake and Conan 2, which build
+  the vision kernels with OpenCV and Tesseract (see
+  [docs/native-build.md](docs/native-build.md)). The installation of the Python package does
+  not need them yet
 - pip 25.1 or newer (for dependency groups)
 - For the web steps and their tests: the browser binaries, installed once for each user with
   `alyvix browsers install` (on Linux `alyvix browsers install --with-deps` also installs the
@@ -1019,10 +1025,16 @@ native/                    Cargo workspace
   crates/alyvix-format     test case and report archives (also used by the server)
   crates/alyvix-imgstore   screenshot store codec (also used by the server)
   crates/alyvix-py         PyO3 bindings: the alyvix._native module (archive.rs, store.rs)
+  crates/alyvix-vision-sys build script (Conan, the C++ kernels, link lines) and the C
+                           interface of the kernels as Rust declarations
+  cpp/alyvix_kernels/      C++ kernels over OpenCV and Tesseract, with a C interface
+  conan/                   conanfile.txt, conan.lock and the profiles of the five targets
   deny.toml                allowed licenses and advisory checks of the Rust dependencies
+.cargo/config.toml         static C runtime for the native code on Windows
 docs/                      browser-library-coverage.md: what of the browser library is reached, and how
+                           native-build.md: how the vision kernels and their libraries are built
 tests/                     Python tests
-.github/workflows/ci.yml   checks on Windows and Linux
+.github/workflows/ci.yml   checks on Windows and Linux; the Rust checks also on macOS
 ```
 
 ## Testing
@@ -1047,7 +1059,9 @@ machine (`tests/conftest.py`); they fail when the browser binaries are not insta
 
 The continuous integration runs the same commands on Windows and Linux, after it installed the
 browser with `alyvix browsers install`. It also builds a wheel, installs it alone in a new
-virtual environment and starts the command line from there.
+virtual environment and starts the command line from there. The Rust checks run on macOS too,
+and there and on the other two systems they also build the release profile, so the vision
+kernels and their libraries are built in both profiles on the three systems.
 
 ## License
 
