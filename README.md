@@ -42,6 +42,29 @@ encoding, later vision and text reading) is Rust, reached through the single ext
 too.*
 
 ```mermaid
+flowchart TB
+    CALLER["Caller: bytes of a file"]
+    subgraph format ["Crate alyvix-format"]
+        ARCHIVE["lib.rs: Archive, Kind, Limits, detect"]
+        CONTAINER["container.rs: strict ZIP reader, deterministic ZIP writer"]
+        PATHS["paths.rs: closed list of entry names"]
+        MANIFEST["manifest.rs: manifest.json, format version"]
+        HASH["hash.rs: canonical forms, logic and content hash"]
+    end
+    CALLER -->|"Archive::read, Archive::to_bytes"| ARCHIVE
+    ARCHIVE -->|"unpack and pack entries"| CONTAINER
+    ARCHIVE -->|"is this name allowed for this kind?"| PATHS
+    ARCHIVE -->|"parse and write manifests"| MANIFEST
+    ARCHIVE -->|"hashes, verify, seal"| HASH
+    MANIFEST -->|"SHA-256 values"| HASH
+```
+
+*The modules of `alyvix-format`. The crate works on bytes in memory and opens no file. The reader
+refuses everything that is not exactly an Alyvix archive (names outside the known list, links,
+entries that unpack to more than they declare); the writer gives the same bytes for the same
+content. The rules are in [spec/archive.md](spec/archive.md). `alyvix-imgstore` is still empty.*
+
+```mermaid
 flowchart LR
     SRC["Sources: alyvix/ and native/"]
     MATURIN["maturin (build backend)"]
@@ -106,9 +129,10 @@ native/                    Cargo workspace
   crates/alyvix-py         PyO3 bindings: the alyvix._native module
   deny.toml                allowed licenses and advisory checks of the Rust dependencies
 spec/                      the file formats, see spec/README.md
+  archive.md               the archive file: entries, refusals, writing, hashes
   schemas/                 JSON Schemas of the files inside a test case and a report archive
   nodes/                   descriptors of every node type
-  fixtures/                valid examples and documents that must be refused
+  fixtures/                valid examples, their archive files, and documents that must be refused
 tests/                     Python tests
 .github/workflows/ci.yml   checks on Windows and Linux
 ```

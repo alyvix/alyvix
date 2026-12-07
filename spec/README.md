@@ -12,6 +12,8 @@ schemas/     JSON Schemas (draft 2020-12) of every JSON file inside an Alyvix ar
 nodes/       the descriptor of every node type, one file for each category
 fixtures/    examples: valid test cases and reports, messages of a session, and documents that
              must be refused
+archive.md            the archive file: entries, what a reader refuses, how it is written,
+                      the two hashes of a test case
 session-protocol.md   how a host (editor, server) talks to the runtime process
 imgstore.md           the byte layout of the screenshot store (.axs)
 ```
@@ -19,7 +21,8 @@ imgstore.md           the byte layout of the screenshot store (.axs)
 ## Archives and schemas
 
 A test case and a report are ZIP archives with the extension `.alyvix`. The first entry,
-`mimetype`, says which of the two it is.
+`mimetype`, says which of the two it is. [archive.md](archive.md) has the rules of the container;
+the schemas describe the JSON files inside it.
 
 ```mermaid
 flowchart LR
@@ -178,26 +181,29 @@ fixtures/testcases/minimal/           the smallest valid test case: three empty 
 fixtures/testcases/portal_login/      the example of the format documentation
 fixtures/reports/portal_login_timeout/  a run of portal_login where the first step timed out
 fixtures/invalid/cases.json           documents that a schema must refuse, each with the reason
+fixtures/archives/                    the archive file of each fixture folder above
 ```
 
-A fixture is the content of an archive as a folder, so that a change can be read in a diff.
+A fixture is the content of an archive as a folder, so that a change can be read in a diff. The
+report folder holds the test case it ran under `testcase/`, as a report archive does. The
+`manifest.json` files hold the true hashes of their folder, and `fixtures/archives/` holds the
+archive that the writer makes from each folder ([archive.md](archive.md), "Fixtures").
 
-Two things are still missing from the fixtures and are added together with the code that produces
-them:
-
-- The hashes in the `manifest.json` files are zeros. They are replaced by the real values when the
-  archive writer exists.
-- `assets/screenshots/index.json` of `portal_login` names the store `definition.axs`, and the
-  report names a frame of `screenshots/run.axs`. The store files are added with the screenshot
-  codec. Two small stores that follow `imgstore.md` are already in `fixtures/imgstore/`.
+One thing is still missing from the fixtures and is added together with the code that produces
+it: `assets/screenshots/index.json` of `portal_login` names the store `definition.axs`, and the
+report names a frame of `screenshots/run.axs`. The store files are added with the screenshot
+codec. Two small stores that follow `imgstore.md` are already in `fixtures/imgstore/`.
 
 ## Checking
 
 ```sh
-pytest tests/test_spec_fixtures.py tests/test_spec_nodes.py
+pytest tests/test_spec_fixtures.py tests/test_spec_nodes.py tests/test_spec_archives.py
+cargo test --manifest-path native/Cargo.toml -p alyvix-format
 ```
 
 The first test checks that every schema is a valid schema, that every fixture is accepted, and that
 every document of `invalid/cases.json` is refused. The second checks that the descriptors follow
 their schema, that the catalog of the first release is complete, and that the nodes of the fixtures
-use only pins and settings their descriptor has.
+use only pins and settings their descriptor has. The third opens the archive files with the ZIP
+reader of Python. The tests of the crate check the hashes of the fixtures, the bytes of the archive
+files, and that hostile archives are refused.

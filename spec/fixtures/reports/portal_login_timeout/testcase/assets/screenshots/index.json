@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "screenshots": [
+    {
+      "id": "s0",
+      "store": "definition.axs",
+      "frame": 0,
+      "width": 1280,
+      "height": 800,
+      "captured_at": "2026-12-03T08:15:30.250Z",
+      "context": {
+        "viewport": { "width": 1280, "height": 800 },
+        "device_scale_factor": 1,
+        "browser_engine": "chromium",
+        "color_scheme": "light",
+        "locale": "en-US",
+        "operating_system": "windows",
+        "font_rendering": "directwrite"
+      }
+    }
+  ]
+}
