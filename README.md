@@ -418,6 +418,43 @@ flowchart LR
 *How a wheel is built. One wheel per platform works on every Python from 3.12 on, because the
 extension module uses the stable ABI.*
 
+```mermaid
+flowchart LR
+    HOST["Host: the editor or the server"]
+    subgraph session ["alyvix.session"]
+        PROTOCOL["protocol.py: read_message, write_message"]
+        SERVER["server.py: Server"]
+        RUNNER["runner.py: Run, RunOptions, Outcome"]
+    end
+    TESTCASE["testcase: load, save"]
+    CHECK["flow.check"]
+    INTERPRETER["flow.Interpreter"]
+    RECORDER["perf.SpanRecorder"]
+    WEB["web.WebSession"]
+    HOST -->|"commands, on the standard input"| PROTOCOL
+    PROTOCOL -->|"the body of each message"| SERVER
+    SERVER -->|"answers and events"| PROTOCOL
+    PROTOCOL -->|"messages, on the standard output"| HOST
+    SERVER -->|"load, save"| TESTCASE
+    SERVER -->|"validate"| CHECK
+    SERVER -->|"run: a thread calls Run.execute; stop, break: requests"| RUNNER
+    RUNNER -->|"a test case with problems does not run"| CHECK
+    RUNNER -->|"run, request_stop, request_break"| INTERPRETER
+    RUNNER -->|"closes the browser when the run is over"| WEB
+    INTERPRETER -->|"start and end of the run, of graphs and of nodes"| RECORDER
+    RECORDER -->|"span.started, span.finished, value.changed, log"| RUNNER
+    RUNNER -->|"run.started first, then the events of the recorder"| SERVER
+```
+
+*A session with a host (`alyvix session --stdio`). The messages are JSON-RPC 2.0 with a
+`Content-Length` header; their schemas, the states of a session and the error codes are in
+[alyvix/spec/session-protocol.md](alyvix/spec/session-protocol.md). The thread that reads the
+commands answers each of them at once. A run has a thread of its own, where its browser lives,
+and tells what happens in events; `run.finished` is always the last one. `Run` is also what the
+`alyvix run` command will use, without a host. This version serves `initialize`, `load`, `save`,
+`validate`, `run`, `stop`, `break` and `shutdown`; the commands of debugging, recording,
+inspecting and vision get the answer "method not found" until their versions come.*
+
 ## Getting started
 
 ### Requirements
@@ -457,6 +494,7 @@ alyvix --version
 python -m alyvix --version      # the same command
 alyvix browsers install         # the browser binaries: chromium, or the names that follow
 alyvix validate login.alyvix    # the problems of a test case file, and what it needs to run
+alyvix session --stdio          # the protocol of a host program, on standard input and output
 ```
 
 `alyvix validate` ends with the code 0 when the test case can run, 1 when it has problems (one
@@ -563,7 +601,7 @@ alyvix/                    Python package
   __main__.py              python -m alyvix
   _native.pyi              types of the extension module
   cli/                     the alyvix command: --version; a module for each command
-                           (browsers.py, validate.py)
+                           (browsers.py, validate.py, session.py)
   testcase/                load and save test case files; migrations.py: older formats and nodes
   flow/                    program.py, values.py, interpreter.py, postdominators.py, errors.py:
                            running the graphs; pins.py, validation.py: checking them before
@@ -571,6 +609,8 @@ alyvix/                    Python package
                            text.py, util.py, perf.py, web.py
   perf/                    recorder.py: the spans, values and log lines of a run
   web/                     session.py, actions.py, errors.py, browsers.py, timing.js: the browser
+  session/                 runner.py: one run of a test case; protocol.py, server.py: the
+                           protocol of a host program
   spec/                    the file formats, see alyvix/spec/README.md; inside the package
                            because the descriptors and the schemas are needed at run time
     __init__.py            descriptors, schemas, validator_for: reading them

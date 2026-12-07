@@ -1,0 +1,629 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""The session protocol server, driven as a host drives it: commands on a pipe, answers and
+events on another. Every message of the server is checked against the schemas of the protocol.
+"""
+
+import json
+import os
+import queue
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+import pytest
+from flows import START, document, graph, node
+from specs import FIXTURES, load_json, validator_for
+
+from alyvix import __version__, flow, testcase
+from alyvix.session import Server, protocol
+
+ARCHIVES = FIXTURES / "archives"
+PROTOCOL = "session-protocol.schema.json#/$defs/"
+# No answer of the server takes longer than this in a test.
+PATIENCE_S = 30.0
+HOST = {"name": "test-host", "version": "1.0"}
+RUN = {"trigger": "manual", "testcase_name": "example"}
+
+type Message = dict[str, Any]
+
+
+class Host:
+    """The host side of a session with a server on a thread of this process."""
+
+    def __init__(self) -> None:
+        commands_out, commands_in = os.pipe()
+        answers_out, answers_in = os.pipe()
+        self._commands = os.fdopen(commands_in, "wb")
+        self._answers = os.fdopen(answers_out, "rb")
+        self._server_reader = os.fdopen(commands_out, "rb")
+        self._server_writer = os.fdopen(answers_in, "wb")
+        self.exit_code: int | None = None
+        self.events: list[Message] = []
+        self._received: queue.Queue[Message | None] = queue.Queue()
+        self._methods: dict[int, str] = {}
+        self._next_id = 1
+        self._server = threading.Thread(target=self._serve, daemon=True)
+        self._reader = threading.Thread(target=self._read, daemon=True)
+        self._server.start()
+        self._reader.start()
+
+    def _serve(self) -> None:
+        self.exit_code = Server(self._server_reader, self._server_writer).serve()
+        self._server_writer.close()
+
+    def _read(self) -> None:
+        while (body := protocol.read_message(self._answers)) is not None:
+            self._received.put(json.loads(body))
+        self._received.put(None)
+
+    def send(self, method: str, params: Message | None = None) -> int:
+        request_id = self._next_id
+        self._next_id += 1
+        self._methods[request_id] = method
+        protocol.write_message(
+            self._commands,
+            {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params or {}},
+        )
+        return request_id
+
+    def send_bytes(self, data: bytes) -> None:
+        self._commands.write(data)
+        self._commands.flush()
+
+    def receive(self) -> Message:
+        """The next message of the server, checked against its schema."""
+        message = self._received.get(timeout=PATIENCE_S)
+        assert message is not None, "the server closed its side"
+        if "id" in message:
+            validator_for(PROTOCOL + "response").validate(message)
+            method = self._methods.get(message["id"])
+            if "result" in message and method is not None:
+                validator_for(f"{PROTOCOL}result:{method}").validate(message["result"])
+        else:
+            validator_for(PROTOCOL + "notification").validate(message)
+            validator_for(f"{PROTOCOL}event:{message['method']}").validate(message["params"])
+        return message
+
+    def answer(self, request_id: int) -> Message:
+        """The answer to a command; the events that come before it are kept in `events`."""
+        while True:
+            message = self.receive()
+            if message.get("id") == request_id:
+                return message
+            assert "id" not in message, message
+            self.events.append(message)
+
+    def call(self, method: str, params: Message | None = None) -> Message:
+        """The result of a command that must not fail."""
+        message = self.answer(self.send(method, params))
+        assert "result" in message, message
+        result: Message = message["result"]
+        return result
+
+    def refused(self, method: str, params: Message | None = None) -> tuple[int, str | None, str]:
+        """The error of a command that must fail: JSON-RPC code, name, message."""
+        error = self.answer(self.send(method, params))["error"]
+        return error["code"], error.get("data", {}).get("code"), error["message"]
+
+    def until(self, event: str) -> Message:
+        """The parameters of the next event with this name; the others are kept in `events`."""
+        while True:
+            message = self.receive()
+            assert "id" not in message, message
+            self.events.append(message)
+            if message["method"] == event:
+                params: Message = message["params"]
+                return params
+
+    def initialize(self) -> Message:
+        return self.call("initialize", {"protocol_version": 1, "host": HOST})
+
+    def ended(self) -> int | None:
+        """The exit code of the server once it is over; nothing more must come from it."""
+        self._server.join(PATIENCE_S)
+        assert self._received.get(timeout=PATIENCE_S) is None
+        return self.exit_code
+
+    def close(self) -> None:
+        self._commands.close()
+        self._server.join(PATIENCE_S)
+
+
+@pytest.fixture
+def host() -> Iterator[Host]:
+    made = Host()
+    yield made
+    made.close()
+
+
+def saved(tmp_path: Path, logic: Message, name: str = "example.alyvix") -> Path:
+    path = tmp_path / name
+    testcase.save(testcase.new(logic), path)
+    return path
+
+
+def names(events: list[Message]) -> list[str]:
+    return [event["method"] for event in events]
+
+
+def hello(message: str = "hello") -> Message:
+    return document(
+        graph([START, node("say", "util.log", inputs={"message": message})], ["start.then -> say"])
+    )
+
+
+def waiting() -> Message:
+    """A test case that waits for a minute, and says in its log which event graphs ran."""
+    return document(
+        graph(
+            [START, node("wait", "flow.delay", inputs={"duration": 60_000})], ["start.then -> wait"]
+        ),
+        fail=graph(
+            [START, node("failed", "util.log", inputs={"message": "fail ran"})],
+            ["start.then -> failed"],
+        ),
+        exit_=graph(
+            [START, node("left", "util.log", inputs={"message": "exit ran"})],
+            ["start.then -> left"],
+        ),
+    )
+
+
+def user_logs(events: list[Message]) -> list[str]:
+    return [
+        event["params"]["message"]
+        for event in events
+        if event["method"] == "log" and event["params"]["source"] == "user"
+    ]
+
+
+# The session ---------------------------------------------------------------------------------
+
+
+def test_initialize_tells_what_this_process_is(host: Host) -> None:
+    result = host.initialize()
+    assert result["protocol_version"] == 1
+    assert result["runtime_version"] == __version__
+    assert result["platform"] in ("windows", "linux", "macos")
+    assert result["capabilities"] == ["browser", "network", "filesystem"]
+    assert host.refused("initialize", {"protocol_version": 1, "host": HOST}) == (
+        -32000,
+        "wrong_state",
+        "The command is not allowed now.",
+    )
+
+
+def test_a_command_before_initialize_is_refused(host: Host) -> None:
+    assert host.refused("validate") == (
+        -32000,
+        "wrong_state",
+        "The first command of a session must be initialize.",
+    )
+    assert host.call("shutdown") == {}
+    assert host.ended() == 0
+
+
+def test_another_protocol_version_ends_the_session(host: Host) -> None:
+    assert host.refused("initialize", {"protocol_version": 2, "host": HOST}) == (
+        -32000,
+        "protocol_version_not_supported",
+        "This version of Alyvix speaks version 1 of the session protocol, not version 2.",
+    )
+    assert host.ended() == 0
+
+
+def test_the_session_ends_when_the_host_closes_its_side(host: Host) -> None:
+    host.initialize()
+    host.close()
+    assert host.ended() == 0
+
+
+def test_a_message_that_cannot_be_read_is_answered_without_an_id(host: Host) -> None:
+    host.initialize()
+    host.send_bytes(b"Content-Length: 5\r\n\r\n{nope")
+    assert host.receive() == {
+        "jsonrpc": "2.0",
+        "id": None,
+        "error": {"code": -32700, "message": "The message could not be read."},
+    }
+    # The session goes on: the body was not JSON, but the place of the next message is known.
+    assert host.refused("stop")[1] == "wrong_state"
+
+
+def test_a_stream_without_the_header_of_a_message_ends_the_session(host: Host) -> None:
+    host.send_bytes(b"hello\r\n\r\n")
+    assert host.receive()["error"]["code"] == -32700
+    assert host.ended() == 1
+
+
+def test_a_message_that_is_not_a_command_is_refused(host: Host) -> None:
+    host.initialize()
+    body = json.dumps({"jsonrpc": "2.0", "id": 7, "method": "validate"}).encode()
+    host.send_bytes(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    assert host.receive() == {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "error": {"code": -32600, "message": "The message is not a command of the protocol."},
+    }
+
+
+def test_a_command_the_protocol_does_not_have_and_one_of_a_later_version(host: Host) -> None:
+    host.initialize()
+    assert host.refused("dance") == (-32601, None, "The protocol has no such command.")
+    assert host.refused("pause") == (
+        -32601,
+        None,
+        "This version of Alyvix does not have this command yet.",
+    )
+
+
+def test_parameters_that_break_their_schema_are_refused_with_the_place(host: Host) -> None:
+    host.initialize()
+    assert host.refused("load", {"path": 3}) == (
+        -32602,
+        None,
+        "The parameters of the command are not valid, at: path.",
+    )
+    assert host.refused("stop", {"now": True}) == (
+        -32602,
+        None,
+        "The parameters of the command are not valid, at: the parameters.",
+    )
+
+
+def test_an_error_of_the_program_gives_a_safe_message(
+    host: Host, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken(_document: object) -> list[flow.Issue]:
+        raise RuntimeError("secret detail of the program")
+
+    host.initialize()
+    monkeypatch.setattr(flow, "check", broken)
+    assert host.refused("validate", {"testcase": hello()}) == (
+        -32000,
+        "internal_error",
+        "Something went wrong inside Alyvix.",
+    )
+    assert "secret detail of the program" in caplog.text
+    # The session goes on.
+    assert host.call("shutdown") == {}
+
+
+# Files ---------------------------------------------------------------------------------------
+
+
+def test_load_gives_the_documents_of_a_test_case(host: Host) -> None:
+    host.initialize()
+    result = host.call("load", {"path": str(ARCHIVES / "portal_login.alyvix")})
+    folder = FIXTURES / "testcases" / "portal_login"
+    assert result == {
+        "kind": "testcase",
+        "manifest": load_json(folder / "manifest.json"),
+        "testcase": load_json(folder / "testcase.json"),
+        "layout": load_json(folder / "layout.json"),
+        "screenshots": load_json(folder / "assets" / "screenshots" / "index.json"),
+        "code": {},
+        "problems": [],
+    }
+
+
+def test_load_lists_the_problems_and_gives_an_empty_layout_when_there_is_none(
+    host: Host, tmp_path: Path
+) -> None:
+    logic = document(graph([START, node("say", "util.log")]))
+    host.initialize()
+    result = host.call("load", {"path": str(saved(tmp_path, logic))})
+    assert result["layout"] == {"format": 1, "graphs": {}, "functions": {}}
+    assert result["problems"] == [
+        {
+            "severity": "error",
+            "code": "input_missing",
+            "message": "This input needs a value or an edge.",
+            "graph": "main",
+            "node": "say",
+            "pin": "message",
+        }
+    ]
+
+
+def test_load_refuses_a_file_it_cannot_use(host: Host, tmp_path: Path) -> None:
+    host.initialize()
+    assert host.refused("load", {"path": str(tmp_path / "missing.alyvix")}) == (
+        -32000,
+        "file_not_found",
+        "The file does not exist.",
+    )
+    assert host.refused("load", {"path": str(tmp_path)}) == (
+        -32000,
+        "file_not_readable",
+        "The file could not be read.",
+    )
+    garbage = tmp_path / "garbage.alyvix"
+    garbage.write_bytes(b"not an archive")
+    code, name, message = host.refused("load", {"path": str(garbage)})
+    assert (code, name) == (-32000, "archive_invalid")
+    assert message.startswith("The file cannot be used: ")
+    # Nothing was loaded.
+    assert host.refused("validate")[1:] == ("not_found", "No test case is loaded.")
+
+
+def test_save_writes_the_test_case_the_host_sends(host: Host, tmp_path: Path) -> None:
+    host.initialize()
+    loaded = host.call("load", {"path": str(ARCHIVES / "portal_login.alyvix")})
+    logic = loaded["testcase"]
+    logic["variables"].append({"name": "retries", "type": "integer", "default": 2})
+    path = tmp_path / "copy.alyvix"
+    code = {"code/n7.py": "def run(ctx):\n    return 1\n"}
+    result = host.call(
+        "save", {"path": str(path), "testcase": logic, "layout": loaded["layout"], "code": code}
+    )
+    written = testcase.load(path)
+    written.archive.verify()
+    assert written.logic == logic
+    assert written.layout == loaded["layout"]
+    assert written.archive.get("code/n7.py") == code["code/n7.py"].encode()
+    # The other entries of the loaded file are kept, and so is its identifier.
+    assert "assets/screenshots/definition.axs" in written.archive.paths()
+    assert result["manifest"]["testcase_id"] == loaded["manifest"]["testcase_id"]
+    assert result["manifest"]["logic_sha256"] != loaded["manifest"]["logic_sha256"]
+
+    # A code file that the host does not send any more is gone; a new identity on request.
+    again = host.call(
+        "save",
+        {
+            "path": str(path),
+            "testcase": logic,
+            "layout": loaded["layout"],
+            "code": {},
+            "new_identity": True,
+        },
+    )
+    written = testcase.load(path)
+    assert "code/n7.py" not in written.archive.paths()
+    assert "assets/screenshots/definition.axs" in written.archive.paths()
+    assert again["manifest"]["testcase_id"] != loaded["manifest"]["testcase_id"]
+    # The saved test case is the loaded one from now on.
+    assert host.call("validate")["problems"] == []
+
+
+def test_save_without_a_loaded_test_case_makes_a_new_file(host: Host, tmp_path: Path) -> None:
+    host.initialize()
+    path = tmp_path / "new.alyvix"
+    layout = {"format": 1, "graphs": {}, "functions": {}}
+    host.call("save", {"path": str(path), "testcase": hello(), "layout": layout, "code": {}})
+    assert testcase.load(path).logic == hello()
+    assert host.refused(
+        "save",
+        {
+            "path": str(tmp_path / "no" / "such" / "new.alyvix"),
+            "testcase": hello(),
+            "layout": layout,
+            "code": {},
+        },
+    ) == (-32000, "file_not_found", "The folder of the file does not exist.")
+
+
+def test_validate_checks_the_loaded_test_case_or_the_one_it_gets(host: Host) -> None:
+    host.initialize()
+    host.call("load", {"path": str(ARCHIVES / "portal_login.alyvix")})
+    assert host.call("validate") == {
+        "problems": [],
+        "required_capabilities": ["browser"],
+        "declared_measures": [],
+    }
+    edited = document(graph([START, node("say", "util.log")]))
+    result = host.call("validate", {"testcase": edited})
+    assert [problem["code"] for problem in result["problems"]] == ["input_missing"]
+    assert result["required_capabilities"] == []
+
+
+# Runs ----------------------------------------------------------------------------------------
+
+
+def test_a_run_answers_with_its_id_and_tells_what_happens_in_events(
+    host: Host, tmp_path: Path
+) -> None:
+    host.initialize()
+    loaded = host.call("load", {"path": str(saved(tmp_path, hello()))})
+    run_id = host.call("run", RUN)["run_id"]
+    # The answer comes before the first event of the run.
+    assert host.events == []
+    finished = host.until("run.finished")
+    assert finished["run_id"] == run_id
+    assert (finished["exit"], finished["state"]) == ("ok", 0)
+    assert "error_code" not in finished
+    assert "report_path" not in finished
+    assert names(host.events)[:2] == ["run.started", "span.started"]
+    assert names(host.events)[-1] == "run.finished"
+    started = host.events[0]["params"]
+    assert started["run_id"] == run_id
+    assert started["testcase_id"] == loaded["manifest"]["testcase_id"]
+    assert host.events[1]["params"]["kind"] == "run"
+    assert host.events[1]["params"]["name"] == "example"
+    assert user_logs(host.events) == ["hello"]
+    spans = [e["params"] for e in host.events if e["method"] == "span.finished"]
+    assert spans[-1]["kind"] == "run"
+    assert spans[-1]["duration_us"] == finished["duration_us"]
+
+    # The session is idle again: another run gets another id.
+    host.events.clear()
+    assert host.call("run", RUN)["run_id"] != run_id
+    assert host.until("run.finished")["exit"] == "ok"
+
+
+def test_a_run_takes_arguments_and_secrets(host: Host, tmp_path: Path) -> None:
+    logic = document(
+        graph(
+            [START, node("say", "util.log", inputs={"message": {"param": "greeting"}})],
+            ["start.then -> say"],
+        ),
+        parameters=[{"name": "greeting", "type": "string"}, {"name": "password", "type": "secret"}],
+    )
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, logic))})
+    secrets = {"password": "not-a-real-password"}
+    assert host.refused("run", {**RUN, "secrets": secrets}) == (
+        -32602,
+        None,
+        "The parameter 'greeting' has no value.",
+    )
+    host.call("run", {**RUN, "arguments": {"greeting": "good morning"}, "secrets": secrets})
+    assert host.until("run.finished")["exit"] == "ok"
+    assert user_logs(host.events) == ["good morning"]
+    assert "not-a-real-password" not in json.dumps(host.events)
+
+
+def test_a_test_case_with_problems_does_not_run(host: Host, tmp_path: Path) -> None:
+    host.initialize()
+    assert host.refused("run", RUN)[1:] == ("not_found", "No test case is loaded.")
+    logic = document(graph([START, node("say", "util.log")]))
+    host.call("load", {"path": str(saved(tmp_path, logic))})
+    error = host.answer(host.send("run", RUN))["error"]
+    assert error["message"] == "The test case has problems and cannot run."
+    assert error["data"]["code"] == "testcase_invalid"
+    assert [problem["code"] for problem in error["data"]["problems"]] == ["input_missing"]
+    assert host.refused("run", {**RUN, "until": {"graph": "main", "node": "say"}})[0] == -32602
+
+
+def test_a_failure_of_the_test_case_is_the_exit_of_the_run_not_an_error(
+    host: Host, tmp_path: Path
+) -> None:
+    logic = document(
+        graph(
+            [START, node("no", "flow.fail", inputs={"message": "It is not there."})],
+            ["start.then -> no"],
+        )
+    )
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, logic))})
+    host.call("run", RUN)
+    finished = host.until("run.finished")
+    assert (finished["exit"], finished["state"]) == ("failed", 3)
+    assert finished["error_message"] == "It is not there."
+    assert finished["error_code"]
+
+
+def test_stop_ends_a_run_and_the_exit_graph_still_runs(host: Host, tmp_path: Path) -> None:
+    host.initialize()
+    assert host.refused("stop")[1] == "wrong_state"
+    host.call("load", {"path": str(saved(tmp_path, waiting()))})
+    host.call("run", RUN)
+    assert host.refused("run", RUN)[1] == "wrong_state"
+    assert host.refused("load", {"path": "any.alyvix"})[1] == "wrong_state"
+    began = time.monotonic()
+    assert host.call("stop") == {}
+    host.until("run.finished")
+    assert time.monotonic() - began < 10
+    assert user_logs(host.events) == ["exit ran"]
+
+
+def test_break_ends_a_run_as_a_failure(host: Host, tmp_path: Path) -> None:
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, waiting()))})
+    host.call("run", RUN)
+    assert host.call("break") == {}
+    assert host.until("run.finished")["exit"] == "failed"
+    assert user_logs(host.events) == ["fail ran", "exit ran"]
+
+
+def test_shutdown_stops_the_run_and_ends_the_session(host: Host, tmp_path: Path) -> None:
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, waiting()))})
+    host.call("run", RUN)
+    assert host.call("shutdown") == {}
+    # The run was over before the answer.
+    assert names(host.events)[-1] == "run.finished"
+    assert host.ended() == 0
+
+
+def test_the_host_that_goes_away_stops_the_run(host: Host, tmp_path: Path) -> None:
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, waiting()))})
+    host.call("run", RUN)
+    began = time.monotonic()
+    host.close()
+    assert host.exit_code == 0
+    assert time.monotonic() - began < 10
+
+
+class _Page(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        body = b"<!doctype html><title>Home</title><h1>Welcome</h1>"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        """The test output stays clean."""
+
+
+def test_a_run_with_a_browser_works_on_the_thread_of_the_run(host: Host, tmp_path: Path) -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}/"
+        logic = document(
+            graph([START, node("open", "web.goto", inputs={"url": url})], ["start.then -> open"])
+        )
+        host.initialize()
+        host.call("load", {"path": str(saved(tmp_path, logic))})
+        # Two runs: each starts and closes its own browser.
+        for _ in range(2):
+            host.events.clear()
+            host.call("run", RUN)
+            assert host.until("run.finished")["exit"] == "ok"
+            opened = [
+                event["params"]
+                for event in host.events
+                if event["method"] == "span.finished" and event["params"]["kind"] == "node"
+            ]
+            assert [span["ref"]["node"] for span in opened] == ["open"]
+            assert opened[0]["timing_source"] == "browser"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_session_command_talks_on_the_standard_streams() -> None:
+    process = subprocess.Popen(
+        [sys.executable, "-m", "alyvix", "session", "--stdio"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert process.stdin is not None
+    assert process.stdout is not None
+    try:
+        for request_id, method, params in (
+            (1, "initialize", {"protocol_version": 1, "host": HOST}),
+            (2, "validate", {"testcase": hello()}),
+            (3, "shutdown", {}),
+        ):
+            protocol.write_message(
+                process.stdin,
+                {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params},
+            )
+        output, _ = process.communicate(timeout=PATIENCE_S)
+    finally:
+        process.kill()
+    assert process.returncode == 0
+    # Only messages of the protocol are on the standard output.
+    answers = []
+    while output:
+        header, _, rest = output.partition(b"\r\n\r\n")
+        length = int(header.removeprefix(b"Content-Length: "))
+        answers.append(json.loads(rest[:length]))
+        output = rest[length:]
+    assert [answer["id"] for answer in answers] == [1, 2, 3]
+    assert answers[0]["result"]["runtime_version"] == __version__
+    assert answers[1]["result"]["problems"] == []
+    assert answers[2]["result"] == {}

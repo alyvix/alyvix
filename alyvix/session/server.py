@@ -1,0 +1,470 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""The runtime side of the session protocol (alyvix/spec/session-protocol.md): a host sends
+commands on a byte stream and gets one answer for each, and the events of a run.
+
+The thread that calls `serve` reads and answers the commands. A run has a thread of its own,
+which sends the events; the browser of a run lives on that thread only.
+"""
+
+import json
+import logging
+import re
+import sys
+import threading
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import IO, Any, Final, cast
+from uuid import UUID, uuid4
+
+from jsonschema.exceptions import best_match
+
+from alyvix import __version__, flow, spec, testcase
+from alyvix._native import Archive
+from alyvix.session import protocol
+from alyvix.session.runner import CAPABILITIES, Run, RunOptions, RunRefused
+
+_LOG: Final = logging.getLogger(__name__)
+_SCHEMA: Final = "session-protocol.schema.json#/$defs/"
+# The commands of the protocol that this version does not have yet: debugging, recording,
+# inspecting and vision come with later versions.
+_LATER: Final = frozenset(
+    {
+        "debug",
+        "pause",
+        "resume",
+        "step_over",
+        "step_into",
+        "step_out",
+        "set_breakpoints",
+        "get_variables",
+        "set_variable",
+        "evaluate_pin",
+        "record.start",
+        "record.stop",
+        "inspect.start",
+        "inspect.stop",
+        "inspect.pick",
+        "inspect.test_locator",
+        "capture.screenshot",
+        "vision.test",
+    }
+)
+# The states where each command is allowed.
+_ALLOWED: Final[Mapping[str, frozenset[str]]] = {
+    "initialize": frozenset({"created"}),
+    "load": frozenset({"idle"}),
+    "save": frozenset({"idle"}),
+    "validate": frozenset({"idle", "running"}),
+    "run": frozenset({"idle"}),
+    "stop": frozenset({"running"}),
+    "break": frozenset({"running"}),
+    "shutdown": frozenset({"created", "idle", "running"}),
+}
+_CODE_FILE: Final = re.compile(r"code/(lib/)?[A-Za-z0-9_]+\.py")
+_MANIFEST: Final = "manifest.json"
+_SCREENSHOTS: Final = "assets/screenshots/index.json"
+_PLATFORMS: Final = {"win32": "windows", "darwin": "macos"}
+# How long `shutdown` waits for a run to end after it asked it to stop.
+_SHUTDOWN_WAIT_S: Final = 30.0
+_INTERNAL: Final = "Something went wrong inside Alyvix."
+
+type _Json = dict[str, Any]
+
+
+class _Refusal(Exception):
+    """A command that gets an error as its answer. `message` is safe to show to a user."""
+
+    def __init__(
+        self,
+        name: str | None,
+        message: str,
+        *,
+        code: int = protocol.RUNTIME_ERROR,
+        problems: Sequence[flow.Issue] = (),
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        # The stable name of an error of the runtime; None for a JSON-RPC error.
+        self.name = name
+        self.message = message
+        self.problems = problems
+
+
+class Server:
+    """One session with a host."""
+
+    def __init__(self, reader: IO[bytes], writer: IO[bytes]) -> None:
+        self._reader = reader
+        self._writer = writer
+        self._write_lock = threading.Lock()
+        self._writable = True
+        # Guards the three fields below: the thread of a run changes them when it ends.
+        self._state_lock = threading.Lock()
+        self._state = "created"
+        self._run: Run | None = None
+        self._thread: threading.Thread | None = None
+        self._case: testcase.Testcase | None = None
+        # What a command asks to do after its answer was sent.
+        self._after: Callable[[], None] | None = None
+        self._commands: Mapping[str, Callable[[_Json], _Json]] = {
+            "initialize": self._initialize,
+            "load": self._load,
+            "save": self._save,
+            "validate": self._validate,
+            "run": self._start_run,
+            "stop": self._stop,
+            "break": self._break,
+            "shutdown": self._shutdown,
+        }
+
+    def serve(self) -> int:
+        """Answer the commands until `shutdown`, or until the host closes its side. The exit
+        code of the process."""
+        while True:
+            try:
+                body = protocol.read_message(self._reader)
+            except protocol.FramingError:
+                self._answer(
+                    None,
+                    _Refusal(None, "The message could not be read.", code=protocol.PARSE_ERROR),
+                )
+                self._end_run()
+                return 1
+            if body is None:
+                # The host is gone without a shutdown.
+                self._end_run()
+                return 0
+            if not self._handle(body):
+                return 0
+
+    # Commands --------------------------------------------------------------------------------
+
+    def _handle(self, body: bytes) -> bool:
+        """Answer one message. False when the session is over."""
+        try:
+            message = json.loads(body)
+        except ValueError:
+            self._answer(
+                None, _Refusal(None, "The message could not be read.", code=protocol.PARSE_ERROR)
+            )
+            return True
+        if not spec.validator_for(_SCHEMA + "request").is_valid(message):
+            given = message.get("id") if isinstance(message, dict) else None
+            self._answer(
+                given if type(given) is int and given >= 1 else None,
+                _Refusal(
+                    None,
+                    "The message is not a command of the protocol.",
+                    code=protocol.INVALID_REQUEST,
+                ),
+            )
+            return True
+        request_id: int = message["id"]
+        method: str = message["method"]
+        params: _Json = message["params"]
+        try:
+            result = self._command(method, params)
+        except _Refusal as refusal:
+            self._answer(request_id, refusal)
+            # A host that speaks another version of the protocol cannot go on.
+            return refusal.name != "protocol_version_not_supported"
+        except Exception:
+            # The last safety net of a command: the details stay in the log of the program.
+            _LOG.exception("the command %s ended with an error of the program", method)
+            self._answer(request_id, _Refusal("internal_error", _INTERNAL))
+            return True
+        self._send({"jsonrpc": "2.0", "id": request_id, "result": result})
+        after, self._after = self._after, None
+        if after is not None:
+            after()
+        return method != "shutdown"
+
+    def _command(self, method: str, params: _Json) -> _Json:
+        handler = self._commands.get(method)
+        if handler is None:
+            raise _Refusal(
+                None,
+                "This version of Alyvix does not have this command yet."
+                if method in _LATER
+                else "The protocol has no such command.",
+                code=protocol.METHOD_NOT_FOUND,
+            )
+        error = best_match(spec.validator_for(f"{_SCHEMA}params:{method}").iter_errors(params))
+        if error is not None:
+            place = "/".join(str(step) for step in error.absolute_path) or "the parameters"
+            raise _Refusal(
+                None,
+                f"The parameters of the command are not valid, at: {place}.",
+                code=protocol.INVALID_PARAMS,
+            )
+        with self._state_lock:
+            state = self._state
+        if state not in _ALLOWED[method]:
+            raise _Refusal(
+                "wrong_state",
+                "The first command of a session must be initialize."
+                if state == "created"
+                else "The command is not allowed now.",
+            )
+        return handler(params)
+
+    def _initialize(self, params: _Json) -> _Json:
+        wanted = params["protocol_version"]
+        if wanted != protocol.PROTOCOL_VERSION:
+            raise _Refusal(
+                "protocol_version_not_supported",
+                f"This version of Alyvix speaks version {protocol.PROTOCOL_VERSION} of the "
+                f"session protocol, not version {wanted}.",
+            )
+        with self._state_lock:
+            self._state = "idle"
+        return {
+            "protocol_version": protocol.PROTOCOL_VERSION,
+            "runtime_version": __version__,
+            "platform": _PLATFORMS.get(sys.platform, "linux"),
+            "capabilities": list(CAPABILITIES),
+        }
+
+    def _load(self, params: _Json) -> _Json:
+        try:
+            case = testcase.load(Path(params["path"]))
+        except FileNotFoundError:
+            raise _Refusal("file_not_found", "The file does not exist.") from None
+        except OSError:
+            raise _Refusal("file_not_readable", "The file could not be read.") from None
+        except testcase.ArchiveError as error:
+            raise _archive_refusal(error) from None
+        archive = case.archive
+        result: _Json = {
+            "kind": "testcase",
+            "manifest": _document(archive, _MANIFEST),
+            "testcase": case.logic,
+            # A test case without a layout has no node placed yet.
+            "layout": case.layout
+            or {"format": case.manifest.format, "graphs": {}, "functions": {}},
+            "code": _code_files(archive),
+            "problems": _problems(flow.check(case.logic)),
+        }
+        if archive.get(_SCREENSHOTS) is not None:
+            result["screenshots"] = _document(archive, _SCREENSHOTS)
+        self._case = case
+        return result
+
+    def _save(self, params: _Json) -> _Json:
+        kept = self._case
+        if kept is None or params.get("new_identity", False):
+            # A new archive has a new identifier; it takes the other entries of the old one.
+            archive = Archive.new_testcase()
+            if kept is not None:
+                for entry in kept.archive.paths():
+                    data = kept.archive.get(entry)
+                    if entry != _MANIFEST and data is not None:
+                        archive.insert(entry, data)
+        else:
+            # A copy: the test case that is kept stays whole when the file cannot be written.
+            archive = Archive.read(kept.archive.to_bytes())
+        code: Mapping[str, str] = params["code"]
+        for entry in archive.paths():
+            if entry.startswith("code/") and entry not in code:
+                archive.remove(entry)
+        case = testcase.Testcase(archive, params["testcase"], params["layout"])
+        try:
+            for entry, text in code.items():
+                archive.insert(entry, text.encode())
+            testcase.save(case, Path(params["path"]))
+        except FileNotFoundError:
+            raise _Refusal("file_not_found", "The folder of the file does not exist.") from None
+        except OSError:
+            raise _Refusal("file_not_readable", "The file could not be written.") from None
+        except testcase.ArchiveError as error:
+            raise _archive_refusal(error) from None
+        self._case = case
+        return {"manifest": _document(archive, _MANIFEST)}
+
+    def _validate(self, params: _Json) -> _Json:
+        document: object = params.get("testcase")
+        if document is None:
+            document = self._loaded().logic
+        issues = flow.check(document)
+        # The graphs of a document that breaks its schema cannot be read.
+        readable = all(issue.code != "schema_invalid" for issue in issues)
+        return {
+            "problems": _problems(issues),
+            "required_capabilities": flow.capabilities(
+                cast("Mapping[str, Any]", document), spec.descriptors()
+            )
+            if readable
+            else [],
+            # shortcut: the measures declared in code are not read yet, the task of the code
+            # nodes (P2-11) fills this list.
+            "declared_measures": [],
+        }
+
+    def _start_run(self, params: _Json) -> _Json:
+        if "until" in params:
+            raise _Refusal(
+                None,
+                "This version of Alyvix cannot run up to a node yet.",
+                code=protocol.INVALID_PARAMS,
+            )
+        options = RunOptions(
+            testcase_name=params["testcase_name"],
+            trigger=params["trigger"],
+            arguments=params.get("arguments", {}),
+            secrets=params.get("secrets", {}),
+            headed=params.get("headed", False),
+            report_dir=Path(params["report_dir"]) if "report_dir" in params else None,
+        )
+        try:
+            run = Run(self._loaded(), options, _new_run_id(), self._event)
+        except RunRefused as refused:
+            if refused.code == "arguments_invalid":
+                raise _Refusal(None, refused.message, code=protocol.INVALID_PARAMS) from None
+            raise _Refusal(refused.code, refused.message, problems=refused.problems) from None
+        thread = threading.Thread(target=self._execute, args=(run,), name="alyvix-run", daemon=True)
+        with self._state_lock:
+            self._state, self._run, self._thread = "running", run, thread
+        # The answer with the run id goes out before the first event of the run.
+        self._after = thread.start
+        return {"run_id": str(run.run_id)}
+
+    def _stop(self, _params: _Json) -> _Json:
+        with self._state_lock:
+            run = self._run
+        if run is not None:
+            run.request_stop()
+        return {}
+
+    def _break(self, _params: _Json) -> _Json:
+        with self._state_lock:
+            run = self._run
+        if run is not None:
+            run.request_break()
+        return {}
+
+    def _shutdown(self, _params: _Json) -> _Json:
+        self._end_run()
+        return {}
+
+    # A run -----------------------------------------------------------------------------------
+
+    def _execute(self, run: Run) -> None:
+        """The thread of a run."""
+        finished: _Json
+        try:
+            outcome = run.execute()
+        except Exception:
+            # The last safety net of the thread: the host must always get `run.finished`.
+            _LOG.exception("the run ended with an error of the program")
+            finished = {
+                "run_id": str(run.run_id),
+                "exit": "failed",
+                "state": 3,
+                "duration_us": 0,
+                "error_code": "internal_error",
+                "error_message": _INTERNAL,
+            }
+        else:
+            finished = {
+                "run_id": str(outcome.run_id),
+                "exit": outcome.exit,
+                "state": outcome.state,
+                "duration_us": outcome.duration_us,
+            }
+            if outcome.error_code is not None:
+                finished["error_code"] = outcome.error_code
+                finished["error_message"] = outcome.error_message or ""
+            if outcome.report_path is not None:
+                finished["report_path"] = str(outcome.report_path)
+        with self._state_lock:
+            self._state, self._run = "idle", None
+        self._event("run.finished", finished)
+
+    def _end_run(self) -> None:
+        """Ask the run to stop, and wait for its end for a limited time. The thread of a run
+        that does not end in that time ends with the process."""
+        with self._state_lock:
+            run, thread = self._run, self._thread
+        if run is not None:
+            run.request_stop()
+        if thread is not None and thread.is_alive():
+            thread.join(_SHUTDOWN_WAIT_S)
+
+    def _loaded(self) -> testcase.Testcase:
+        if self._case is None:
+            raise _Refusal("not_found", "No test case is loaded.")
+        return self._case
+
+    # Messages --------------------------------------------------------------------------------
+
+    def _event(self, method: str, params: _Json) -> None:
+        self._send({"jsonrpc": "2.0", "method": method, "params": params})
+
+    def _answer(self, request_id: int | None, refusal: _Refusal) -> None:
+        error: _Json = {"code": refusal.code, "message": refusal.message}
+        if refusal.name is not None:
+            error["data"] = {"code": refusal.name}
+            if refusal.problems:
+                error["data"]["problems"] = _problems(refusal.problems)
+        self._send({"jsonrpc": "2.0", "id": request_id, "error": error})
+
+    def _send(self, message: _Json) -> None:
+        with self._write_lock:
+            if not self._writable:
+                return
+            try:
+                protocol.write_message(self._writer, message)
+            except OSError:
+                # The host closed its side: the reading loop ends the session.
+                self._writable = False
+                _LOG.warning("the host does not read the messages any more")
+
+
+def _new_run_id() -> UUID:
+    # shortcut: a random identifier; the time-ordered one of the native module takes its
+    # place when the report writer brings it (task P2-09).
+    return uuid4()
+
+
+def _problems(issues: Sequence[flow.Issue]) -> list[_Json]:
+    problems: list[_Json] = []
+    for issue in issues:
+        problem: _Json = {"severity": "error", "code": issue.code, "message": issue.message}
+        for key, value in (("graph", issue.graph), ("node", issue.node), ("pin", issue.pin)):
+            if value is not None:
+                problem[key] = value
+        problems.append(problem)
+    return problems
+
+
+def _archive_refusal(error: testcase.ArchiveError) -> _Refusal:
+    if error.kind == "newer_format":
+        return _Refusal("format_too_new", f"The file cannot be opened: {error}.")
+    return _Refusal("archive_invalid", f"The file cannot be used: {error}.")
+
+
+def _document(archive: Archive, path: str) -> _Json:
+    data = archive.get(path)
+    try:
+        document = json.loads(data) if data is not None else None
+    except ValueError:
+        document = None
+    if not isinstance(document, dict):
+        raise _Refusal("archive_invalid", "The file cannot be used: an entry is not valid JSON.")
+    return document
+
+
+def _code_files(archive: Archive) -> dict[str, str]:
+    files: dict[str, str] = {}
+    for path in archive.paths():
+        data = archive.get(path)
+        if data is not None and _CODE_FILE.fullmatch(path):
+            try:
+                files[path] = data.decode()
+            except UnicodeDecodeError:
+                raise _Refusal(
+                    "archive_invalid", "The file cannot be used: a code file is not text."
+                ) from None
+    return files
