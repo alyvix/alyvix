@@ -175,7 +175,8 @@
         "properties": {
           "count": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 256
           }
         },
         "required": [
@@ -215,6 +216,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 256,
             "uniqueItems": true
           }
         },
@@ -401,7 +403,8 @@
         "properties": {
           "count": {
             "type": "integer",
-            "minimum": 2
+            "minimum": 2,
+            "maximum": 256
           }
         },
         "required": [

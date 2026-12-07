@@ -192,7 +192,10 @@ A rule of `dynamic_pins` says which side gets the pins (`as`) and where they com
 | `template_names` | One pin for each different `${name}` in the literal value of the data input `input`, in the order of their first place; the id of the pin is the name | `string.format` |
 
 A rule that finds nothing gives no pin: a config property that is missing, a function that does
-not exist, a template that is not a literal. A `${name}` is a place only when the name is an
+not exist, a template that is not a literal. A rule gives at most 256 pins: the config schemas
+allow no larger count or list, and a program that lists pins stops there, so that a count of a
+billion in a file costs nothing. A pin whose id is not an identifier after its places are filled
+is left out. A `${name}` is a place only when the name is an
 identifier; there is no way to escape it. A pin that a rule gives must not have the id of another
 pin of the same side: the graph validation refuses such a node.
 

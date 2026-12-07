@@ -91,6 +91,7 @@
             "type": "array",
             "items": { "type": "string" },
             "minItems": 1,
+            "maxItems": 256,
             "uniqueItems": true
           }
         },
@@ -112,7 +113,7 @@
       ],
       "config_schema": {
         "type": "object",
-        "properties": { "count": { "type": "integer", "minimum": 2 } },
+        "properties": { "count": { "type": "integer", "minimum": 2, "maximum": 256 } },
         "required": ["count"],
         "additionalProperties": false
       }

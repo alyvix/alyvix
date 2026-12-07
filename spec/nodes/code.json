@@ -20,6 +20,7 @@
           "inputs": {
             "description": "The parameters of the function after ctx, as the editor read them from the file. The validation refuses a test case where they differ from the file.",
             "type": "array",
+            "maxItems": 256,
             "items": {
               "type": "object",
               "properties": {
@@ -38,6 +39,7 @@
           "outputs": {
             "description": "The names and types of the return annotation of the function.",
             "type": "array",
+            "maxItems": 256,
             "items": {
               "type": "object",
               "properties": {
