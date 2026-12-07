@@ -19,7 +19,7 @@ from typing import IO, Any, Final, cast
 
 from jsonschema.exceptions import best_match
 
-from alyvix import __version__, flow, spec, testcase
+from alyvix import __version__, flow, report, spec, testcase
 from alyvix._native import Archive
 from alyvix.session import protocol
 from alyvix.session.runner import CAPABILITIES, Run, RunOptions, RunRefused, new_run_id
@@ -64,6 +64,8 @@ _ALLOWED: Final[Mapping[str, frozenset[str]]] = {
 _CODE_FILE: Final = re.compile(r"code/(lib/)?[A-Za-z0-9_]+\.py")
 _MANIFEST: Final = "manifest.json"
 _SCREENSHOTS: Final = "assets/screenshots/index.json"
+# Where a report keeps the copy of the test case that ran.
+_IN_REPORT: Final = "testcase/"
 _PLATFORMS: Final = {"win32": "windows", "darwin": "macos"}
 # How long `shutdown` waits for a run to end after it asked it to stop.
 _SHUTDOWN_WAIT_S: Final = 30.0
@@ -227,27 +229,21 @@ class Server:
         }
 
     def _load(self, params: _Json) -> _Json:
+        path = Path(params["path"])
         try:
-            case = testcase.load(Path(params["path"]))
+            try:
+                case = testcase.load(path)
+            except testcase.ArchiveError as error:
+                if error.kind != "not_a_testcase":
+                    raise
+                return _report_content(report.read(path).archive)
         except FileNotFoundError:
             raise _Refusal("file_not_found", "The file does not exist.") from None
         except OSError:
             raise _Refusal("file_not_readable", "The file could not be read.") from None
         except testcase.ArchiveError as error:
             raise _archive_refusal(error) from None
-        archive = case.archive
-        result: _Json = {
-            "kind": "testcase",
-            "manifest": _document(archive, _MANIFEST),
-            "testcase": case.logic,
-            # A test case without a layout has no node placed yet.
-            "layout": case.layout
-            or {"format": case.manifest.format, "graphs": {}, "functions": {}},
-            "code": _code_files(archive),
-            "problems": _problems(flow.check(case.logic)),
-        }
-        if archive.get(_SCREENSHOTS) is not None:
-            result["screenshots"] = _document(archive, _SCREENSHOTS)
+        result = _content("testcase", case.archive, case.logic, case.layout)
         self._case = case
         return result
 
@@ -286,16 +282,13 @@ class Server:
         document: object = params.get("testcase")
         if document is None:
             document = self._loaded().logic
-        issues = flow.check(document)
-        # The graphs of a document that breaks its schema cannot be read.
-        readable = all(issue.code != "schema_invalid" for issue in issues)
         return {
-            "problems": _problems(issues),
+            "problems": _problems(flow.check(document)),
+            # The document follows its schema: `load`, `save` and the parameters of this
+            # command let no other in.
             "required_capabilities": flow.capabilities(
                 cast("Mapping[str, Any]", document), spec.descriptors()
-            )
-            if readable
-            else [],
+            ),
             # shortcut: the measures declared in code are not read yet, the task of the code
             # nodes (P2-11) fills this list.
             "declared_measures": [],
@@ -449,11 +442,54 @@ def _document(archive: Archive, path: str) -> _Json:
     return document
 
 
-def _code_files(archive: Archive) -> dict[str, str]:
+def _content(
+    kind: str, archive: Archive, logic: _Json, layout: _Json | None, prefix: str = ""
+) -> _Json:
+    """The answer to `load`. `prefix` is where the entries of the test case are in the archive."""
+    manifest = _document(archive, _MANIFEST)
+    result: _Json = {
+        "kind": kind,
+        "manifest": manifest,
+        "testcase": logic,
+        # A test case without a layout has no node placed yet.
+        "layout": layout or {"format": manifest["format"], "graphs": {}, "functions": {}},
+        "code": _code_files(archive, prefix),
+        "problems": _problems(flow.check(logic)),
+    }
+    if archive.get(prefix + _SCREENSHOTS) is not None:
+        result["screenshots"] = _document(archive, prefix + _SCREENSHOTS)
+    # A host gets only documents that follow their schema: it could not show the others.
+    error = best_match(spec.validator_for(_SCHEMA + "result:load").iter_errors(result))
+    if error is not None:
+        place = "/".join(str(step) for step in error.absolute_path)
+        raise _Refusal(
+            "archive_invalid",
+            f"The file cannot be used: it is not written as its format asks, at: {place}.",
+        )
+    return result
+
+
+def _report_content(archive: Archive) -> _Json:
+    """A report gives the test case that ran, to look at: the loaded test case stays the one
+    that `save` and `run` work on."""
+    # shortcut: the copy is given as it was stored, a report of an older format is not brought
+    # to the current one; do it when a second format exists.
+    layout = archive.get(_IN_REPORT + "layout.json")
+    return _content(
+        "report",
+        archive,
+        _document(archive, _IN_REPORT + "testcase.json"),
+        None if layout is None else _document(archive, _IN_REPORT + "layout.json"),
+        _IN_REPORT,
+    )
+
+
+def _code_files(archive: Archive, prefix: str = "") -> dict[str, str]:
     files: dict[str, str] = {}
-    for path in archive.paths():
-        data = archive.get(path)
-        if data is not None and _CODE_FILE.fullmatch(path):
+    for entry in archive.paths():
+        path = entry.removeprefix(prefix)
+        data = archive.get(entry)
+        if data is not None and entry.startswith(prefix) and _CODE_FILE.fullmatch(path):
             try:
                 files[path] = data.decode()
             except UnicodeDecodeError:

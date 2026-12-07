@@ -3,26 +3,26 @@
 
 """One run of a test case: what the `alyvix run` command and the `run` command of a session
 both do. The test case is validated and compiled, then the interpreter runs it with the
-recorder of the measures and a browser session; the browser is closed when the run is over.
+recorder of the measures and a browser session; the browser is closed when the run is over,
+and the report file is written when a folder for it was given.
 """
 
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from alyvix import flow, nodes, perf, spec, web
+from alyvix import flow, nodes, perf, report, spec, web
+from alyvix.report import new_run_id
 from alyvix.testcase import Testcase
 
+__all__ = ["CAPABILITIES", "Outcome", "Run", "RunOptions", "RunRefused", "new_run_id"]
+
+_LOG: Final = logging.getLogger(__name__)
 # What this process can give to the nodes of a test case.
 CAPABILITIES: Final = ("browser", "network", "filesystem")
-
-
-def new_run_id() -> UUID:
-    # shortcut: a random identifier; the time-ordered one of the native module takes its
-    # place when the report writer brings it (task P2-09).
-    return uuid4()
 
 
 class RunRefused(Exception):
@@ -41,8 +41,7 @@ class RunOptions:
     # The name of the test case in the report: the file name without extension, or the name
     # the server stores.
     testcase_name: str
-    # manual, schedule or editor.
-    trigger: str = "manual"
+    trigger: report.Trigger = "manual"
     # The values of the parameters as JSON gives them; the secret ones apart.
     arguments: Mapping[str, object] = field(default_factory=dict)
     secrets: Mapping[str, str] = field(default_factory=dict)
@@ -88,7 +87,8 @@ class Run:
                 f"This machine cannot give what the test case needs: {', '.join(missing)}.",
             )
         self.run_id = run_id
-        self._testcase_id = case.manifest.testcase_id
+        self._case = case
+        self._options = options
         self._emit = emit
         self._announced = False
         try:
@@ -120,6 +120,8 @@ class Run:
     def execute(self) -> Outcome:
         try:
             result = self._interpreter.run()
+            # A closed session does not know its browser any more.
+            browser = self._session.info()
         finally:
             self._session.close()
         recorder = self._recorder
@@ -131,8 +133,35 @@ class Run:
             duration_us=recorder.spans[0]["duration_us"],
             error_code=result.error_code,
             error_message=result.error_message,
-            report_path=None,
+            report_path=self._write_report(result, browser),
         )
+
+    def _write_report(
+        self, result: flow.RunResult, browser: Mapping[str, Any] | None
+    ) -> Path | None:
+        """The path of the report file; None when none was asked or it could not be written.
+        A run that ended keeps its exit also without its file."""
+        options = self._options
+        if options.report_dir is None:
+            return None
+        try:
+            options.report_dir.mkdir(parents=True, exist_ok=True)
+            return report.write(
+                self._case,
+                self._recorder,
+                result,
+                run_id=self.run_id,
+                name=options.testcase_name,
+                trigger=options.trigger,
+                arguments=options.arguments,
+                secrets=options.secrets,
+                browser=browser,
+                folder=options.report_dir,
+            )
+        except (OSError, report.ArchiveError):
+            _LOG.exception("the report file could not be written")
+            self._recorder.runtime_log("error", "The report file could not be written.")
+            return None
 
     def request_stop(self) -> None:
         """End the run; the `exit` graph still runs. Safe from any thread."""
@@ -152,7 +181,7 @@ class Run:
                 "run.started",
                 {
                     "run_id": str(self.run_id),
-                    "testcase_id": str(self._testcase_id),
+                    "testcase_id": str(self._case.manifest.testcase_id),
                     "started_at": flow.to_text(self._recorder.started_at),
                 },
             )

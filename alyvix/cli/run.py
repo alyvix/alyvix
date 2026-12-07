@@ -12,6 +12,7 @@ could read it: it comes from the parameters file, or it is asked at the terminal
 import argparse
 import getpass
 import json
+import logging
 import sys
 import threading
 from collections.abc import Mapping, Sequence
@@ -56,10 +57,17 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
         help="Where the report file is written. Without it: next to the test case.",
     )
     parser.add_argument("--headed", action="store_true", help="Show the browser window.")
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Print the technical log of the program on the standard error, to find a problem.",
+    )
     parser.set_defaults(handler=_run)
 
 
 def _run(arguments: argparse.Namespace) -> int:
+    if arguments.verbose:
+        logging.basicConfig(stream=sys.stderr, level=logging.INFO)
     file: Path = arguments.file
     case = load(file)
     if case is None:

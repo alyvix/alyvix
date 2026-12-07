@@ -5,6 +5,8 @@
 
 import _thread
 import json
+import subprocess
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -13,7 +15,7 @@ from uuid import UUID
 import pytest
 from flows import START, document, graph, node
 
-from alyvix import testcase
+from alyvix import report, testcase
 from alyvix.cli import main
 from alyvix.cli import run as run_command
 from alyvix.session import Outcome
@@ -52,8 +54,12 @@ def measured(**limits: int) -> dict[str, Any]:
 
 
 def lines(capsys: pytest.CaptureFixture[str]) -> list[list[str]]:
-    """The printed lines, each as its words."""
-    return [line.split() for line in capsys.readouterr().out.splitlines()]
+    """The printed lines, each as its words, without the line that names the report file."""
+    return [
+        line.split()
+        for line in capsys.readouterr().out.splitlines()
+        if not line.startswith("Report: ")
+    ]
 
 
 def test_a_run_prints_the_log_of_the_test_case_and_its_exit(
@@ -95,7 +101,7 @@ def test_a_failure_of_the_test_case_is_printed_with_its_code(
         )
     )
     assert main(["run", saved(tmp_path, logic)]) == 3
-    assert capsys.readouterr().out.splitlines()[-1] == "example: failed - It is not there. [gone]"
+    assert lines(capsys)[-1] == "example: failed - It is not there. [gone]".split()
 
 
 def test_a_test_case_that_cannot_run_ends_with_the_code_3(
@@ -184,7 +190,10 @@ def test_a_secret_is_refused_on_the_command_line_and_taken_from_the_file(
     values = tmp_path / "values.json"
     values.write_text(json.dumps({"password": "not-a-real-password"}), encoding="utf-8")
     assert main(["run", path, "--params-file", str(values)]) == 0
-    assert "not-a-real-password" not in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "not-a-real-password" not in out
+    written = report.read(Path(out.splitlines()[-1].removeprefix("Report: ")))
+    assert written.run["arguments"] == {"password": "***"}
     values.write_text(json.dumps({"password": 1234}), encoding="utf-8")
     assert main(["run", path, "--params-file", str(values)]) == 3
     assert capsys.readouterr().err == (
@@ -206,6 +215,45 @@ def test_a_secret_without_a_value_is_asked_at_the_terminal(
     assert main(["run", saved(tmp_path, says("hello", parameters=SECRET))]) == 0
     assert asked == ["Value of the secret parameter 'password': "]
     assert lines(capsys)[-1] == ["example:", "ok"]
+
+
+def test_the_report_is_written_next_to_the_test_case_or_where_asked(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = saved(tmp_path, says("hello"))
+    assert main(["run", path]) == 0
+    first = Path(capsys.readouterr().out.splitlines()[-1].removeprefix("Report: "))
+    assert first.parent == tmp_path
+    written = report.read(first)
+    assert (written.run["testcase_name"], written.run["trigger"]) == ("example", "manual")
+    assert (written.run["exit"], written.run["state"]) == ("ok", 0)
+
+    folder = tmp_path / "reports" / "today"
+    assert main(["run", path, "--output-dir", str(folder)]) == 0
+    second = Path(capsys.readouterr().out.splitlines()[-1].removeprefix("Report: "))
+    assert second.parent == folder
+    assert second.is_file()
+
+
+def test_a_report_that_cannot_be_written_is_told_without_the_details_of_the_program(
+    tmp_path: Path,
+) -> None:
+    path = saved(tmp_path, says("hello"))
+    # A file is where the folder of the reports should be.
+    command = [sys.executable, "-m", "alyvix", "run", path, "--output-dir", path]
+    done = subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
+    assert done.returncode == 0
+    assert done.stdout.splitlines()[-2:] == [
+        f"{'error':<12} {'':>10}  The report file could not be written.",
+        "example: ok",
+    ]
+    assert done.stderr == ""
+    # The details are for who asks for them.
+    done = subprocess.run(
+        [*command, "--verbose"], capture_output=True, text=True, check=False, timeout=60
+    )
+    assert done.returncode == 0
+    assert "the report file could not be written" in done.stderr
 
 
 class _Interrupted:

@@ -472,6 +472,7 @@ flowchart LR
     INTERPRETER["flow.Interpreter"]
     RECORDER["perf.SpanRecorder"]
     WEB["web.WebSession"]
+    REPORT["report: write, read"]
     HOST -->|"commands, on the standard input"| PROTOCOL
     PROTOCOL -->|"the body of each message"| SERVER
     SERVER -->|"answers and events"| PROTOCOL
@@ -481,7 +482,9 @@ flowchart LR
     SERVER -->|"run: a thread calls Run.execute; stop, break: requests"| RUNNER
     RUNNER -->|"a test case with problems does not run"| CHECK
     RUNNER -->|"run, request_stop, request_break"| INTERPRETER
-    RUNNER -->|"closes the browser when the run is over"| WEB
+    RUNNER -->|"info, then closes the browser when the run is over"| WEB
+    RUNNER -->|"write: the report file, when a folder was given"| REPORT
+    SERVER -->|"load of a report file: read"| REPORT
     INTERPRETER -->|"start and end of the run, of graphs and of nodes"| RECORDER
     RECORDER -->|"span.started, span.finished, value.changed, log"| RUNNER
     RUNNER -->|"run.started first, then the events of the recorder"| SERVER
@@ -491,7 +494,10 @@ flowchart LR
 `Content-Length` header; their schemas, the states of a session and the error codes are in
 [alyvix/spec/session-protocol.md](alyvix/spec/session-protocol.md). The thread that reads the
 commands answers each of them at once. A run has a thread of its own, where its browser lives,
-and tells what happens in events; `run.finished` is always the last one. `Run` is also what the
+and tells what happens in events; `run.finished` is always the last one, and it names the report
+file when the host gave a folder for it. A report that cannot be written does not change the exit
+of the run: the run log says so. `load` also opens a report file: it gives the test case that ran,
+only to look at, and the test case that the session keeps stays the same. `Run` is also what the
 `alyvix run` command uses, without a host. This version serves `initialize`, `load`, `save`,
 `validate`, `run`, `stop`, `break` and `shutdown`; the commands of debugging, recording,
 inspecting and vision get the answer "method not found" until their versions come.*
@@ -548,6 +554,11 @@ writes it: `5`, `true`, `[1, 2]`); `--params-file FILE` reads the values from a 
 The value of a secret parameter is never written on the command line: it comes from the
 parameters file, or the command asks for it at the terminal without showing it. `--headed`
 shows the browser window. Ctrl+C asks the run to stop: the `exit` graph still runs.
+
+Every run writes a report file, named after the test case and the start of the run, and the
+last line of the command names it. The file goes next to the test case, or into the folder of
+`--output-dir`, which is made when it does not exist. The technical log of the program is not
+printed; `--verbose` sends it to the standard error, to find a problem.
 
 `alyvix validate` ends with the code 0 when the test case can run, 1 when it has problems (one
 line for each: the graph, the node and the pin, the message, the code of the problem) and 2

@@ -117,6 +117,15 @@ The runtime keeps the test case it loaded. The editor works on the JSON it recei
 back with `save`, or with `validate` to check an edit that is not saved yet. A run always uses the
 last test case that was loaded or saved.
 
+`load` of a report file answers with `kind: "report"`, the manifest of the report and the test
+case that ran, as the report keeps it. A report is only looked at: the test case that the runtime
+keeps does not change. `load` answers only with documents that follow their schema; a file with
+another content is refused as `archive_invalid`.
+
+`run.finished` has `report_path` when the `run` command gave a `report_dir` and the file was
+written. A report that could not be written does not change the exit of the run: a `log` event of
+the runtime, with the level `error`, says so before `run.finished`.
+
 ## Events
 
 | Event | When |

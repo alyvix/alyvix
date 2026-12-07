@@ -16,13 +16,14 @@ from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 from flows import START, document, graph, node
 from specs import FIXTURES, load_json, validator_for
 
-from alyvix import __version__, flow, testcase
-from alyvix.session import Server, protocol
+from alyvix import __version__, flow, report, testcase, web
+from alyvix.session import Run, RunOptions, Server, new_run_id, protocol
 
 ARCHIVES = FIXTURES / "archives"
 PROTOCOL = "session-protocol.schema.json#/$defs/"
@@ -113,7 +114,12 @@ class Host:
         return error["code"], error.get("data", {}).get("code"), error["message"]
 
     def until(self, event: str) -> Message:
-        """The parameters of the next event with this name; the others are kept in `events`."""
+        """The parameters of the event with this name: one that came before the answer to a
+        command and is in `events`, or the next one. The others are kept in `events`."""
+        for message in self.events:
+            if message["method"] == event:
+                early: Message = message["params"]
+                return early
         while True:
             message = self.receive()
             assert "id" not in message, message
@@ -350,6 +356,13 @@ def test_load_refuses_a_file_it_cannot_use(host: Host, tmp_path: Path) -> None:
     code, name, message = host.refused("load", {"path": str(garbage)})
     assert (code, name) == (-32000, "archive_invalid")
     assert message.startswith("The file cannot be used: ")
+    # A document that breaks its schema: a host could not show it.
+    broken = saved(tmp_path, {"format": 1, "graphs": {}}, "broken.alyvix")
+    assert host.refused("load", {"path": str(broken)}) == (
+        -32000,
+        "archive_invalid",
+        "The file cannot be used: it is not written as its format asks, at: testcase.",
+    )
     # Nothing was loaded.
     assert host.refused("validate")[1:] == ("not_found", "No test case is loaded.")
 
@@ -399,6 +412,8 @@ def test_save_without_a_loaded_test_case_makes_a_new_file(host: Host, tmp_path: 
     layout = {"format": 1, "graphs": {}, "functions": {}}
     host.call("save", {"path": str(path), "testcase": hello(), "layout": layout, "code": {}})
     assert testcase.load(path).logic == hello()
+    # The saved test case is the loaded one from now on.
+    assert host.call("validate")["problems"] == []
     assert host.refused(
         "save",
         {
@@ -456,6 +471,71 @@ def test_a_run_answers_with_its_id_and_tells_what_happens_in_events(
     host.events.clear()
     assert host.call("run", RUN)["run_id"] != run_id
     assert host.until("run.finished")["exit"] == "ok"
+
+
+def test_a_run_writes_its_report_where_the_host_asks_and_load_reads_it(
+    host: Host, tmp_path: Path
+) -> None:
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, hello()))})
+    folder = tmp_path / "reports" / "today"
+    run_id = host.call("run", {**RUN, "trigger": "editor", "report_dir": str(folder)})["run_id"]
+    # Time-ordered identifiers: the server sorts the runs by them.
+    assert UUID(run_id).version == 7
+    path = Path(host.until("run.finished")["report_path"])
+    assert path.parent == folder
+    written = report.read(path)
+    assert (written.run["testcase_name"], written.run["trigger"]) == ("example", "editor")
+    assert written.run["exit"] == "ok"
+    assert "browser" not in written.run
+
+    loaded = host.call("load", {"path": str(path)})
+    assert loaded["kind"] == "report"
+    assert loaded["manifest"]["run_id"] == run_id
+    assert loaded["testcase"] == hello()
+    # A report is only looked at: the loaded test case is still the one that runs.
+    host.events.clear()
+    host.call("run", RUN)
+    assert host.until("run.finished")["exit"] == "ok"
+    assert user_logs(host.events) == ["hello"]
+
+
+def test_load_gives_the_test_case_inside_a_report(host: Host) -> None:
+    host.initialize()
+    result = host.call("load", {"path": str(ARCHIVES / "portal_login_timeout.report.alyvix")})
+    folder = FIXTURES / "reports" / "portal_login_timeout"
+    assert result["kind"] == "report"
+    assert result["manifest"] == load_json(folder / "manifest.json")
+    assert result["testcase"] == load_json(folder / "testcase" / "testcase.json")
+    assert result["layout"] == load_json(folder / "testcase" / "layout.json")
+    assert result["screenshots"] == load_json(
+        folder / "testcase" / "assets" / "screenshots" / "index.json"
+    )
+    assert result["problems"] == []
+    assert host.refused("validate")[1] == "not_found"
+
+
+def test_a_report_that_cannot_be_written_does_not_change_the_exit_of_the_run(
+    host: Host, tmp_path: Path
+) -> None:
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, hello()))})
+    # A file is where the folder of the reports should be.
+    host.call("run", {**RUN, "report_dir": str(tmp_path / "example.alyvix")})
+    finished = host.until("run.finished")
+    assert finished["exit"] == "ok"
+    assert "report_path" not in finished
+    told = [event["params"] for event in host.events if event["method"] == "log"]
+    assert (told[-1]["level"], told[-1]["source"]) == ("error", "runtime")
+    assert told[-1]["message"] == "The report file could not be written."
+
+
+def test_a_run_closes_its_browser_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    closed: list[web.WebSession] = []
+    monkeypatch.setattr(web.WebSession, "close", lambda session: closed.append(session))
+    run = Run(testcase.new(hello()), RunOptions("example"), new_run_id())
+    assert run.execute().exit == "ok"
+    assert len(closed) == 1
 
 
 def test_a_run_takes_arguments_and_secrets(host: Host, tmp_path: Path) -> None:
@@ -553,6 +633,21 @@ def test_the_host_that_goes_away_stops_the_run(host: Host, tmp_path: Path) -> No
     assert time.monotonic() - began < 10
 
 
+def test_a_stream_that_breaks_during_a_run_stops_the_run(host: Host, tmp_path: Path) -> None:
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, waiting()))})
+    host.call("run", RUN)
+    began = time.monotonic()
+    host.send_bytes(b"hello\r\n\r\n")
+    while "error" not in (message := host.receive()):
+        host.events.append(message)
+    assert message["error"]["code"] == -32700
+    host.until("run.finished")
+    assert user_logs(host.events) == ["exit ran"]
+    assert host.ended() == 1
+    assert time.monotonic() - began < 10
+
+
 class _Page(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         body = b"<!doctype html><title>Home</title><h1>Welcome</h1>"
@@ -579,8 +674,12 @@ def test_a_run_with_a_browser_works_on_the_thread_of_the_run(host: Host, tmp_pat
         # Two runs: each starts and closes its own browser.
         for _ in range(2):
             host.events.clear()
-            host.call("run", RUN)
-            assert host.until("run.finished")["exit"] == "ok"
+            host.call("run", {**RUN, "report_dir": str(tmp_path)})
+            finished = host.until("run.finished")
+            assert finished["exit"] == "ok"
+            # The report tells which browser ran.
+            browser = report.read(Path(finished["report_path"])).run["browser"]
+            assert (browser["engine"], browser["headless"]) == ("chromium", True)
             opened = [
                 event["params"]
                 for event in host.events
