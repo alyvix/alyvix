@@ -143,6 +143,8 @@ flowchart TB
         INTERPRETER["interpreter.py: Interpreter, NodeContext, Observer"]
         VALUES["values.py: convert, to_text, render, Secret"]
         POSTDOM["postdominators.py: postdominators, exec_outputs"]
+        VALIDATION["validation.py: validate, capabilities, Issue"]
+        PINS["pins.py: pins_of, parse_type"]
         ERRORS["errors.py: NodeFailure, NodeTimeout, ProgramError, signals"]
     end
     subgraph nodes ["alyvix.nodes"]
@@ -155,6 +157,7 @@ flowchart TB
         PERFNODES["perf.py: custom measures, get measure, assert"]
     end
     OBSERVER["Observer of the caller: measures, debugger, log"]
+    CALLER -->|"validate, before the test case is compiled"| VALIDATION
     CALLER -->|"compile_testcase"| PROGRAM
     CALLER -->|"builtin"| BUILTIN
     CALLER -->|"Interpreter.run, request_stop, request_break"| INTERPRETER
@@ -175,6 +178,9 @@ flowchart TB
     INTERPRETER -->|"type checks, templates"| VALUES
     INTERPRETER -->|"what certainly follows a node, once for each graph"| POSTDOM
     POSTDOM -->|"nodes and execution edges of a graph"| PROGRAM
+    POSTDOM -->|"execution outputs of a node"| PINS
+    VALIDATION -->|"pins of every node"| PINS
+    VALIDATION -->|"literals and defaults against their types"| VALUES
     PROGRAM -->|"defaults of variables and parameters"| VALUES
     FLOWNODES -->|"raise NodeFailure, BreakLoop, Return"| ERRORS
     INTERPRETER -->|"start and end of the run, of a graph, of a node; not_executed, variable_changed, log"| OBSERVER
@@ -190,6 +196,13 @@ execution of that node. The interpreter knows nothing about measures or debuggin
 `Observer` when the run, an event graph and a node start and end. What the observer gives back
 when a node ends becomes outputs of the node: this is how a measured node gets its `measure`
 output.*
+
+*Before a test case runs, `validate` checks what the schema of the file cannot say: node types
+and versions, the config of each node against the schema of its descriptor, pins, edges and
+their types, required inputs, literals, names of variables and parameters, recursion. Every
+problem is an `Issue` with a stable code, its place (graph, node, pin) and a message for the
+user. `pins.py` lists the pins of a node from its descriptor and the rules of dynamic pins;
+the editor has the same rules, and both are tested against `spec/fixtures/pins`.*
 
 ```mermaid
 flowchart TB
@@ -463,15 +476,19 @@ makes a test case with a new identifier, and `case.archive.verify()` checks that
 the manifest are those of the content.
 
 Running the graphs of a test case from Python (the `alyvix run` command, which will do these
-steps, is not written yet):
+steps, is not written yet). `descriptors` are the node descriptors of `spec/nodes`, by node
+type id:
 
 ```python
 from alyvix import flow, nodes
 
+for issue in flow.validate(case.logic, descriptors):  # an empty list when it can run
+    print(issue.code, issue.graph, issue.node, issue.pin, issue.message)
+print(flow.capabilities(case.logic, descriptors))  # ["browser"]: what the machine needs
 program = flow.compile_testcase(case.logic)  # flow.ProgramError when it cannot be run
 run = flow.Interpreter(
     program,
-    descriptors,  # the node descriptors of spec/nodes, by node type id
+    descriptors,
     nodes.builtin(),
     arguments={"base_url": "https://example.com"},
     secrets={"password": "..."},
@@ -542,7 +559,7 @@ alyvix/                    Python package
   cli/                     the alyvix command: --version, browsers install
   testcase/                load and save test case files; migrations.py: older formats and nodes
   flow/                    program.py, values.py, interpreter.py, postdominators.py, errors.py:
-                           running the graphs
+                           running the graphs; pins.py, validation.py: checking them before
   nodes/                   implementations of the node types: flow.py, data.py, numbers.py,
                            text.py, util.py, perf.py, web.py
   perf/                    recorder.py: the spans, values and log lines of a run

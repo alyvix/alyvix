@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The graph of a test case at run time: its program, its values and the interpreter."""
+"""The graph of a test case: its validation, its program, its values and the interpreter."""
 
 from alyvix.flow.errors import NodeFailure, NodeTimeout, ProgramError
 from alyvix.flow.interpreter import (
@@ -14,12 +14,14 @@ from alyvix.flow.interpreter import (
     RunResult,
 )
 from alyvix.flow.program import Graph, Pin, Program, compile_testcase
+from alyvix.flow.validation import Issue, capabilities, validate
 from alyvix.flow.values import Secret, TypeMismatch, convert, render, to_text
 
 __all__ = [
     "Graph",
     "Implementation",
     "Interpreter",
+    "Issue",
     "IterationKey",
     "NodeContext",
     "NodeFailure",
@@ -32,8 +34,10 @@ __all__ = [
     "RunResult",
     "Secret",
     "TypeMismatch",
+    "capabilities",
     "compile_testcase",
     "convert",
     "render",
     "to_text",
+    "validate",
 ]

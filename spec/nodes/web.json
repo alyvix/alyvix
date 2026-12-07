@@ -268,7 +268,7 @@
         },
         {
           "id": "value",
-          "type": "string"
+          "type": "T"
         },
         {
           "id": "sensitive",
@@ -277,6 +277,12 @@
           "description": "Mask the value in logs, reports and screenshots. A secret is always masked."
         }
       ],
+      "type_variables": {
+        "T": [
+          "string",
+          "secret"
+        ]
+      },
       "data_outputs": [
         {
           "id": "measure",
@@ -312,7 +318,7 @@
         },
         {
           "id": "value",
-          "type": "string"
+          "type": "T"
         },
         {
           "id": "delay_ms",
@@ -326,6 +332,12 @@
           "description": "Mask the value in logs, reports and screenshots. A secret is always masked."
         }
       ],
+      "type_variables": {
+        "T": [
+          "string",
+          "secret"
+        ]
+      },
       "data_outputs": [
         {
           "id": "measure",

@@ -1,0 +1,601 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""The validation of the graphs of a test case: what the schema of the file cannot say.
+
+`validate` takes a `testcase.json` document that already follows its schema, and the node
+descriptors. It gives every problem it finds, each with a stable code, the place and a
+message for the user. It never raises for a problem of the document.
+
+What is checked: node types and versions, the config of each node against the schema of its
+descriptor, pins, edges (ends, kind, one edge for an execution output, one source for a data
+input, types), required inputs, literals, the names that inputs and nodes use, the failure
+policy, recursion, circles of pure nodes.
+
+Not checked here, and so a failure at run time: `flow.break_loop` outside a loop, an output
+read before its node ran, and the signature of a `code.python` node against its file (the
+document alone does not hold the file).
+"""
+
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from typing import Any, Final
+
+from jsonschema import Draft202012Validator
+
+from alyvix.flow.pins import (
+    SCALAR_TYPES,
+    NodePin,
+    format_type,
+    is_type_variable,
+    parse_type,
+    pins_of,
+)
+from alyvix.flow.values import TEMPLATE_NAME, TypeMismatch, convert
+
+EVENT_GRAPHS: Final = ("main", "fail", "exit")
+_CALL: Final = "flow.call_function"
+_ENTRIES: Final = {False: "flow.start", True: "flow.function_entry"}
+_NORMAL_OUTPUTS: Final = ("then", "completed")
+
+type _Type = tuple[str | None, str]
+
+
+@dataclass(frozen=True)
+class Issue:
+    """One problem of a test case."""
+
+    code: str
+    message: str
+    # `main`, `fail`, `exit` or the id of a function; None for the test case as a whole.
+    graph: str | None = None
+    node: str | None = None
+    pin: str | None = None
+
+
+def validate(
+    testcase: Mapping[str, Any], descriptors: Mapping[str, Mapping[str, Any]]
+) -> list[Issue]:
+    """Every problem of the graphs of a test case; an empty list when it can run."""
+    issues = list(_names(testcase))
+    for name in EVENT_GRAPHS:
+        issues += _Graph(testcase, descriptors, name, testcase["graphs"][name], None).issues()
+    for name, function in testcase["functions"].items():
+        issues += _Graph(testcase, descriptors, name, function, function).issues()
+    issues += _recursion(testcase)
+    return issues
+
+
+def capabilities(
+    testcase: Mapping[str, Any], descriptors: Mapping[str, Mapping[str, Any]]
+) -> list[str]:
+    """What a machine needs to run the test case (`browser`, ...), sorted."""
+    found: set[str] = set()
+    for body in (*testcase["graphs"].values(), *testcase["functions"].values()):
+        for node in body["nodes"]:
+            found.update(descriptors.get(node["type"], {}).get("capabilities", []))
+    return sorted(found)
+
+
+def _names(testcase: Mapping[str, Any]) -> Iterator[Issue]:
+    for name in testcase["functions"]:
+        if name in EVENT_GRAPHS:
+            yield Issue(
+                "function_id_reserved",
+                f"A function cannot have the id '{name}': it is the name of an event graph.",
+                name,
+            )
+    for kind in ("parameters", "variables"):
+        yield from _repeated(testcase[kind], kind[:-1], None)
+    for name, function in testcase["functions"].items():
+        yield from _repeated(function.get("variables", []), "variable", name)
+    for item in testcase["variables"]:
+        yield from _default(item, "variable", None)
+    for item in testcase["parameters"]:
+        yield from _default(item, "parameter", None)
+    for name, function in testcase["functions"].items():
+        for item in function.get("variables", []):
+            yield from _default(item, "variable", name)
+
+
+def _repeated(items: list[Mapping[str, Any]], what: str, graph: str | None) -> Iterator[Issue]:
+    seen: set[str] = set()
+    for item in items:
+        if item["name"] in seen:
+            yield Issue(f"{what}_twice", f"Two {what}s have the name '{item['name']}'.", graph)
+        seen.add(item["name"])
+
+
+def _default(item: Mapping[str, Any], what: str, graph: str | None) -> Iterator[Issue]:
+    if "default" in item and not _is_literal(item["default"], item["type"]):
+        yield Issue(
+            f"{what}_default_invalid",
+            f"The default of the {what} '{item['name']}' is not a value of its type, "
+            f"{item['type']}.",
+            graph,
+        )
+
+
+def _recursion(testcase: Mapping[str, Any]) -> Iterator[Issue]:
+    """A function that calls itself, directly or through other functions."""
+    calls = {
+        name: {
+            str(node.get("config", {}).get("function"))
+            for node in function["nodes"]
+            if node["type"] == _CALL
+        }
+        for name, function in testcase["functions"].items()
+    }
+    for name in calls:
+        reached: set[str] = set()
+        pending = list(calls[name])
+        while pending:
+            other = pending.pop()
+            if other not in reached and other in calls:
+                reached.add(other)
+                pending += calls[other]
+        if name in reached:
+            yield Issue(
+                "recursion", "The function calls itself, directly or through another one.", name
+            )
+
+
+class _Graph:
+    """One event graph or function, with what the checks look up."""
+
+    def __init__(
+        self,
+        testcase: Mapping[str, Any],
+        descriptors: Mapping[str, Mapping[str, Any]],
+        name: str,
+        body: Mapping[str, Any],
+        function: Mapping[str, Any] | None,
+    ) -> None:
+        self._testcase = testcase
+        self._descriptors = descriptors
+        self._name = name
+        self._body = body
+        self._function = function
+        self._nodes: dict[str, Mapping[str, Any]] = {}
+        for node in body["nodes"]:
+            self._nodes.setdefault(node["id"], node)
+        # (node, True for an output, pin id) -> the pin.
+        self._pins: dict[tuple[str, bool, str], NodePin] = {}
+        for node in self._nodes.values():
+            descriptor = descriptors.get(node["type"])
+            if descriptor is not None:
+                for pin in pins_of(node, descriptor, testcase=testcase, function=function):
+                    self._pins[node["id"], pin.side.endswith("output"), pin.id] = pin
+        self._data_edges = [edge for edge in body["edges"] if edge["kind"] == "data"]
+
+    def _issue(
+        self, code: str, message: str, node: str | None = None, pin: str | None = None
+    ) -> Issue:
+        return Issue(code, message, self._name, node, pin)
+
+    def issues(self) -> Iterator[Issue]:
+        yield from self._structure()
+        for node in self._body["nodes"]:
+            descriptor = self._descriptors.get(node["type"])
+            if descriptor is None:
+                yield self._issue(
+                    "node_type_unknown",
+                    f"This program does not know the node type '{node['type']}'.",
+                    node["id"],
+                )
+            else:
+                yield from self._node(node, descriptor)
+        yield from self._edges()
+        yield from self._pure_circles()
+
+    # The graph as a whole --------------------------------------------------------------------
+
+    def _structure(self) -> Iterator[Issue]:
+        seen: set[str] = set()
+        for node in self._body["nodes"]:
+            if node["id"] in seen:
+                yield self._issue("node_twice", "Two nodes have this id.", node["id"])
+            seen.add(node["id"])
+        is_function = self._function is not None
+        entries = [n for n in self._body["nodes"] if n["type"] == _ENTRIES[is_function]]
+        if len(entries) != 1:
+            what = "Function entry" if is_function else "Start"
+            yield self._issue("entry_not_single", f"The graph needs exactly one {what} node.")
+        for node in self._body["nodes"]:
+            if node["type"] == _ENTRIES[not is_function]:
+                yield self._issue(
+                    "entry_misplaced",
+                    "This entry node belongs to the other kind of graph.",
+                    node["id"],
+                )
+            if node["type"] == "flow.return" and not is_function:
+                yield self._issue(
+                    "return_in_event_graph", "A Return node works only in a function.", node["id"]
+                )
+        grouped: set[str] = set()
+        for group in self._body.get("groups", []):
+            for node_id in group["nodes"]:
+                if node_id not in self._nodes:
+                    yield self._issue(
+                        "group_node_unknown",
+                        f"The group '{group['name']}' names a node that is not in the graph.",
+                        node_id,
+                    )
+                elif node_id in grouped:
+                    yield self._issue("node_in_two_groups", "The node is in two groups.", node_id)
+                grouped.add(node_id)
+
+    # Nodes -----------------------------------------------------------------------------------
+
+    def _node(self, node: Mapping[str, Any], descriptor: Mapping[str, Any]) -> Iterator[Issue]:
+        node_id = node["id"]
+        if node.get("version", 1) != descriptor["version"]:
+            yield self._issue(
+                "node_version_unknown",
+                "The node was saved with a version of its type that this program does not have.",
+                node_id,
+            )
+        schema = descriptor.get("config_schema")
+        if schema is not None:
+            for error in Draft202012Validator(schema).iter_errors(node.get("config", {})):
+                where = "/".join(str(step) for step in error.absolute_path) or "the settings"
+                yield self._issue(
+                    "config_invalid",
+                    f"The settings of the node are not valid, at: {where}.",
+                    node_id,
+                )
+        yield from self._dynamic_pins(node, descriptor)
+        outputs = (descriptor.get("exec") or {}).get("outputs", [])
+        if node.get("on_failure") == "continue" and not set(_NORMAL_OUTPUTS) & set(outputs):
+            yield self._issue(
+                "continue_without_output",
+                "The node cannot continue after a failure: it has no output to go on from.",
+                node_id,
+            )
+        if node["type"] == _CALL:
+            name = node.get("config", {}).get("function")
+            if name not in self._testcase["functions"]:
+                yield self._issue(
+                    "function_unknown", "The node calls a function that does not exist.", node_id
+                )
+        yield from self._inputs(node, descriptor)
+
+    def _dynamic_pins(
+        self, node: Mapping[str, Any], descriptor: Mapping[str, Any]
+    ) -> Iterator[Issue]:
+        """A pin that a rule gives must have a valid id that no other pin of its side has:
+        `pins_of` leaves such a pin out, so the lists differ."""
+        if not descriptor.get("dynamic_pins"):
+            return
+        # The same rules with ids that cannot clash tell how many pins there should be.
+        wanted = pins_of(
+            _indexed(node, descriptor), descriptor, testcase=self._testcase, function=self._function
+        )
+        found = pins_of(node, descriptor, testcase=self._testcase, function=self._function)
+        if len(found) != len(wanted):
+            yield self._issue(
+                "pin_id_invalid",
+                "Two pins of the node would have the same name, or a name is not valid.",
+                node["id"],
+            )
+
+    def _inputs(self, node: Mapping[str, Any], descriptor: Mapping[str, Any]) -> Iterator[Issue]:
+        node_id = node["id"]
+        listed = {pin["id"]: pin for pin in descriptor.get("data_inputs", [])}
+        fed = {edge["to"][1] for edge in self._data_edges if edge["to"][0] == node_id}
+        sources: Mapping[str, Mapping[str, Any]] = node.get("inputs", {})
+        from_template = any(
+            rule["from"] == "template_names" for rule in descriptor.get("dynamic_pins", [])
+        )
+        for pin_id, source in sources.items():
+            pin = self._pins.get((node_id, False, pin_id))
+            if pin is None or pin.type is None:
+                yield self._issue(
+                    "input_unknown", "The node has no data input with this name.", node_id, pin_id
+                )
+                continue
+            yield from self._source(node_id, pin, source)
+        for (owner, is_output, pin_id), pin in self._pins.items():
+            if owner != node_id or is_output or pin.type is None:
+                continue
+            declared = listed.get(pin_id, {})
+            if pin_id in fed or pin_id in sources:
+                continue
+            if "default" in declared or declared.get("optional"):
+                continue
+            if pin_id not in listed and from_template:
+                # A place of a template without a value stays in the text as it is written.
+                continue
+            yield self._issue(
+                "input_missing", "This input needs a value or an edge.", node_id, pin_id
+            )
+
+    def _source(self, node_id: str, pin: NodePin, source: Mapping[str, Any]) -> Iterator[Issue]:
+        if "value" in source:
+            wanted = self._resolved(node_id, pin.type or "", set())
+            limits = self._limits(node_id, wanted)
+            # A free type variable takes every value, unless the descriptor limits it.
+            if not is_type_variable(wanted[1]) or limits is not None:
+                allowed = [format_type(*one) for one in _concrete(wanted, limits)]
+                if not any(_is_literal(source["value"], one) for one in allowed):
+                    yield self._issue(
+                        "literal_invalid",
+                        f"The value of this input is not of its type, {' or '.join(allowed)}.",
+                        node_id,
+                        pin.id,
+                    )
+        elif "param" in source:
+            kind = _type_of(self._testcase["parameters"], source["param"])
+            if kind is None:
+                yield self._issue(
+                    "parameter_unknown",
+                    f"There is no parameter '{source['param']}'.",
+                    node_id,
+                    pin.id,
+                )
+            else:
+                yield from self._source_type(node_id, pin, kind)
+        elif "var" in source:
+            kind = self._variable_type(source["var"])
+            if kind is None:
+                yield self._issue(
+                    "variable_unknown", f"There is no variable '{source['var']}'.", node_id, pin.id
+                )
+            else:
+                yield from self._source_type(node_id, pin, kind)
+        elif "expr" in source:
+            # A template gives a text, or a secret when one of its names is a secret.
+            result = "string"
+            for name in dict.fromkeys(found[1] for found in TEMPLATE_NAME.finditer(source["expr"])):
+                kind = self._variable_type(name) or _type_of(self._testcase["parameters"], name)
+                if kind is None:
+                    yield self._issue(
+                        "name_unknown",
+                        f"The template names '{name}', which is not a variable or a parameter.",
+                        node_id,
+                        pin.id,
+                    )
+                elif kind == "secret":
+                    result = "secret"
+            yield from self._source_type(node_id, pin, result)
+
+    def _source_type(self, node_id: str, pin: NodePin, kind: str) -> Iterator[Issue]:
+        """A parameter, a variable or a template must fit the input that reads it."""
+        given = parse_type(kind)
+        wanted = self._resolved(node_id, pin.type or "", set())
+        limits = self._limits(node_id, wanted)
+        if not _fits(given, None, wanted, limits):
+            message = _mismatch(given, None, wanted, limits)
+            yield self._issue("input_type_mismatch", message, node_id, pin.id)
+
+    def _variable_type(self, name: str) -> str | None:
+        # A variable of the function hides one of the test case with the same name.
+        local = (self._function or {}).get("variables", [])
+        return _type_of(local, name) or _type_of(self._testcase["variables"], name)
+
+    # Edges -----------------------------------------------------------------------------------
+
+    def _edges(self) -> Iterator[Issue]:
+        taken: set[tuple[str, str, str]] = set()
+        for edge in self._body["edges"]:
+            (from_node, from_pin), (to_node, to_pin) = edge["from"], edge["to"]
+            source = self._pins.get((from_node, True, from_pin))
+            target = self._pins.get((to_node, False, to_pin))
+            if source is None or target is None:
+                missing_node = from_node if source is None else to_node
+                if (
+                    missing_node in self._nodes
+                    and self._nodes[missing_node]["type"] not in self._descriptors
+                ):
+                    # The node type is unknown: that is already reported.
+                    continue
+                yield self._issue(
+                    "edge_pin_unknown",
+                    "An edge is connected to a node or a pin that does not exist.",
+                    missing_node,
+                    from_pin if source is None else to_pin,
+                )
+                continue
+            is_exec = edge["kind"] == "exec"
+            if (source.type is None) != is_exec or (target.type is None) != is_exec:
+                yield self._issue(
+                    "edge_kind_mismatch",
+                    "An execution pin connects only to an execution pin, "
+                    "and a data pin only to a data pin.",
+                    to_node,
+                    to_pin,
+                )
+                continue
+            end = (
+                (edge["kind"], from_node, from_pin) if is_exec else (edge["kind"], to_node, to_pin)
+            )
+            if end in taken:
+                yield self._issue(
+                    "pin_full",
+                    "An execution output can have only one edge."
+                    if is_exec
+                    else "A data input can have only one source.",
+                    end[1],
+                    end[2],
+                )
+            taken.add(end)
+            if not is_exec:
+                yield from self._types(from_node, source, to_node, target)
+
+    def _types(
+        self, from_node: str, source: NodePin, to_node: str, target: NodePin
+    ) -> Iterator[Issue]:
+        given = self._resolved(from_node, source.type or "", set())
+        wanted = self._resolved(to_node, target.type or "", set())
+        given_limits = self._limits(from_node, given)
+        wanted_limits = self._limits(to_node, wanted)
+        if not _fits(given, given_limits, wanted, wanted_limits):
+            message = _mismatch(given, given_limits, wanted, wanted_limits)
+            yield self._issue("edge_type_mismatch", message, to_node, target.id)
+
+    def _limits(self, node_id: str, kind: _Type) -> list[str] | None:
+        if not is_type_variable(kind[1]):
+            return None
+        descriptor = self._descriptors.get(self._nodes[node_id]["type"], {})
+        limits: list[str] | None = descriptor.get("type_variables", {}).get(kind[1])
+        return limits
+
+    def _resolved(self, node_id: str, pin_type: str, visiting: set[str]) -> _Type:
+        """The type of a pin, with its type variable replaced by what the edges of the node
+        decide, when they decide it."""
+        container, element = parse_type(pin_type)
+        if not is_type_variable(element):
+            return container, element
+        bound = self._bound(node_id, element, visiting)
+        if bound is None:
+            return container, element
+        if container is None:
+            return bound
+        return (container, bound[1]) if bound[0] is None else (container, element)
+
+    def _bound(self, node_id: str, variable: str, visiting: set[str]) -> _Type | None:
+        """What the data edges of a node say about one of its type variables."""
+        if node_id in visiting:
+            return None
+        visiting.add(node_id)
+        for edge in self._data_edges:
+            for here, there, here_is_output in (
+                (edge["to"], edge["from"], False),
+                (edge["from"], edge["to"], True),
+            ):
+                if here[0] != node_id:
+                    continue
+                own = self._pins.get((node_id, here_is_output, here[1]))
+                other = self._pins.get((there[0], not here_is_output, there[1]))
+                if own is None or own.type is None or other is None or other.type is None:
+                    continue
+                own_type = parse_type(own.type)
+                if own_type[1] != variable:
+                    continue
+                other_type = self._resolved(there[0], other.type, visiting)
+                if is_type_variable(other_type[1]):
+                    continue
+                if own_type[0] is None:
+                    found = other_type
+                elif own_type[0] == other_type[0]:
+                    found = None, other_type[1]
+                else:
+                    continue
+                # An edge that gives a type the variable may not take decides nothing: the
+                # check of that edge reports it.
+                limits = self._limits(node_id, (None, variable))
+                if limits is None or found in [parse_type(limit) for limit in limits]:
+                    return found
+        return None
+
+    # Pure nodes ------------------------------------------------------------------------------
+
+    def _pure_circles(self) -> Iterator[Issue]:
+        """Pure nodes that read each other in a circle would never give a value."""
+        pure = {
+            node_id
+            for node_id, node in self._nodes.items()
+            if node["type"] in self._descriptors and not self._descriptors[node["type"]].get("exec")
+        }
+        reads: dict[str, set[str]] = {node_id: set() for node_id in pure}
+        for edge in self._data_edges:
+            if edge["to"][0] in pure and edge["from"][0] in pure:
+                reads[edge["to"][0]].add(edge["from"][0])
+        for node_id in sorted(pure):
+            reached: set[str] = set()
+            pending = list(reads[node_id])
+            while pending:
+                other = pending.pop()
+                if other not in reached:
+                    reached.add(other)
+                    pending += reads[other]
+            if node_id in reached:
+                yield self._issue(
+                    "data_circle", "The node reads its own result, through its inputs.", node_id
+                )
+
+
+def _indexed(node: Mapping[str, Any], descriptor: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The node with the names of its config lists replaced by names that are valid and
+    differ, so that every rule of dynamic pins gives all its pins."""
+    config = dict(node.get("config", {}))
+    for rule in descriptor.get("dynamic_pins", []):
+        items = config.get(rule.get("config", ""))
+        if rule["from"] == "config_items" and isinstance(items, list):
+            config[rule["config"]] = [
+                dict.fromkeys(item, f"n{index}") if isinstance(item, dict) else f"n{index}"
+                for index, item in enumerate(items)
+            ]
+        elif rule["from"] == "config_pins" and isinstance(items, list):
+            config[rule["config"]] = [
+                {**item, "id": f"n{index}"} if isinstance(item, dict) else item
+                for index, item in enumerate(items)
+            ]
+    return {**node, "config": config}
+
+
+def _type_of(items: list[Mapping[str, Any]], name: str) -> str | None:
+    return next((str(item["type"]) for item in items if item["name"] == name), None)
+
+
+def _is_literal(value: object, kind: str) -> bool:
+    try:
+        convert(value, kind, literal=True)
+    except TypeMismatch:
+        return False
+    return True
+
+
+def _mismatch(
+    given: _Type, given_limits: list[str] | None, wanted: _Type, wanted_limits: list[str] | None
+) -> str:
+    if given[1] == "secret":
+        return "A secret can become text only through the Reveal secret node."
+    return (
+        f"A value of type {_named(given, given_limits)} cannot go into an input of type "
+        f"{_named(wanted, wanted_limits)}."
+    )
+
+
+def _named(kind: _Type, limits: list[str] | None) -> str:
+    """A type for a message: a limited type variable is the types it may take."""
+    if limits is None:
+        return format_type(*kind)
+    return " or ".join(format_type(*one) for one in _concrete(kind, limits))
+
+
+def _concrete(kind: _Type, limits: list[str] | None) -> list[_Type]:
+    """The types a pin type can be: itself, or what its free type variable may take."""
+    container, element = kind
+    if not is_type_variable(element):
+        return [kind]
+    if limits is not None:
+        allowed = [parse_type(limit) for limit in limits]
+    else:
+        allowed = [(holder, scalar) for holder in ("list", "map", None) for scalar in SCALAR_TYPES]
+    if container is None:
+        return allowed
+    return [(container, scalar) for holder, scalar in allowed if holder is None]
+
+
+def _fits(
+    source: _Type, source_limits: list[str] | None, target: _Type, target_limits: list[str] | None
+) -> bool:
+    """Whether a value of the source type can go into an input of the target type."""
+    return any(
+        _fits_concrete(given, wanted)
+        for given in _concrete(source, source_limits)
+        for wanted in _concrete(target, target_limits)
+    )
+
+
+def _fits_concrete(source: _Type, target: _Type) -> bool:
+    if source == target:
+        return True
+    if source[1] == "secret":
+        return False
+    if (None, "any") in (source, target):
+        return True
+    if source[0] == target[0] and "any" in (source[1], target[1]):
+        return True
+    return (source, target) == ((None, "integer"), (None, "float"))
