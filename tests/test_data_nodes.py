@@ -552,15 +552,13 @@ def test_reveal_secret_takes_only_a_secret() -> None:
 
 
 def test_every_node_type_that_runs_has_an_implementation() -> None:
-    # perf.watch_request needs a browser: it comes with the web session.
+    # perf.watch_request comes with the details that a web node collects (its detail level).
     expected = {
         descriptor["id"]
-        for name in ("flow.json", "data.json", "util.json", "perf.json")
+        for name in ("flow.json", "data.json", "util.json", "perf.json", "web.json")
         for descriptor in load_json(NODES / name)["nodes"]
         if not descriptor.get("editor_only", False)
     } - {"perf.watch_request"}
-    # The first web node shows the way from a node to the browser; the others are not written.
-    expected.add("web.goto")
     implemented = set(builtin())
     assert sorted(expected - implemented) == []
     # And nothing is implemented that the editor never puts in a test case.

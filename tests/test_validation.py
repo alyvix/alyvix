@@ -335,11 +335,25 @@ CASES: list[tuple[str, dict[str, Any], list[tuple[str | None, ...]]]] = [
             node(
                 "a",
                 "web.fill",
-                inputs={"locator": {"value": {}}, "value": {"expr": "${password}"}},
+                inputs={
+                    "locator": {"value": {"strategy": "label", "name": "Password"}},
+                    "value": {"expr": "${password}"},
+                },
             ),
             parameters=[PASSWORD],
         ),
         [],
+    ),
+    (
+        "a locator that does not follow its schema",
+        case(
+            node(
+                "a",
+                "web.click",
+                inputs={"locator": {"value": {"strategy": "css", "selector": "#old-alias"}}},
+            )
+        ),
+        [("literal_invalid", "main", "a", "locator")],
     ),
 ]
 

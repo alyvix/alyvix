@@ -12,11 +12,12 @@ import math
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib import resources
 from typing import Any, Final, Literal, Protocol
 
 from playwright.sync_api import (
+    APIRequestContext,
     Browser,
     BrowserContext,
     BrowserType,
@@ -105,20 +106,75 @@ class WebSession:
         self._context: BrowserContext | None = None
         self._active: Page | None = None
         self._sandbox = True
+        # What a device preset adds to the settings: user agent, mobile, touch.
+        self._device: dict[str, Any] = {}
+        self._requests: APIRequestContext | None = None
+        # The version of the browser that ran, kept after it closes.
+        self._version: str | None = None
 
     @property
     def started(self) -> bool:
         return self._context is not None
+
+    def _playwright(self) -> Playwright:
+        """The browser library, started when it is first needed. Raises `Error`."""
+        if self._library is None:
+            use_browsers_dir()
+            self._library = sync_playwright().start()
+        return self._library
+
+    def emulate(
+        self,
+        *,
+        device: str | None = None,
+        locale: str | None = None,
+        timezone: str | None = None,
+        color_scheme: Literal["light", "dark"] | None = None,
+    ) -> None:
+        """Change the settings of the browser context. The browser library fixes them when
+        it makes the context, so they can change only before the browser starts.
+
+        Raises `WebFailure`.
+        """
+        if self._context is not None:
+            raise WebFailure(
+                "browser_started",
+                "The device, the language, the time zone and the colour scheme can change "
+                "only before the browser opens its first page.",
+            )
+        changes: dict[str, Any] = {}
+        if device is not None:
+            try:
+                preset = self._playwright().devices.get(device)
+            except Error as error:
+                raise _start_failure(error) from None
+            if preset is None:
+                raise WebFailure("device_unknown", "The browser does not know this device.")
+            changes.update(
+                width=preset["viewport"]["width"],
+                height=preset["viewport"]["height"],
+                device_scale_factor=float(preset["device_scale_factor"]),
+            )
+            self._device = {
+                key: preset[key]
+                for key in ("user_agent", "is_mobile", "has_touch")
+                if key in preset
+            }
+        if locale is not None:
+            changes["locale"] = locale
+        if timezone is not None:
+            changes["timezone"] = timezone
+        if color_scheme is not None:
+            changes["color_scheme"] = color_scheme
+        self._settings = replace(self._settings, **changes)
 
     def start(self) -> BrowserContext:
         """Start the browser, when it is not running yet."""
         if self._context is not None:
             return self._context
         settings = self._settings
-        use_browsers_dir()
         try:
-            self._library = sync_playwright().start()
-            launcher: BrowserType = getattr(self._library, settings.engine)
+            launcher: BrowserType = getattr(self._playwright(), settings.engine)
             self._browser = self._launch(launcher)
             context = self._browser.new_context(
                 viewport={"width": settings.width, "height": settings.height},
@@ -126,6 +182,7 @@ class WebSession:
                 locale=settings.locale,
                 timezone_id=settings.timezone,
                 color_scheme=settings.color_scheme,
+                **self._device,
             )
             context.add_init_script(_timing_script())
             context.on("page", self._opened)
@@ -133,8 +190,9 @@ class WebSession:
             self.close()
             raise _start_failure(error) from None
         self._context = context
+        self._version = self._browser.version
         mode = "headless" if settings.headless else "with a window"
-        self._tell("info", f"Browser started: {settings.engine} {self._browser.version}, {mode}.")
+        self._tell("info", f"Browser started: {settings.engine} {self._version}, {mode}.")
         return context
 
     def _launch(self, launcher: _Launcher) -> Browser:
@@ -155,13 +213,14 @@ class WebSession:
         return browser
 
     def info(self) -> dict[str, Any] | None:
-        """The browser of the run as `run.json` stores it; None when it never started."""
-        if self._browser is None:
+        """The browser of the run as `run.json` stores it, also after it was closed; None
+        when it never started."""
+        if self._version is None:
             return None
         settings = self._settings
         return {
             "engine": settings.engine,
-            "version": self._browser.version,
+            "version": self._version,
             "headless": settings.headless,
             "viewport": {"width": settings.width, "height": settings.height},
             "device_scale_factor": settings.device_scale_factor,
@@ -195,19 +254,56 @@ class WebSession:
         """Make an open page the current one."""
         self._active = page
 
+    def new_page(self) -> Page:
+        """Open a new page and make it the current one."""
+        context = self.start()
+        try:
+            self._active = context.new_page()
+        except Error as error:
+            raise _failure(error) from None
+        return self._active
+
+    def close_page(self) -> None:
+        """Close the current page; the last open page becomes the current one. Nothing
+        happens when no page is open."""
+        if self._context is None:
+            return
+        try:
+            live = self.pages()
+            if not live:
+                return
+            current = self._active
+            page = current if current is not None and not current.is_closed() else live[-1]
+            self._active = None
+            page.close()
+        except Error as error:
+            raise _failure(error) from None
+
+    def requests(self) -> APIRequestContext:
+        """The HTTP client of the run, apart from the browser: it has cookies of its own."""
+        if self._requests is None:
+            try:
+                self._requests = self._playwright().request.new_context()
+            except Error as error:
+                raise _start_failure(error) from None
+        return self._requests
+
     def _opened(self, page: Page) -> None:
         # A new tab or window, also one that the page opened: the flow goes on there.
         self._active = page
 
     # Timing ----------------------------------------------------------------------------------
 
-    def timed[T](self, action: Callable[[Page], T], *, until: str = "") -> tuple[T, Timing]:
+    def timed[T](
+        self, action: Callable[[Page], T], *, until: str = "", private: bool = False
+    ) -> tuple[T, Timing]:
         """Run an action on the current page and measure it.
 
         `until` is the event a navigation of the action waits for (`domcontentloaded`,
         `load`): when the action ends in a new document, the measure is the time of that
         document until this event. Without it, or for another event, the measure ends when
-        the action is over.
+        the action is over. `private` keeps what the library says about the action out of
+        the log, but its first line: the rest repeats the values the action was given.
 
         Raises `WebTimeout` or `WebFailure`.
         """
@@ -217,12 +313,12 @@ class WebSession:
         try:
             result = action(page)
         except LibraryTimeout as error:
-            _LOG.info("a step in the browser timed out: %s", error.message)
+            _LOG.info("a step in the browser timed out: %s", _said(error, private))
             raise WebTimeout(
                 "web_timeout", "The browser did not finish this step in its time."
             ) from None
         except Error as error:
-            raise _failure(error) from None
+            raise _failure(error, private) from None
         wall_ms = (time.monotonic() - started) * 1000
         # Without the answer of start() nothing says which document the action began in.
         measure = None if origin is None else _evaluate(page, _END, [origin, until])
@@ -245,11 +341,14 @@ class WebSession:
         steps: list[Callable[[], None]] = []
         if self._context is not None:
             steps.append(self._context.close)
+        if self._requests is not None:
+            steps.append(self._requests.dispose)
         if self._browser is not None:
             steps.append(self._browser.close)
         if self._library is not None:
             steps.append(self._library.stop)
         self._context, self._browser, self._library, self._active = None, None, None, None
+        self._requests = None
         for step in steps:
             try:
                 step()
@@ -274,14 +373,21 @@ def _evaluate(page: Page, expression: str, argument: object) -> Any:
         return None
 
 
-def _failure(error: Error) -> NodeFailure:
+def _said(error: Error, private: bool) -> str:
+    """What the library says, for the log of the program."""
+    return error.message.partition("\n")[0] if private else error.message
+
+
+def _failure(error: Error, private: bool = False) -> NodeFailure:
     """The failure of a step, with a message that says nothing of the browser library."""
-    _LOG.info("a step in the browser failed: %s", error.message)
+    _LOG.info("a step in the browser failed: %s", _said(error, private))
     network = _NETWORK_ERROR.search(error.message)
     if network is not None:
         return WebFailure("navigation_failed", f"The page could not be opened ({network[1]}).")
     if "has been closed" in error.message:
         return WebFailure("browser_closed", "The page or the browser was closed.")
+    if "strict mode violation" in error.message:
+        return WebFailure("locator_not_unique", "The locator finds more than one element.")
     return WebFailure("web_error", "The browser could not do this step.")
 
 

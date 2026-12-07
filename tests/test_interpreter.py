@@ -620,7 +620,11 @@ def test_break_loop_inside_a_try_leaves_the_loop() -> None:
 
 def test_a_node_type_without_an_implementation_fails_when_the_flow_reaches_it() -> None:
     main = graph(
-        [START, node("branch", "flow.if", inputs={"condition": True}), node("click", "web.reload")],
+        [
+            START,
+            node("branch", "flow.if", inputs={"condition": True}),
+            node("click", "vision.click_at"),
+        ],
         ["start.then -> branch", "branch.false -> click"],
     )
     assert run(document(main)).result.ok

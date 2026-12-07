@@ -18,6 +18,9 @@ import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 
+from alyvix.spec import validator_for
+
+_LOCATOR = "common.schema.json#/$defs/locator"
 _TYPE = re.compile(r"list<(?P<item>[a-z]+)>|map<string,(?P<value>[a-z]+)>|(?P<scalar>[a-z]+)")
 # A place of a template: `${name}` with an identifier inside.
 TEMPLATE_NAME = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -125,9 +128,11 @@ def _scalar(value: object, wanted: str, literal: bool) -> object:
             return Secret(value)
         case "any" if not isinstance(value, Secret):
             return value
-        # shortcut: image, rect, point, locator and measure are not checked here; the tasks
-        # that build the web, vision and measure values add their checks.
-        case "image" | "rect" | "point" | "locator" | "measure":
+        case "locator" if isinstance(value, dict) and validator_for(_LOCATOR).is_valid(value):
+            return value
+        # shortcut: image, rect, point and measure are not checked here; the tasks that build
+        # the vision and measure values add their checks.
+        case "image" | "rect" | "point" | "measure":
             return value
     return _NO
 
