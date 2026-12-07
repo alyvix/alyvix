@@ -133,6 +133,7 @@ flowchart TB
         PROGRAM["program.py: compile_testcase, Program, Graph, Node"]
         INTERPRETER["interpreter.py: Interpreter, NodeContext, Observer"]
         VALUES["values.py: convert, to_text, render, Secret"]
+        POSTDOM["postdominators.py: postdominators, exec_outputs"]
         ERRORS["errors.py: NodeFailure, NodeTimeout, ProgramError, signals"]
     end
     subgraph nodes ["alyvix.nodes"]
@@ -150,9 +151,11 @@ flowchart TB
     INTERPRETER -->|"calls the implementation with a NodeContext"| FLOWNODES
     INTERPRETER -->|"calls the implementation with a NodeContext"| DATANODES
     INTERPRETER -->|"type checks, templates"| VALUES
+    INTERPRETER -->|"what certainly follows a node, once for each graph"| POSTDOM
+    POSTDOM -->|"nodes and execution edges of a graph"| PROGRAM
     PROGRAM -->|"defaults of variables and parameters"| VALUES
     FLOWNODES -->|"raise NodeFailure, BreakLoop, Return"| ERRORS
-    INTERPRETER -->|"before_node, after_node, variable_changed, log"| OBSERVER
+    INTERPRETER -->|"before_node, after_node, not_executed, variable_changed, log"| OBSERVER
 ```
 
 *The interpreter. `compile_testcase` turns `testcase.json` into nodes by id and edges by pin, and
@@ -208,6 +211,36 @@ waited longer than its `timeout_ms`, or than what was left of the budget of its 
 (`budget_ms`) or of the function call around it (`timeout_ms` of the call node). An error in the
 code of a node that is not a `NodeFailure` becomes the failure `internal_error`: its details go
 to the log of the program, never into the message.*
+
+```mermaid
+flowchart LR
+    BOOM["boom: fails, nothing handles it"]
+    BRANCH["branch, a flow.if: reported"]
+    YES["yes: not reported"]
+    NO["no: not reported"]
+    BOTH["both: reported"]
+    LOOP["loop, a flow.for_range: reported"]
+    BODY["body: not reported"]
+    DONE["done: reported"]
+    BOOM -->|"then"| BRANCH
+    BRANCH -->|"true"| YES
+    BRANCH -->|"false"| NO
+    YES -->|"then"| BOTH
+    NO -->|"then"| BOTH
+    BOTH -->|"then"| LOOP
+    LOOP -->|"body"| BODY
+    BODY -.->|"end of its chain: back to the loop"| LOOP
+    LOOP -->|"completed"| DONE
+```
+
+*The "not executed" rule on an example. When a graph stops at a node (an unhandled failure, a
+stop or break request), the interpreter reports to the observer, with `not_executed`, the nodes
+that would certainly have run: those that every way from that node to the end of the graph
+goes through (its post-dominators, `postdominators.py`). A node of a branch, of a loop body or
+behind a handled failure is not reported. The same is done for each caller of a function that
+stopped, up to the caller that handles the failure, and a call that is reported brings the
+certain nodes of its function with it. A node inside a loop turn is reported with the key of
+that turn. A failure that a `flow.try` handles stops no graph, so it reports nothing.*
 
 ```mermaid
 flowchart LR
@@ -316,7 +349,8 @@ alyvix/                    Python package
   _native.pyi              types of the extension module
   cli/                     the alyvix command
   testcase/                load and save test case files; migrations.py: older formats and nodes
-  flow/                    program.py, values.py, interpreter.py, errors.py: running the graphs
+  flow/                    program.py, values.py, interpreter.py, postdominators.py, errors.py:
+                           running the graphs
   nodes/                   implementations of the node types: flow.py, data.py
 native/                    Cargo workspace
   crates/alyvix-format     test case and report archives (also used by the server)

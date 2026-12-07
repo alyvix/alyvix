@@ -7,7 +7,19 @@ A failure is an `Exception`: the implementation of a node raises it. A signal is
 `BaseException`, so that an `except Exception` in the code of a node cannot swallow it.
 """
 
+from dataclasses import dataclass
 from typing import Literal
+
+
+@dataclass(frozen=True)
+class StopPoint:
+    """Where the flow of a graph was when the graph stopped."""
+
+    # The last node the flow reached; None when it had not reached any.
+    node: str | None
+    # The loop keys there, and the loops of this graph that those keys of its own belong to.
+    iteration: tuple[int | str, ...]
+    loops: tuple[str, ...]
 
 
 class ProgramError(Exception):
@@ -42,9 +54,10 @@ class NodeTimeout(NodeFailure):
 class UnhandledFailure(BaseException):
     """A failure that its node did not handle: it stops the graph and goes up to the caller."""
 
-    def __init__(self, failure: NodeFailure) -> None:
+    def __init__(self, failure: NodeFailure, where: StopPoint) -> None:
         super().__init__(failure.message)
         self.failure = failure
+        self.where = where
 
 
 class BreakLoop(BaseException):
@@ -62,6 +75,9 @@ class Return(BaseException):
 class Interrupted(BaseException):
     """The host asked to stop or to break the run."""
 
-    def __init__(self, kind: Literal["stop", "break"]) -> None:
+    def __init__(self, kind: Literal["stop", "break"], where: StopPoint) -> None:
         super().__init__(kind)
         self.kind = kind
+        # Of the graph the request is going through: a function call sets it again for its
+        # caller.
+        self.where = where

@@ -27,8 +27,10 @@ from alyvix.flow.errors import (
     NodeTimeout,
     ProgramError,
     Return,
+    StopPoint,
     UnhandledFailure,
 )
+from alyvix.flow.postdominators import LOOP_EXIT, postdominators
 from alyvix.flow.program import EVENT_GRAPHS, Graph, Group, Named, Node, PinReference, Program
 from alyvix.flow.values import TypeMismatch, convert, render
 from alyvix.testcase.migrations import JsonObject
@@ -71,6 +73,11 @@ class Observer:
     def after_node(self, position: Position, failure: NodeFailure | None) -> None:
         """The node is over. `failure` is its own failure, or one from inside it (the body of
         a loop, a function that was called), also when the failure is handled."""
+
+    def not_executed(self, position: Position) -> None:
+        """A graph stopped before this node, which would certainly have run: every way from
+        the point of the stop to the end of the graph goes through it. Also the nodes of a
+        function that such a node would have called."""
 
     def variable_changed(self, position: Position, name: str, kind: str, value: object) -> None:
         """A variable got a value."""
@@ -116,7 +123,10 @@ class _Frame:
     graph: Graph
     call_stack: tuple[PinReference, ...] = ()
     iteration: tuple[IterationKey, ...] = ()
-    loops: int = 0
+    # The loops of this graph that run a turn now, outermost first.
+    loops: list[str] = field(default_factory=list)
+    # The last node the flow reached at the level where it is now.
+    at: str | None = None
     arguments: dict[str, object] = field(default_factory=dict)
     variables: dict[str, object] = field(default_factory=dict)
     # Outputs of the nodes with execution pins, from their last execution.
@@ -150,6 +160,7 @@ class Interpreter:
         self._parameters = _parameter_values(program, arguments or {}, secrets or {})
         self._variables = _defaults(program.variables)
         self._types: dict[str, _NodeType | None] = {}
+        self._certain: dict[tuple[bool, str], dict[str, tuple[str, ...]]] = {}
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._phase = EVENT_GRAPHS[0]
@@ -182,15 +193,15 @@ class Interpreter:
             self._requests.setdefault(self._phase, kind)
             self._wake.set()
 
-    def _check_interrupt(self) -> None:
+    def _check_interrupt(self, frame: _Frame) -> None:
         with self._lock:
             kind = self._requests.get(self._phase)
         if kind is not None:
-            raise Interrupted(kind)
+            raise Interrupted(kind, _stop_point(frame))
 
-    def _wait(self, milliseconds: float) -> None:
+    def _wait(self, milliseconds: float, frame: _Frame) -> None:
         if self._wake.wait(max(milliseconds, 0.0) / 1000):
-            self._check_interrupt()
+            self._check_interrupt(frame)
 
     # Flow of execution ---------------------------------------------------------------------
 
@@ -198,12 +209,14 @@ class Interpreter:
         with self._lock:
             self._phase = name
             self._wake.clear()
-        graph = self._program.events[name]
+        frame = _Frame(self._program.events[name])
         try:
-            self._run_chain(_Frame(graph), graph.entry)
+            self._run_chain(frame, frame.graph.entry)
         except UnhandledFailure as unhandled:
+            self._abandon(frame, unhandled.where)
             return unhandled.failure
         except Interrupted as interrupted:
+            self._abandon(frame, interrupted.where)
             return NodeFailure(f"{interrupted.kind}_requested", "The run was ended on request.")
         return None
 
@@ -211,8 +224,9 @@ class Interpreter:
         """Run a node and the nodes after it, until an execution output has no edge."""
         graph = frame.graph
         while node_id is not None:
-            self._check_interrupt()
+            self._check_interrupt(frame)
             node = graph.nodes[node_id]
+            frame.at = node_id
             self._enter_group(frame, node_id)
             position = Position(graph.id, node_id, frame.call_stack, frame.iteration)
             self._observer.before_node(position)
@@ -235,7 +249,9 @@ class Interpreter:
                 raise
             self._observer.after_node(position, failure)
             if failure is not None:
-                output = self._output_after(graph, node, failure)
+                output = self._output_after(frame, node, failure)
+            # Back at the level of this node, after the nodes it may have run inside.
+            frame.at = node_id
             node_id = None if output is None else graph.exec_edges.get((node_id, output))
 
     def _enter_group(self, frame: _Frame, node_id: str) -> None:
@@ -284,16 +300,65 @@ class Interpreter:
             internal.origin = origin
             raise internal from None
 
-    def _output_after(self, graph: Graph, node: Node, failure: NodeFailure) -> str:
+    def _output_after(self, frame: _Frame, node: Node, failure: NodeFailure) -> str:
         """The execution output where the flow goes on after a failure of this node."""
-        if (node.id, "on_failure") in graph.exec_edges:
+        if (node.id, "on_failure") in frame.graph.exec_edges:
             return "on_failure"
         node_type = self._types.get(node.type)
         if node.continue_on_failure and node_type is not None:
             for output in _NORMAL_OUTPUTS:
                 if output in node_type.exec_outputs:
                     return output
-        raise UnhandledFailure(failure)
+        raise UnhandledFailure(failure, _stop_point(frame))
+
+    # Not executed --------------------------------------------------------------------------
+
+    def _abandon(self, frame: _Frame, where: StopPoint) -> None:
+        """A graph stopped: tell the observer the nodes that would certainly have run."""
+        graph = frame.graph
+        if where.node is None:
+            following = (graph.entry, *self._after(graph, graph.entry))
+        else:
+            following = self._after(graph, where.node)
+        iteration, loops = where.iteration, list(where.loops)
+        for item in following:
+            if loops and item == loops[-1]:
+                # The loop that was running a turn: it is not "not executed".
+                continue
+            if loops and item == LOOP_EXIT + loops[-1]:
+                # From here on the nodes are outside that loop: they do not have its key.
+                loops.pop()
+                iteration = iteration[:-1]
+            elif not item.startswith(LOOP_EXIT):
+                self._not_executed(graph, item, frame.call_stack, iteration)
+
+    def _not_executed(
+        self,
+        graph: Graph,
+        node_id: str,
+        call_stack: tuple[PinReference, ...],
+        iteration: tuple[IterationKey, ...],
+    ) -> None:
+        self._observer.not_executed(Position(graph.id, node_id, call_stack, iteration))
+        node = graph.nodes[node_id]
+        function = self._program.functions.get(str(node.config.get("function")))
+        if (
+            node.type == "flow.call_function"
+            and function is not None
+            and len(call_stack) < MAX_CALL_DEPTH
+        ):
+            # The function would have been called: its certain nodes too.
+            inside = (*call_stack, (graph.id, node_id))
+            for item in (function.entry, *self._after(function, function.entry)):
+                if not item.startswith(LOOP_EXIT):
+                    self._not_executed(function, item, inside, iteration)
+
+    def _after(self, graph: Graph, node_id: str) -> tuple[str, ...]:
+        """What certainly follows a node of a graph. Computed once for each graph of a run."""
+        key = (graph.is_function, graph.id)
+        if key not in self._certain:
+            self._certain[key] = postdominators(graph, self._descriptors)
+        return self._certain[key].get(node_id, ())
 
     # Node types ----------------------------------------------------------------------------
 
@@ -544,16 +609,16 @@ class NodeContext:
             return
         before = frame.iteration
         frame.iteration = (*before, iteration)
-        frame.loops += 1
+        frame.loops.append(self._node.id)
         try:
             self._run._run_chain(frame, target)
         finally:
             frame.iteration = before
-            frame.loops -= 1
+            frame.loops.pop()
 
     @property
     def in_loop(self) -> bool:
-        return self._frame.loops > 0
+        return bool(self._frame.loops)
 
     @property
     def current_function(self) -> Graph | None:
@@ -594,7 +659,12 @@ class NodeContext:
         except Return as returned:
             return returned.outputs
         except UnhandledFailure as unhandled:
+            self._run._abandon(callee, unhandled.where)
             raise unhandled.failure from None
+        except Interrupted as interrupted:
+            self._run._abandon(callee, interrupted.where)
+            interrupted.where = _stop_point(frame)
+            raise
         return {}
 
     # Time ----------------------------------------------------------------------------------
@@ -611,12 +681,16 @@ class NodeContext:
         ends first, the node fails with a timeout."""
         remaining = self.remaining_ms()
         if remaining is not None and remaining < milliseconds:
-            self._run._wait(remaining)
+            self._run._wait(remaining, self._frame)
             raise NodeTimeout("timeout", "The step did not finish in its time.")
-        self._run._wait(milliseconds)
+        self._run._wait(milliseconds, self._frame)
 
     def log(self, level: str, message: str) -> None:
         self._run._observer.log(self.position, level, message)
+
+
+def _stop_point(frame: _Frame) -> StopPoint:
+    return StopPoint(frame.at, frame.iteration, tuple(frame.loops))
 
 
 def _earliest(first: float | None, second: float | None) -> float | None:

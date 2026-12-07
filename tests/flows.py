@@ -137,6 +137,8 @@ class Outcome(Observer):
     positions: list[Position] = field(default_factory=list)
     # "graph:node" -> the failure reported when the node ended.
     failures: dict[str, NodeFailure] = field(default_factory=dict)
+    # The nodes reported as not executed, in the order of the reports.
+    skipped: list[Position] = field(default_factory=list)
     variables: list[tuple[str, str, object]] = field(default_factory=list)
     logs: list[tuple[str, str]] = field(default_factory=list)
     # How many times each test.counter node was computed.
@@ -151,11 +153,17 @@ class Outcome(Observer):
         if failure is not None:
             self.failures[f"{position.graph}:{position.node}"] = failure
 
+    def not_executed(self, position: Position) -> None:
+        self.skipped.append(position)
+
     def variable_changed(self, position: Position, name: str, kind: str, value: object) -> None:
         self.variables.append((name, kind, value))
 
     def log(self, position: Position, level: str, message: str) -> None:
         self.logs.append((level, message))
+
+    def missed(self) -> list[str]:
+        return [f"{position.graph}:{position.node}" for position in self.skipped]
 
     def codes(self) -> dict[str, str]:
         return {where: failure.code for where, failure in self.failures.items()}
