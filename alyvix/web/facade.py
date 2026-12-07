@@ -129,7 +129,10 @@ def click(
     button: str = "left",
     modifiers: Sequence[str] = (),
     position: Mapping[str, Any] | None = None,
+    follow_href: bool = False,
 ) -> None:
+    """With `follow_href`, a link whose click starts no navigation (it opens a menu) is then
+    opened as `goto` does."""
     checked = _locator(locator)
     _do(
         f"click {_target(checked)}",
@@ -139,6 +142,7 @@ def click(
             button=button,
             modifiers=modifiers,
             position=position,
+            follow_href=follow_href,
             timeout_ms=limit,
         ),
     )

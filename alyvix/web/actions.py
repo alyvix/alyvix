@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Final, Literal
 from urllib.parse import urlsplit, urlunsplit
 
-from playwright.sync_api import Dialog, Error, Locator, Page, expect
+from playwright.sync_api import Dialog, Error, Frame, Locator, Page, Request, expect
 from playwright.sync_api import TimeoutError as LibraryTimeout
 
 from alyvix.flow import NodeTimeout, Secret
@@ -62,6 +62,27 @@ _STATES: Final[dict[str, Literal["attached", "detached", "hidden", "visible"]]] 
 _METHODS: Final = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD")
 # How often `switch_page` looks again for a page that is not open yet.
 _PAGE_POLL_MS: Final = 100.0
+# How long a click with `follow_href` waits for the link to start a navigation by itself,
+# and how often it looks.
+_PROBE_MS: Final = 500.0
+_PROBE_POLL_MS: Final = 20.0
+# The absolute address of the link of an element: the element itself or its closest
+# `a[href]`. Empty when there is nothing to follow: no link, an anchor of the same document,
+# a script, a scheme other than http and https, or a link inside a frame, which does not
+# open in the page.
+_HREF: Final = """element => {
+    const link = element.closest('a[href]');
+    const href = link ? link.getAttribute('href').trim() : '';
+    if (!href || href.startsWith('#') || window !== window.top) {
+        return '';
+    }
+    try {
+        const url = new URL(href, document.baseURI);
+        return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
+    } catch (error) {
+        return '';
+    }
+}"""
 # The reason the script of `evaluate` gives when the time of the step is over.
 _LATE: Final = "alyvix: the time of the step is over"
 # The library has no time limit for a script: the expression of the user runs inside a
@@ -111,11 +132,12 @@ def _on_element[T](
     timeout_ms: float,
     late: str = "",
     private: bool = False,
+    until: str = "",
 ) -> tuple[T, Timing]:
     """Run an action on the elements a locator finds in the current page, and measure it.
     `late` is the message of a timeout. `private` says that the action gives the elements a
     secret or a sensitive value: they are covered in the pictures of the page from now on,
-    also when the action fails half way."""
+    also when the action fails half way. `until` is as in `WebSession.timed`."""
     covered: list[Locator] = []
     given = False
 
@@ -127,7 +149,7 @@ def _on_element[T](
         return act(target)
 
     try:
-        result = session.timed(run, private=private)
+        result = session.timed(run, private=private, until=until)
         given = True
         return result
     except WebTimeout:
@@ -278,16 +300,83 @@ def click(
     button: str = "left",
     modifiers: Sequence[str] = (),
     position: Mapping[str, Any] | None = None,
+    follow_href: bool = False,
     timeout_ms: float,
 ) -> Timing:
+    """Click an element. With `follow_href`, when the element is a link (or inside one) and
+    the click starts no navigation within a short probe, as a link that opens a menu in place
+    of its page, the page then goes to the address of the link, as `goto` does. The measure is
+    then the one of that navigation."""
     options = _pointer(button, modifiers, position)
+    if not follow_href:
+        _, timing = _on_element(
+            session,
+            locator,
+            lambda target: target.click(timeout=timeout_ms, **options),
+            timeout_ms=timeout_ms,
+        )
+        return timing
     _, timing = _on_element(
         session,
         locator,
-        lambda target: target.click(timeout=timeout_ms, **options),
+        lambda target: _click_and_follow(target, options, timeout_ms),
         timeout_ms=timeout_ms,
+        late=(
+            "The element was not found, or the page of its link did not load, within "
+            f"{seconds(timeout_ms)} seconds."
+        ),
+        until="domcontentloaded",
     )
     return timing
+
+
+def _click_and_follow(target: Locator, options: Mapping[str, Any], timeout_ms: float) -> None:
+    """Click, then open the link of the element when the click did not start a navigation
+    (or a pop-up, or a change of the URL) within the probe. The address is read before the
+    click, which may remove the element. Every wait shares `timeout_ms`."""
+    ends = time.monotonic() + timeout_ms / 1000
+
+    def left() -> float:
+        # For the library, zero means "no limit".
+        return max((ends - time.monotonic()) * 1000, 1.0)
+
+    page = target.page
+    href = target.evaluate(_HREF, timeout=timeout_ms)
+    here = _url_key(page.url)
+    # The answer comes from the page, whose scripts may have changed `URL`.
+    if not isinstance(href, str) or not href or _url_key(href) == here:
+        target.click(timeout=left(), **options)
+        return
+    moved: list[object] = []
+
+    def requested(request: Request) -> None:
+        if request.is_navigation_request() and request.frame == page.main_frame:
+            moved.append(request)
+
+    def navigated(frame: Frame) -> None:
+        # A new URL in the same document, as a single page application does it; a change of
+        # the hash alone may be the menu.
+        if frame == page.main_frame and _url_key(frame.url) != here:
+            moved.append(frame)
+
+    def opened(popup: Page) -> None:
+        moved.append(popup)
+
+    page.on("request", requested)
+    page.on("framenavigated", navigated)
+    page.on("popup", opened)
+    try:
+        target.click(timeout=left(), **options)
+        probe_ends = min(time.monotonic() + _PROBE_MS / 1000, ends)
+        while not moved and (wait := (probe_ends - time.monotonic()) * 1000) > 0:
+            # The events of the page come in while the library waits.
+            page.wait_for_timeout(min(wait, _PROBE_POLL_MS))
+    finally:
+        page.remove_listener("request", requested)
+        page.remove_listener("framenavigated", navigated)
+        page.remove_listener("popup", opened)
+    if not moved:
+        page.goto(href, wait_until="domcontentloaded", timeout=left())
 
 
 def dblclick(

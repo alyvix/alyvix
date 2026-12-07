@@ -135,6 +135,7 @@ def click(ctx: NodeContext) -> str:
         button=ctx.typed("button", str),
         modifiers=_strings(ctx, "modifiers"),
         position=_position(ctx),
+        follow_href=ctx.typed("follow_href", bool),
         timeout_ms=_timeout_ms(ctx),
     )
     _measured(ctx, timing)
