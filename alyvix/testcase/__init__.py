@@ -33,6 +33,7 @@ __all__ = [
 MANIFEST_ENTRY = "manifest.json"
 TESTCASE_ENTRY = "testcase.json"
 LAYOUT_ENTRY = "layout.json"
+CODE_FOLDER = "code/"
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,17 @@ class Testcase:
     @property
     def manifest(self) -> Manifest:
         return _manifest(self.archive)
+
+    @property
+    def code(self) -> dict[str, str]:
+        """The code files (`code/n7.py`, `code/lib/helpers.py`) as texts, by their path. A
+        byte that is not UTF-8 becomes the replacement character."""
+        files: dict[str, str] = {}
+        for path in self.archive.paths():
+            data = self.archive.get(path)
+            if path.startswith(CODE_FOLDER) and data is not None:
+                files[path] = data.decode(errors="replace")
+        return files
 
 
 def new(logic: JsonObject, layout: JsonObject | None = None) -> Testcase:

@@ -11,6 +11,9 @@ The tree of spans:
 - a `node` span for a node whose type is measurable, unless its measure is switched off; for
   `flow.call_function` the span has the kind `function_call` and holds the spans of the
   function;
+- inside the span of a code node, a `detail` span for each call of `alyvix.web` and each
+  measure of the code (`alyvix.perf.measure`); a measure that the code declares and did not
+  reach before it failed is a detail span without times;
 - a node that the interpreter reports as not executed gets a span without times.
 
 The status of a span that holds others is `failed` when something inside failed and the
@@ -20,12 +23,13 @@ failure was not handled, else what its own limits say, else the worst status ins
 import json
 import math
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
 from alyvix.flow import NodeFailure, Observer, Position, Program, RunResult, Secret
+from alyvix.flow.code import Declared
 from alyvix.flow.program import Graph, Group, Node, PinReference
 
 # From best to worst. A span that holds a timed out span is failed, not timed out.
@@ -62,6 +66,20 @@ class _Open:
     last_end: int | None = None
     # The measure that the node took on the clock of the browser.
     browser_us: int | None = None
+
+
+@dataclass
+class _Details:
+    """The spans that the code of a running node makes inside its span."""
+
+    # The span they hang under when no other detail is open.
+    parent: _Open
+    # The open details, the innermost last.
+    open: list[_Open] = field(default_factory=list)
+    # How many details of a name began under a span, by (span number, name).
+    counts: dict[tuple[int, str], int] = field(default_factory=dict)
+    # The number of the last span of each name: begun, or reported as not executed.
+    reached: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -110,6 +128,8 @@ class SpanRecorder(Observer):
         self._run: _Open | None = None
         self._frames: dict[_Stack, _Frame] = {}
         self._nodes: dict[tuple[_Stack, str], _Open] = {}
+        # The details of a node that runs code; None when the node hides what is inside it.
+        self._details: dict[tuple[_Stack, str], _Details | None] = {}
         self._measures: dict[tuple[str, str, str], Record] = {}
         # For the reports of one stop: the span and the `hidden` flag for what is inside a
         # call that was not executed, and the span of a group that was not entered.
@@ -205,6 +225,12 @@ class SpanRecorder(Observer):
             callee = self._frames.pop((*position.call_stack, (graph.id, node.id)), None)
             if callee is not None:
                 self._end_frame(callee, failure is not None)
+        details = self._details.pop((position.call_stack, node.id), None)
+        while details is not None and details.open:
+            # The code left a measure open: it did not end well.
+            left = details.open.pop()
+            left.worst = _FAILED
+            self._finish(left, contained=True)
         span = self._nodes.pop((position.call_stack, node.id), None)
         if frame.group_span is not None and graph.groups.get(node.id) == frame.group:
             frame.group_span.last_end = self._now()
@@ -331,6 +357,111 @@ class SpanRecorder(Observer):
         parent, _ = self._place(frame, self._graph(position), position.node)
         parent.worst = max(parent.worst, _STATUSES.index(status))
 
+    # What the code of a node tells -----------------------------------------------------------
+
+    def begin_detail(
+        self,
+        position: Position,
+        name: str,
+        *,
+        warning_ms: float | None = None,
+        critical_ms: float | None = None,
+        key: int | str | None = None,
+        node_limits: bool = False,
+    ) -> bool:
+        """Begin a span of kind `detail` inside the node that runs code: a measure of the
+        code, or a call of `alyvix.web`. It hangs under the detail that is open, else under
+        the span of the node. `node_limits`: without limits of its own it takes those of
+        `settings.measures`, as a node does.
+
+        A detail that begins again under the same span gets an iteration key by itself: 1,
+        2, ...; `key` gives it one. False when the node hides what is inside it."""
+        details = self._details_of(position)
+        if details is None:
+            return False
+        parent = details.open[-1] if details.open else details.parent
+        counted = (parent.record["span_id"], name)
+        count = details.counts.get(counted, 0)
+        details.counts[counted] = count + 1
+        iteration = position.iteration
+        if key is not None or count > 0:
+            iteration = (*iteration, count if key is None else key)
+        limits = {"warning_ms": warning_ms, "critical_ms": critical_ms}
+        span = self._start(
+            "detail",
+            {"graph": position.graph, "node": position.node, "detail": name},
+            name,
+            iteration,
+            parent,
+            {limit: value for limit, value in limits.items() if value is not None},
+            limits_of_testcase=node_limits,
+        )
+        details.open.append(span)
+        details.reached[name] = span.record["span_id"]
+        return True
+
+    def end_detail(
+        self,
+        position: Position,
+        *,
+        failure: NodeFailure | None = None,
+        failed: bool = False,
+        browser_ms: float | None = None,
+    ) -> None:
+        """End the innermost detail of the node. `failure` is the failure of a call;
+        `failed`: the code left the detail with an error. Neither counts for the spans
+        around it: the code may handle it, and when it does not, the node fails."""
+        details = self._details.get((position.call_stack, position.node))
+        if details is None or not details.open:
+            return
+        span = details.open.pop()
+        if browser_ms is not None:
+            span.browser_us = max(0, round(browser_ms * 1000))
+        if failed:
+            span.worst = _FAILED
+        self._finish(span, failure, contained=True)
+
+    def mark(self, position: Position, name: str) -> None:
+        """A point in time of the code: a detail that ends when it begins."""
+        if not self.begin_detail(position, name):
+            return
+        details = self._details.get((position.call_stack, position.node))
+        if details is not None:
+            details.open[-1].record["attributes"] = {"mark": True}
+        self.end_detail(position)
+
+    def not_reached(self, position: Position, declared: Sequence[Declared]) -> None:
+        """The code of a node stopped: the declared measures that did not begin are not
+        executed."""
+        details = self._details_of(position)
+        if details is None:
+            return
+        around: int = details.parent.record["span_id"]
+        for item in declared:
+            if item.name in details.reached:
+                continue
+            parent = details.reached.get(item.parent or "", around)
+            record = self._skip(
+                "detail",
+                {"graph": position.graph, "node": position.node, "detail": item.name},
+                item.name,
+                position.iteration,
+                parent,
+            )
+            details.reached[item.name] = record["span_id"]
+
+    def _details_of(self, position: Position) -> _Details | None:
+        key = (position.call_stack, position.node)
+        if key not in self._details:
+            span = self._nodes.get(key)
+            if span is not None:
+                parent, hidden = span, span.settings.get("children") is False
+            else:
+                frame = self._frame(position)
+                parent, hidden = self._place(frame, self._graph(position), position.node)
+            self._details[key] = None if hidden else _Details(parent)
+        return self._details[key]
+
     # Spans -----------------------------------------------------------------------------------
 
     def _now(self) -> int:
@@ -371,8 +502,15 @@ class SpanRecorder(Observer):
         return span
 
     def _finish(
-        self, span: _Open, failure: NodeFailure | None = None, handled: bool = False
+        self,
+        span: _Open,
+        failure: NodeFailure | None = None,
+        handled: bool = False,
+        *,
+        contained: bool = False,
     ) -> Record:
+        """End a span. A `contained` span that failed does not make the span around it
+        fail."""
         record = span.record
         end = self._now()
         if record["kind"] == "group" and span.last_end is not None:
@@ -412,8 +550,9 @@ class SpanRecorder(Observer):
             parent.children_us += record["duration_us"]
             parent.children_browser &= record["timing_source"] == "browser"
             parent.last_end = record["start_offset_us"] + record["wall_us"]
-            if not (failure is not None and handled):
-                parent.worst = max(parent.worst, _STATUSES.index(status))
+            rank = _STATUSES.index(status)
+            if not (failure is not None and handled) and not (contained and rank >= _FAILED):
+                parent.worst = max(parent.worst, rank)
         return record
 
     def _skip(

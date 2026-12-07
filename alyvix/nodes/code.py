@@ -1,0 +1,222 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""Code nodes. `code.python` calls the function that `@node` marks in `code/<node id>.py`,
+with the inputs of the node as its arguments, and gives what it returns as the outputs;
+`code.script` runs a whole file.
+
+The code runs in this process, on the thread of the run. While it runs, `code/lib/` is on
+the import path; the modules loaded from there are forgotten when the node ends, so the code
+of one run never sees the code of another. A failure of the code is a failure of the node:
+the user gets the kind of the error and its line, the technical log the whole trace.
+"""
+
+import importlib.abc
+import importlib.machinery
+import logging
+import sys
+import traceback
+import types
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Final
+
+from alyvix.flow import NodeContext, NodeFailure, TypeMismatch, convert
+from alyvix.flow.code import (
+    CodeInvalid,
+    Declared,
+    measures_in,
+    parse,
+    path_of,
+    running_code,
+    signature,
+)
+from alyvix.nodes.registry import Registry
+from alyvix.perf import SpanRecorder
+
+_LOG: Final = logging.getLogger(__name__)
+_LIB: Final = "code/lib/"
+_ABSENT: Final = object()
+
+NODES = Registry()
+
+
+class CodeContext:
+    """The `ctx` that the function of a `code.python` node gets: the parameters and the
+    variables of the test case, and the log of the run."""
+
+    def __init__(self, node: NodeContext) -> None:
+        self._node = node
+
+    @property
+    def params(self) -> Mapping[str, object]:
+        """The values of the parameters, read only. A secret is a `Secret`."""
+        return self._node.parameters
+
+    def variable(self, name: str) -> object:
+        return self._node.variable(name)
+
+    def set_variable(self, name: str, value: object) -> None:
+        self._node.set_variable(name, value)
+
+    def log(self, message: str, level: str = "info") -> None:
+        """A line of the run log: `debug`, `info`, `warning` or `error`."""
+        self._node.log(level, message)
+
+
+@dataclass(frozen=True)
+class _Loaded:
+    program: types.CodeType
+    # The function that `@node` marks; None for a script.
+    function: str | None
+    declared: list[Declared]
+
+
+class CodeFiles:
+    """The code files of the test case that runs: a service of the run for its code nodes."""
+
+    def __init__(self, files: Mapping[str, str], *, declared_from_code: bool) -> None:
+        """`files` are the entries under `code/` by their path; `declared_from_code` is the
+        setting of the test case that reads the measures declared in the code."""
+        self._files = dict(files)
+        self._declared_from_code = declared_from_code
+        self._loaded: dict[str, _Loaded] = {}
+
+    def load(self, node_id: str, *, script: bool) -> _Loaded:
+        """The compiled file of a code node, read once for a run."""
+        path = path_of(node_id)
+        if path not in self._loaded:
+            source = self._files.get(path)
+            if source is None:
+                raise NodeFailure("code_missing", f"The code file {path} is missing.")
+            try:
+                tree, program = parse(source, path)
+                function = None if script else signature(tree).function
+                declared = measures_in(tree, script=script) if self._declared_from_code else []
+            except CodeInvalid as error:
+                raise NodeFailure("code_invalid", error.message) from None
+            self._loaded[path] = _Loaded(program, function, declared)
+        return self._loaded[path]
+
+    @contextmanager
+    def importable(self) -> Iterator[None]:
+        """`code/lib/` on the import path for the time of the block. Then the modules loaded
+        from there are forgotten."""
+        library = _Library(
+            {
+                path.removeprefix(_LIB).removesuffix(".py"): source
+                for path, source in self._files.items()
+                if path.startswith(_LIB)
+            }
+        )
+        # Last: a module of the program or of an installed package keeps its name.
+        sys.meta_path.append(library)
+        try:
+            yield
+        finally:
+            sys.meta_path.remove(library)
+            for name in library.loaded:
+                sys.modules.pop(name, None)
+
+
+class _Library(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+    """Finds and loads the modules of `code/lib/` from memory: they are never written to a
+    disk."""
+
+    def __init__(self, sources: Mapping[str, str]) -> None:
+        self._sources = sources
+        self.loaded: list[str] = []
+
+    def find_spec(
+        self,
+        fullname: str,
+        path: Sequence[str] | None,
+        target: types.ModuleType | None = None,
+    ) -> importlib.machinery.ModuleSpec | None:
+        if path is not None or fullname not in self._sources:
+            return None
+        return importlib.machinery.ModuleSpec(fullname, self, origin=f"{_LIB}{fullname}.py")
+
+    def exec_module(self, module: types.ModuleType) -> None:
+        name = module.__name__
+        self.loaded.append(name)
+        program = compile(self._sources[name], f"{_LIB}{name}.py", "exec")
+        # Running the code of the test case is what a code node is for.
+        exec(program, module.__dict__)  # noqa: S102
+
+
+@NODES.node("code.python")
+def python(ctx: NodeContext) -> str:
+    loaded = ctx.service(CodeFiles).load(ctx.node_id, script=False)
+    arguments: dict[str, object] = {}
+    for pin in ctx.setting("inputs", list):
+        if pin.get("optional"):
+            value = ctx.input(pin["id"], _ABSENT, as_type=pin["type"])
+            if value is _ABSENT:
+                # The default of the function is used.
+                continue
+        else:
+            value = ctx.input(pin["id"], as_type=pin["type"])
+        arguments[pin["id"]] = value
+    result = _run(ctx, loaded, arguments)
+    outputs = ctx.setting("outputs", list)
+    if not outputs:
+        return "then"
+    if not isinstance(result, dict):
+        raise NodeFailure("code_result_invalid", "The function must return a dict of its outputs.")
+    for pin in outputs:
+        if pin["id"] not in result:
+            raise NodeFailure("output_missing", f"The function did not return '{pin['id']}'.")
+        try:
+            ctx.set_output(pin["id"], convert(result[pin["id"]], pin["type"]))
+        except TypeMismatch as error:
+            raise NodeFailure("type_mismatch", f"The output '{pin['id']}': {error}.") from None
+    return "then"
+
+
+@NODES.node("code.script")
+def script(ctx: NodeContext) -> str:
+    _run(ctx, ctx.service(CodeFiles).load(ctx.node_id, script=True), {})
+    return "then"
+
+
+def _run(ctx: NodeContext, loaded: _Loaded, arguments: Mapping[str, object]) -> object:
+    """Run the file of the node, then its function. A declared measure that the code did not
+    reach before it stopped is reported as not executed."""
+    recorder = ctx.service(SpanRecorder)
+    # shortcut: the code itself is not stopped when the time of the node ends or when a stop
+    # is asked; only its calls of alyvix.web see the time that is left. Check the requests in
+    # the functions of alyvix.web and alyvix.perf if long code without web calls is seen.
+    # A script is the main module, as when Python runs it; a node file is a module of its own.
+    module = types.ModuleType("__main__" if loaded.function is None else f"code_{ctx.node_id}")
+    try:
+        with ctx.service(CodeFiles).importable(), running_code(ctx):
+            try:
+                # Running the code of the test case is what a code node is for.
+                exec(loaded.program, module.__dict__)  # noqa: S102
+                if loaded.function is None:
+                    return None
+                return getattr(module, loaded.function)(CodeContext(ctx), **arguments)
+            except NodeFailure:
+                raise
+            except (Exception, SystemExit) as error:
+                _LOG.warning("the code of the node %s stopped", ctx.node_id, exc_info=error)
+                raise NodeFailure(
+                    "code_error", f"The code stopped with {type(error).__name__}{_place(error)}."
+                ) from None
+    except BaseException:
+        recorder.not_reached(ctx.position, loaded.declared)
+        raise
+
+
+def _place(error: BaseException) -> str:
+    """The line of the code of the test case where an error happened, for the message."""
+    file, line = None, None
+    for frame, number in traceback.walk_tb(error.__traceback__):
+        if frame.f_code.co_filename.startswith("code/"):
+            file, line = frame.f_code.co_filename, number
+    # A module of code/lib/ with a syntax error: the place is in the error, not in a frame.
+    if isinstance(error, SyntaxError) and (error.filename or "").startswith("code/"):
+        file, line = error.filename, error.lineno
+    return "" if line is None else f" at line {line} of {file}"

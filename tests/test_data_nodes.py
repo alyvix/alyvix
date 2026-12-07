@@ -555,7 +555,7 @@ def test_every_node_type_that_runs_has_an_implementation() -> None:
     # perf.watch_request comes with the details that a web node collects (its detail level).
     expected = {
         descriptor["id"]
-        for name in ("flow.json", "data.json", "util.json", "perf.json", "web.json")
+        for name in ("flow.json", "data.json", "util.json", "perf.json", "web.json", "code.json")
         for descriptor in load_json(NODES / name)["nodes"]
         if not descriptor.get("editor_only", False)
     } - {"perf.watch_request"}

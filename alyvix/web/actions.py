@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import logging
 import re
+import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final, Literal
@@ -22,10 +23,10 @@ from urllib.parse import urlsplit, urlunsplit
 from playwright.sync_api import Dialog, Error, Locator, Page, expect
 from playwright.sync_api import TimeoutError as LibraryTimeout
 
-from alyvix.flow import Secret
+from alyvix.flow import NodeTimeout, Secret
 from alyvix.web.errors import WebFailure, WebTimeout
 from alyvix.web.locators import resolve
-from alyvix.web.session import Timing, WebSession
+from alyvix.web.session import DEFAULT_TIMEOUT_MS, Timing, WebSession
 
 _LOG = logging.getLogger(__name__)
 
@@ -57,6 +58,8 @@ _STATES: Final[dict[str, Literal["attached", "detached", "hidden", "visible"]]] 
     "detached": "detached",
 }
 _METHODS: Final = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD")
+# How often `switch_page` looks again for a page that is not open yet.
+_PAGE_POLL_MS: Final = 100.0
 # The reason the script of `evaluate` gives when the time of the step is over.
 _LATE: Final = "alyvix: the time of the step is over"
 # The library has no time limit for a script: the expression of the user runs inside a
@@ -78,6 +81,17 @@ _SCRIPT: Final = (
 def seconds(timeout_ms: float) -> str:
     """A time for a message: the time left to a node is a little less than its timeout."""
     return f"{max(round(timeout_ms / 1000, 1), 0.1):g}"
+
+
+def time_left(remaining_ms: float | None) -> float:
+    """The `timeout_ms` of an action, from the time that is left to its node (None: no
+    limit, so the default wait)."""
+    if remaining_ms is None:
+        return DEFAULT_TIMEOUT_MS
+    if remaining_ms <= 0:
+        raise WebTimeout("web_timeout", "There was no time left for this step.")
+    # For the library, zero means "no limit".
+    return max(remaining_ms, 1.0)
 
 
 def _event(wait_until: str) -> Event:
@@ -732,6 +746,30 @@ def find_page(
         )
     if found is not None:
         session.activate(pages[found])
+    return found
+
+
+def switch_page(
+    session: WebSession,
+    *,
+    index: int | None = None,
+    text: str | None = None,
+    timeout_ms: float,
+    wait: Callable[[float], None],
+) -> int:
+    """As `find_page`, but wait up to `timeout_ms` for the page, which may not be open yet: a
+    pop-up opens a moment after the click. `wait` pauses for some milliseconds between two
+    looks; it may raise `NodeTimeout` when the step has no time left."""
+    ends = time.monotonic() + timeout_ms / 1000
+    late = WebTimeout("web_timeout", f"No open page matched within {seconds(timeout_ms)} seconds.")
+    while (found := find_page(session, index=index, text=text)) is None:
+        left = (ends - time.monotonic()) * 1000
+        if left <= 0:
+            raise late
+        try:
+            wait(min(_PAGE_POLL_MS, left))
+        except NodeTimeout:
+            raise late from None
     return found
 
 

@@ -287,7 +287,7 @@ def test_parameters_that_break_their_schema_are_refused_with_the_place(host: Hos
 def test_an_error_of_the_program_gives_a_safe_message(
     host: Host, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    def broken(_document: object) -> list[flow.Issue]:
+    def broken(_document: object, _code: object) -> list[flow.Issue]:
         raise RuntimeError("secret detail of the program")
 
     host.initialize()
@@ -437,6 +437,21 @@ def test_validate_checks_the_loaded_test_case_or_the_one_it_gets(host: Host) -> 
     result = host.call("validate", {"testcase": edited})
     assert [problem["code"] for problem in result["problems"]] == ["input_missing"]
     assert result["required_capabilities"] == []
+
+
+def test_validate_reads_the_code_it_gets(host: Host) -> None:
+    host.initialize()
+    script = document(graph([START, node("n1", "code.script")], ["start.then -> n1"]))
+    code = {"code/n1.py": "from alyvix import perf\nwith perf.measure('login'):\n    pass\n"}
+    assert host.call("validate", {"testcase": script, "code": code}) == {
+        "problems": [],
+        "required_capabilities": ["browser"],
+        "declared_measures": [{"graph": "main", "node": "n1", "name": "login"}],
+    }
+    result = host.call("validate", {"testcase": script, "code": {}})
+    assert [problem["code"] for problem in result["problems"]] == ["code_missing"]
+    # Without the code, the nodes are not compared with their files.
+    assert host.call("validate", {"testcase": script})["problems"] == []
 
 
 # Runs ----------------------------------------------------------------------------------------

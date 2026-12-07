@@ -18,6 +18,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, Final, Literal
 
 from alyvix.flow.errors import (
@@ -633,6 +634,12 @@ class NodeContext:
         values[name] = stored
         self._run._observer.variable_changed(self.position, name, definition.type, stored)
         return stored
+
+    @property
+    def parameters(self) -> Mapping[str, object]:
+        """The values of the parameters of the test case, read only. A secret is a
+        `Secret`."""
+        return MappingProxyType(self._run._parameters)
 
     def parameter(self, name: str) -> object:
         """The value of a parameter of the test case. A secret is a `Secret`."""

@@ -21,9 +21,9 @@ flowchart TB
         TESTCASE["alyvix.testcase: load, save, migrate"]
         FLOW["alyvix.flow: program, values, interpreter"]
         NODES["alyvix.nodes: implementations of the node types"]
-        PERF["alyvix.perf: span recorder"]
+        PERF["alyvix.perf: span recorder, measures for code"]
         REPORT["alyvix.report: write and read report files"]
-        WEB["alyvix.web: browser session, actions, locators, browser binaries"]
+        WEB["alyvix.web: browser session, actions, locators, browser binaries, functions for code"]
         NATIVE["alyvix._native: extension module"]
     end
     subgraph rust ["Cargo workspace: native/"]
@@ -36,14 +36,15 @@ flowchart TB
     CLI -->|"reads the version"| INIT
     CLI -->|"browsers.install"| WEB
     NODES -->|"WebSession, actions"| WEB
-    WEB -->|"NodeFailure, NodeTimeout"| FLOW
+    WEB -->|"NodeFailure, NodeTimeout, the code node that runs"| FLOW
+    WEB -->|"SpanRecorder: a detail span for each call of the code"| PERF
     WEB -->|"starts the browser, runs the actions"| LIBRARY
     INIT -->|"imports"| NATIVE
     TESTCASE -->|"Archive: read, seal, to_bytes"| NATIVE
     FLOW -->|"JSON types of testcase.json"| TESTCASE
     NODES -->|"NodeContext, NodeFailure"| FLOW
     NODES -->|"SpanRecorder: measures, outputs"| PERF
-    PERF -->|"Observer, Position, Program"| FLOW
+    PERF -->|"Observer, Position, Program, the code node that runs"| FLOW
     CLI -->|"report show: read"| REPORT
     REPORT -->|"spans, values, log lines of the run"| PERF
     REPORT -->|"put_documents, replace_file"| TESTCASE
@@ -186,10 +187,12 @@ flowchart TB
         POSTDOM["postdominators.py: postdominators, exec_outputs"]
         VALIDATION["validation.py: check, validate, capabilities, Issue"]
         PINS["pins.py: pins_of, parse_type"]
+        CODE["code.py: parse, signature, measures_in, running"]
         ERRORS["errors.py: NodeFailure, NodeTimeout, ProgramError, signals"]
     end
     subgraph nodes ["alyvix.nodes"]
         BUILTIN["builtin: implementations by node type id"]
+        CODENODES["code.py: code.python, code.script, CodeFiles"]
         FLOWNODES["flow.py: start, functions, branches, loops, try, fail, delay"]
         DATANODES["data.py: variables, parameters, literals, lists, maps, JSON, time, random"]
         NUMBERNODES["numbers.py: math, compare, logic"]
@@ -208,6 +211,10 @@ flowchart TB
     BUILTIN -->|"collects NODES"| TEXTNODES
     BUILTIN -->|"collects NODES"| UTILNODES
     BUILTIN -->|"collects NODES"| PERFNODES
+    BUILTIN -->|"collects NODES"| CODENODES
+    INTERPRETER -->|"calls the implementation with a NodeContext"| CODENODES
+    CODENODES -->|"reads the files once a run, marks the node whose code runs"| CODE
+    VALIDATION -->|"code files: syntax, signature against the pins of the node"| CODE
     INTERPRETER -->|"nodes by id, edges by pin"| PROGRAM
     INTERPRETER -->|"calls the implementation with a NodeContext"| FLOWNODES
     INTERPRETER -->|"calls the implementation with a NodeContext"| DATANODES
@@ -241,7 +248,9 @@ output.*
 *Before a test case runs, `check` validates `testcase.json` against its schema and then calls
 `validate`, which checks what the schema cannot say: node types and versions, the config of
 each node against the schema of its descriptor, pins, edges and their types, required inputs,
-literals, names of variables and parameters, recursion. Every
+literals, names of variables and parameters, recursion. Given the code files of the test
+case, it also checks that each code node has its file, that the file can be compiled and, for
+`code.python`, that the pins of the node are those of the signature of its function. Every
 problem is an `Issue` with a stable code, its place (graph, node, pin) and a message for the
 user. `pins.py` lists the pins of a node from its descriptor and the rules of dynamic pins;
 the editor has the same rules, and both are tested against `alyvix/spec/fixtures/pins`.*
@@ -329,12 +338,16 @@ flowchart LR
     end
     PERFNODES["nodes/perf.py: perf.scope_end, perf.get_measure, perf.assert"]
     UTILNODES["nodes/util.py: util.set_output"]
+    FACADES["web/facade.py, perf/facade.py: the calls of the code of a code node"]
+    CODENODES["nodes/code.py: code.python, code.script"]
     CALLER["Caller: writes the report files"]
     HOST["Host of the run: editor or server, while the run goes on"]
     INTERPRETER -->|"start and end of the run, of a graph, of a node; not_executed, variable_changed, log"| RECORDER
     RECORDER -->|"the measure of a node that ended, as its measure output"| INTERPRETER
     PERFNODES -->|"end_scope, measure_of, note_status"| RECORDER
     UTILNODES -->|"set_output"| RECORDER
+    FACADES -->|"begin_detail, end_detail, mark"| RECORDER
+    CODENODES -->|"not_reached: the declared measures the code did not reach"| RECORDER
     RECORDER -->|"spans, values, logs, exit, state"| CALLER
     RECORDER -->|"emit: span.started, span.finished, value.changed, log"| HOST
 ```
@@ -380,6 +393,8 @@ flowchart TB
   spans directly inside it (`sum_of_children`).*
 - *A node reported as not executed is a span without times. A group or a call that was not
   reached is `not_executed` too and holds the spans of its nodes.*
+- *Inside a code node, each call of `alyvix.web` and each `perf.measure` of the code is a span
+  of kind `detail` (see "Code nodes" below).*
 - *The status of the run span is the exit of the run: `ok`, `warning`, `critical` or `failed`.*
 
 ```mermaid
@@ -697,15 +712,89 @@ found = report.read(path)  # report.ArchiveError when refused
 print(found.run["exit"], [span["name"] for span in found.spans])
 ```
 
-Today the node types of `alyvix/spec/nodes/flow.json`, `data.json`, `util.json`, `perf.json` and
-`web.json` have an implementation, except `perf.watch_request`; a node of another type (vision,
-code) fails with `node_not_supported` when the flow reaches it. The implementation of a node type
-is a function that takes a `flow.NodeContext`:
+Today the node types of `alyvix/spec/nodes/flow.json`, `data.json`, `util.json`, `perf.json`,
+`web.json` and `code.json` have an implementation, except `perf.watch_request`; a node of
+another type (vision) fails with `node_not_supported` when the flow reaches it. The
+implementation of a node type is a function that takes a `flow.NodeContext`:
 
 ```python
 def if_(ctx: flow.NodeContext) -> str:
     return "true" if ctx.typed("condition", bool) else "false"  # the output where the flow goes on
 ```
+
+### Code nodes
+
+A `code.python` node runs the function that `@node` marks in `code/<node id>.py`, inside the
+test case. Its inputs are the arguments after `ctx`, its outputs the keys of the dict that the
+return annotation gives:
+
+```python
+from alyvix import node, perf, web
+
+
+@node
+def run(ctx, order_id: str) -> {"total": float}:
+    web.goto(ctx.params["shop"] + "/orders")
+    with perf.measure("search order", warning_ms=2000, critical_ms=4000):
+        web.fill(web.placeholder("Order"), order_id)
+        web.press("Enter")
+        web.expect_url("**/orders/*")
+    total = web.get_text(web.test_id("total"))
+    return {"total": float(total)}
+```
+
+The pins of the node are read from the signature with the `ast` module: the code is never run
+to find them. `alyvix validate` and the session tell when the pins of the node and the
+signature differ (`code_signature_mismatch`); the types are in
+[alyvix/spec/README.md](alyvix/spec/README.md). A `code.script` node runs a whole file as the
+main module and has no data pins.
+
+- `ctx.params` gives the parameters (a secret stays a `flow.Secret`), `ctx.variable` and
+  `ctx.set_variable` the variables, `ctx.log(message, level)` writes in the log of the run.
+- Each call of `alyvix.web` is a span inside the node (`goto shop.example/orders`,
+  `fill "Order"`) with the default limits of the test case and the times of the browser.
+  `perf.measure(name, warning_ms=..., critical_ms=..., key=...)` (a `with` block or a
+  decorator, also as `perf.measured`) is a span that holds the calls inside it, and
+  `perf.mark(name)` is a span without a duration. A name that comes back under the same parent
+  gets a key (1, 2, ...), unless `key=` gives one.
+- A `perf.measure` with a literal name, outside `if`, loops and `except`, is a declared
+  measure: when `settings.measures.declared_from_code` is on, the editor shows it before the
+  run, and it is `not_executed` when the code stops before it.
+- An error of the code fails the node with `code_error` and its place ("The code stopped with
+  ValueError at line 11 of code/order.py."); the text of the exception and the trace go only to
+  the technical log. A failed call that the code handles stays `failed` on its own span and does
+  not fail the node.
+- The modules of `code/lib/` can be imported while the node runs; they are forgotten when it
+  ends, so two runs in one session never see each other's code.
+
+```mermaid
+sequenceDiagram
+    participant I as flow.Interpreter
+    participant N as nodes/code.py: code.python
+    participant F as CodeFiles
+    participant U as code/order.py: the function of the user
+    participant W as web/facade.py and perf/facade.py
+    participant R as perf.SpanRecorder
+    I->>N: the node runs, with its NodeContext
+    N->>F: load: compiled file, function, declared measures (once a run)
+    N->>F: importable: code/lib/ on the import path
+    N->>U: running_code(ctx): calls the function with ctx and the inputs
+    U->>W: web.fill, perf.measure
+    W->>R: begin_detail, then end_detail with the browser times
+    W-->>U: the result, or WebFailure
+    U-->>N: the dict of the outputs, or an exception
+    N->>R: on an exception: not_reached with the declared measures
+    N->>F: end of the block: the modules of code/lib/ are forgotten
+    N-->>I: then, or NodeFailure code_error with the line
+```
+
+*One run of a `code.python` node. The facade functions find the node that runs through a
+context variable that `running_code` sets, so they work only inside a code node while a test
+case runs; anywhere else they raise `RuntimeError`. The recorder keeps the open detail spans of
+each node and closes the ones that are left open when the node ends.*
+
+Not there yet: `perf.watch_request` and the detail levels of a measure, the `alyvix.cv` and
+`alyvix.ocr` functions, and `web.raw_page()` (the page object of the browser library).
 
 ## Project structure
 
@@ -719,12 +808,14 @@ alyvix/                    Python package
   testcase/                load and save test case files; migrations.py: older formats and nodes
   report/                  write the report file of a run, read one back
   flow/                    program.py, values.py, interpreter.py, postdominators.py, errors.py:
-                           running the graphs; pins.py, validation.py: checking them before
+                           running the graphs; pins.py, validation.py: checking them before;
+                           code.py: reading the code files of code nodes
   nodes/                   implementations of the node types: flow.py, data.py, numbers.py,
-                           text.py, util.py, perf.py, web.py
-  perf/                    recorder.py: the spans, values and log lines of a run
+                           text.py, util.py, perf.py, web.py, code.py
+  perf/                    recorder.py: the spans, values and log lines of a run;
+                           facade.py: perf.measure, perf.mark for the code of the user
   web/                     session.py, actions.py, locators.py, errors.py, browsers.py,
-                           timing.js: the browser
+                           timing.js: the browser; facade.py: alyvix.web for the code
   session/                 runner.py: one run of a test case; protocol.py, server.py: the
                            protocol of a host program
   spec/                    the file formats, see alyvix/spec/README.md; inside the package
@@ -760,8 +851,9 @@ All commands run from the repository root, inside the development environment.
 | Rust tests | `cargo test --manifest-path native/Cargo.toml --locked` |
 | Rust licenses and advisories | `cargo deny --manifest-path native/Cargo.toml check` |
 
-The web tests (`tests/test_web_*.py`) start a real headless browser against a small server on
-the same machine (`tests/conftest.py`); they fail when the browser binaries are not installed.
+The web tests (`tests/test_web_*.py`, also `tests/test_web_code.py` for the calls of
+`alyvix.web` from a code node) start a real headless browser against a small server on the same
+machine (`tests/conftest.py`); they fail when the browser binaries are not installed.
 
 The continuous integration runs the same commands on Windows and Linux, after it installed the
 browser with `alyvix browsers install`. It also builds a wheel, installs it alone in a new

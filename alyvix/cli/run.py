@@ -26,7 +26,7 @@ from alyvix.session import Outcome, Run, RunOptions, RunRefused, new_run_id
 _CANNOT_RUN: Final = 3
 # How long the command waits for the end of a run that it asked to stop.
 _STOP_WAIT_S: Final = 60.0
-_MEASURES: Final = ("node", "group", "function_call")
+_MEASURES: Final = ("node", "group", "function_call", "detail")
 
 
 class _Refused(Exception):
@@ -72,7 +72,7 @@ def _run(arguments: argparse.Namespace) -> int:
     case = load(file)
     if case is None:
         return _CANNOT_RUN
-    issues = flow.check(case.logic)
+    issues = flow.check(case.logic, case.code)
     if issues:
         show(issues)
         return _CANNOT_RUN

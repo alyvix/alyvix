@@ -6,25 +6,16 @@
 import time
 from typing import Any
 
-from alyvix.flow import NodeContext, NodeFailure, NodeTimeout, Secret
+from alyvix.flow import NodeContext, NodeFailure, Secret
 from alyvix.nodes.registry import Registry
-from alyvix.web import DEFAULT_TIMEOUT_MS, Timing, WebSession, WebTimeout, actions, locators
+from alyvix.web import Timing, WebSession, actions, locators
 
 NODES = Registry()
-
-# How often `web.switch_page` looks again for a page that is not open yet.
-_PAGE_POLL_MS = 100.0
 
 
 def _timeout_ms(ctx: NodeContext) -> float:
     """The time the node may still wait, for the browser library."""
-    remaining = ctx.remaining_ms()
-    if remaining is None:
-        return DEFAULT_TIMEOUT_MS
-    if remaining <= 0:
-        raise WebTimeout("web_timeout", "There was no time left for this step.")
-    # For the library, zero means "no limit".
-    return max(remaining, 1.0)
+    return actions.time_left(ctx.remaining_ms())
 
 
 def _measured(ctx: NodeContext, timing: Timing | None) -> None:
@@ -420,22 +411,13 @@ def new_page(ctx: NodeContext) -> str:
 
 @NODES.node("web.switch_page")
 def switch_page(ctx: NodeContext) -> str:
-    """Wait for the page, which may not be open yet: a pop-up opens a moment after the
-    click."""
-    index, text = _optional(ctx, "page_index"), _optional(ctx, "url_or_title")
-    limit = _timeout_ms(ctx)
-    ends = time.monotonic() + limit / 1000
-    late = WebTimeout(
-        "web_timeout", f"No open page matched within {actions.seconds(limit)} seconds."
+    found = actions.switch_page(
+        _session(ctx),
+        index=_optional(ctx, "page_index"),
+        text=_optional(ctx, "url_or_title"),
+        timeout_ms=_timeout_ms(ctx),
+        wait=ctx.sleep,
     )
-    while (found := actions.find_page(_session(ctx), index=index, text=text)) is None:
-        left = (ends - time.monotonic()) * 1000
-        if left <= 0:
-            raise late
-        try:
-            ctx.sleep(min(_PAGE_POLL_MS, left))
-        except NodeTimeout:
-            raise late from None
     ctx.set_output("page_index", found)
     return "then"
 

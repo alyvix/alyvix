@@ -208,6 +208,20 @@ pin of the same side: the graph validation refuses such a node.
 has: the editor reads the signature from the Python file without running it, writes it into the
 config, and the validation refuses a test case where the two differ.
 
+The signature is the one of the only function of `code/<node id>.py` marked with `@node` (or
+`@alyvix.node`). Its first parameter is `ctx`; each other parameter is an input, in order, and
+one with a default is `optional`. `*args`, `**kwargs` and `/` are refused. The return
+annotation is a dict literal of output names and types (`-> {"total": float}`); no annotation,
+`-> None` or `-> {}` gives no outputs. An annotation is one of:
+
+| Annotation | Type |
+| --- | --- |
+| none | `any` |
+| `str`, `int`, `float`, `bool`, `datetime`, `Any` | `string`, `integer`, `float`, `boolean`, `datetime`, `any` |
+| `list`, `dict` | `list<any>`, `map<string,any>` |
+| `list[X]`, `dict[str, X]`, where `X` is one of the names above but `list` and `dict` | `list<x>`, `map<string,x>` |
+| A text that is a type of the type system: `"secret"`, `"duration"`, `"list<string>"` | that type |
+
 ## Fixtures
 
 ```text

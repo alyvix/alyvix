@@ -1,0 +1,110 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""The example of "Measures in hand-written code" (chapter 2, section 2.5 of the plan) on
+local pages: a code node whose calls of `alyvix.web` are measured without a line of code for
+it, and one named measure with its limits."""
+
+from typing import Any
+
+import pytest
+from code_cases import CodeRun, code_case, python, run_code
+from flows import node
+
+PAGES = {
+    "/orders": (
+        '<input placeholder="Order"'
+        " onkeydown=\"if (event.key === 'Enter') location.href = '/orders/' + this.value\">"
+    ),
+    "/orders/42": '<p>Order 42</p><span data-testid="total">12.50</span>',
+}
+
+EXAMPLE = """
+from alyvix import node, perf, web
+
+@node
+def run(ctx, order_id: str) -> {"total": float}:
+    web.goto(ctx.params["shop"] + "/orders")
+    with perf.measure("search order", warning_ms=2000, critical_ms=4000):
+        web.fill(web.placeholder("Order"), order_id)
+        web.press("Enter")
+        web.expect_url("**/orders/*")
+    total = web.get_text(web.test_id("total"))
+    return {"total": float(total)}
+"""
+
+
+def example(shop: str) -> CodeRun:
+    case = code_case(
+        [
+            python(
+                "order",
+                {"order_id": "42"},
+                inputs=[{"id": "order_id", "type": "string"}],
+                outputs=[{"id": "total", "type": "float"}],
+            ),
+            node("show", "util.set_output", inputs={"name": "total"}),
+        ],
+        {"code/order.py": EXAMPLE},
+        ["order.total => show.value"],
+        parameters=[{"name": "shop", "type": "string"}],
+    )
+    return run_code(case, arguments={"shop": shop})
+
+
+def tree(done: CodeRun) -> list[tuple[str, str, str, str]]:
+    """Each span inside the code node: (kind, name, status, name of its parent)."""
+    names = {span["span_id"]: span["name"] for span in done.spans}
+    return [
+        (span["kind"], span["name"], span["status"], names[span["parent_span_id"]])
+        for span in done.spans
+        if span["kind"] in ("node", "detail") and span["ref"].get("node") == "order"
+    ]
+
+
+def test_the_example_gives_one_span_per_call_and_the_named_measure(site: str) -> None:
+    done = example(site)
+    address = site.partition("://")[2]
+    assert done.outcome.exit == "ok", done.outcome.error_message
+    assert done.outputs() == {"total": 12.5}
+    assert tree(done) == [
+        ("node", "Python code", "ok", "main"),
+        ("detail", f"goto {address}/orders", "ok", "Python code"),
+        ("detail", "search order", "ok", "Python code"),
+        ("detail", 'fill "Order"', "ok", "search order"),
+        ("detail", "press Enter", "ok", "search order"),
+        ("detail", "expect url **/orders/*", "ok", "search order"),
+        ("detail", 'get text "total"', "ok", "Python code"),
+    ]
+    measure: dict[str, Any] = done.span("search order")
+    assert (measure["warning_ms"], measure["critical_ms"]) == (2000, 4000)
+    assert measure["ref"] == {"graph": "main", "node": "order", "detail": "search order"}
+    # The calls are timed in the page, as the web nodes are.
+    assert done.span(f"goto {address}/orders")["timing_source"] == "browser"
+    assert done.span('fill "Order"')["timing_source"] == "browser"
+
+
+def test_the_named_measure_is_not_executed_when_the_first_line_fails() -> None:
+    # Nothing listens on port 1: the page cannot be opened.
+    done = example("http://127.0.0.1:1")
+    assert done.outcome.error_code == "navigation_failed"
+    assert tree(done) == [
+        ("node", "Python code", "failed", "main"),
+        ("detail", "goto 127.0.0.1:1/orders", "failed", "Python code"),
+        ("detail", "search order", "not_executed", "Python code"),
+    ]
+    assert done.span("goto 127.0.0.1:1/orders")["error_code"] == "navigation_failed"
+    assert "duration_us" not in done.span("search order")
+
+
+@pytest.mark.parametrize("handled", [False, True])
+def test_a_wrong_locator_of_the_code_is_a_failure_of_the_node(handled: bool) -> None:
+    source = (
+        "from alyvix import web\n"
+        "try:\n"
+        "    web.click({'strategy': 'nowhere'})\n"
+        "except web.WebFailure:\n"
+        f"    {'pass' if handled else 'raise'}\n"
+    )
+    done = run_code(code_case([node("n1", "code.script")], {"code/n1.py": source}))
+    assert done.outcome.error_code == (None if handled else "locator_invalid")

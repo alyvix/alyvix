@@ -15,6 +15,7 @@ from typing import Any, Final
 from uuid import UUID
 
 from alyvix import flow, nodes, perf, report, spec, web
+from alyvix.nodes.code import CodeFiles
 from alyvix.report import new_run_id
 from alyvix.testcase import Testcase
 
@@ -74,7 +75,8 @@ class Run:
     ) -> None:
         """`emit` gets the events of the run when they happen: `run.started` first, then
         those of the recorder. Raises `RunRefused`."""
-        problems = flow.check(case.logic)
+        code = case.code
+        problems = flow.check(case.logic, code)
         if problems:
             raise RunRefused(
                 "testcase_invalid", "The test case has problems and cannot run.", problems
@@ -112,7 +114,13 @@ class Run:
                 arguments=options.arguments,
                 secrets=options.secrets,
                 observer=self._recorder,
-                services={perf.SpanRecorder: self._recorder, web.WebSession: self._session},
+                services={
+                    perf.SpanRecorder: self._recorder,
+                    web.WebSession: self._session,
+                    CodeFiles: CodeFiles(
+                        code, declared_from_code=settings["measures"]["declared_from_code"]
+                    ),
+                },
             )
         except flow.ProgramError as error:
             raise RunRefused("arguments_invalid", error.message) from None
