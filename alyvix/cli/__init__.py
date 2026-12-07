@@ -8,7 +8,7 @@ import argparse
 from collections.abc import Sequence
 
 from alyvix import __version__
-from alyvix.cli import browsers, session, validate
+from alyvix.cli import browsers, run, session, validate
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -19,7 +19,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--version", action="version", version=f"alyvix {__version__}")
     commands = parser.add_subparsers(dest="command", title="commands")
-    for command in (browsers, validate, session):
+    for command in (run, validate, session, browsers):
         command.register(commands)
     arguments = parser.parse_args(argv)
     if arguments.command is None:

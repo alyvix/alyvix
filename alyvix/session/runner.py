@@ -10,13 +10,19 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from alyvix import flow, nodes, perf, spec, web
 from alyvix.testcase import Testcase
 
 # What this process can give to the nodes of a test case.
 CAPABILITIES: Final = ("browser", "network", "filesystem")
+
+
+def new_run_id() -> UUID:
+    # shortcut: a random identifier; the time-ordered one of the native module takes its
+    # place when the report writer brings it (task P2-09).
+    return uuid4()
 
 
 class RunRefused(Exception):

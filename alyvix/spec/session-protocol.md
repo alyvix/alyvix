@@ -153,7 +153,7 @@ schema). Every other error has the code -32000 and a stable name in `data.code`:
 | `testcase_invalid` | The test case has errors; `data.problems` lists them |
 | `capability_missing` | The test case needs something this process cannot give |
 | `not_found` | A node, pin, variable or file named by the command does not exist |
-| `internal_error` | Anything else; the details are in a `log` event, not in the message |
+| `internal_error` | Anything else; the details are in the diagnostics on the standard error, not in the message |
 
 `message` is always safe to show to a user: it holds no stack trace, no internal path and no
 library name.

@@ -451,7 +451,7 @@ flowchart LR
 [alyvix/spec/session-protocol.md](alyvix/spec/session-protocol.md). The thread that reads the
 commands answers each of them at once. A run has a thread of its own, where its browser lives,
 and tells what happens in events; `run.finished` is always the last one. `Run` is also what the
-`alyvix run` command will use, without a host. This version serves `initialize`, `load`, `save`,
+`alyvix run` command uses, without a host. This version serves `initialize`, `load`, `save`,
 `validate`, `run`, `stop`, `break` and `shutdown`; the commands of debugging, recording,
 inspecting and vision get the answer "method not found" until their versions come.*
 
@@ -493,9 +493,19 @@ another-venv/Scripts/python -m pip install dist/alyvix_alpha-*.whl
 alyvix --version
 python -m alyvix --version      # the same command
 alyvix browsers install         # the browser binaries: chromium, or the names that follow
+alyvix run login.alyvix -p base_url=https://example.com    # runs it and prints its measures
 alyvix validate login.alyvix    # the problems of a test case file, and what it needs to run
 alyvix session --stdio          # the protocol of a host program, on standard input and output
 ```
+
+`alyvix run` prints one line for each measure when it is complete (status, time, name), the
+lines that the test case writes in its log, and at the end the exit of the run. Its exit code
+is the state of the run, as a monitoring check gives it: 0 ok, 1 warning, 2 critical, 3 failed
+or not able to run. `-p NAME=VALUE` gives a parameter (a text as it is, another type as JSON
+writes it: `5`, `true`, `[1, 2]`); `--params-file FILE` reads the values from a JSON object.
+The value of a secret parameter is never written on the command line: it comes from the
+parameters file, or the command asks for it at the terminal without showing it. `--headed`
+shows the browser window. Ctrl+C asks the run to stop: the `exit` graph still runs.
 
 `alyvix validate` ends with the code 0 when the test case can run, 1 when it has problems (one
 line for each: the graph, the node and the pin, the message, the code of the problem) and 2
@@ -519,8 +529,8 @@ A refused file raises `ArchiveError`, whose `kind` (`newer_format`, `hash_mismat
 makes a test case with a new identifier, and `case.archive.verify()` checks that the hashes of
 the manifest are those of the content.
 
-Running the graphs of a test case from Python (the `alyvix run` command, which will do these
-steps, is not written yet):
+Running the graphs of a test case from Python, step by step (`alyvix.session.Run` does all of
+them for the `alyvix run` command and for a session):
 
 ```python
 from alyvix import flow, nodes, spec
@@ -601,7 +611,7 @@ alyvix/                    Python package
   __main__.py              python -m alyvix
   _native.pyi              types of the extension module
   cli/                     the alyvix command: --version; a module for each command
-                           (browsers.py, validate.py, session.py)
+                           (run.py, validate.py, session.py, browsers.py)
   testcase/                load and save test case files; migrations.py: older formats and nodes
   flow/                    program.py, values.py, interpreter.py, postdominators.py, errors.py:
                            running the graphs; pins.py, validation.py: checking them before

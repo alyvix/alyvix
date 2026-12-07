@@ -7,6 +7,7 @@ used."""
 
 import argparse
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -19,24 +20,34 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
     parser.set_defaults(handler=_validate)
 
 
-def _validate(arguments: argparse.Namespace) -> int:
+def load(path: Path) -> testcase.Testcase | None:
+    """The test case of a file; None, after a message for the user, when it cannot be used."""
     try:
-        case = testcase.load(arguments.file)
+        return testcase.load(path)
     except FileNotFoundError:
         print("The file does not exist.", file=sys.stderr)
-        return 2
     except OSError:
         print("The file could not be read.", file=sys.stderr)
-        return 2
     except testcase.ArchiveError as error:
         print(f"The file cannot be used: {error}.", file=sys.stderr)
-        return 2
-    issues = flow.check(case.logic)
+    return None
+
+
+def show(issues: Sequence[flow.Issue]) -> None:
+    """One line for each problem, then their number."""
     for issue in issues:
         place = " / ".join(part for part in (issue.graph, issue.node, issue.pin) if part)
         print(f"{place or 'test case'}: {issue.message} [{issue.code}]")
+    print(f"Problems found: {len(issues)}.")
+
+
+def _validate(arguments: argparse.Namespace) -> int:
+    case = load(arguments.file)
+    if case is None:
+        return 2
+    issues = flow.check(case.logic)
     if issues:
-        print(f"Problems found: {len(issues)}.")
+        show(issues)
         return 1
     needs = flow.capabilities(case.logic, spec.descriptors())
     print("The test case is valid." + (f" It needs: {', '.join(needs)}." if needs else ""))

@@ -16,14 +16,13 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import IO, Any, Final, cast
-from uuid import UUID, uuid4
 
 from jsonschema.exceptions import best_match
 
 from alyvix import __version__, flow, spec, testcase
 from alyvix._native import Archive
 from alyvix.session import protocol
-from alyvix.session.runner import CAPABILITIES, Run, RunOptions, RunRefused
+from alyvix.session.runner import CAPABILITIES, Run, RunOptions, RunRefused, new_run_id
 
 _LOG: Final = logging.getLogger(__name__)
 _SCHEMA: Final = "session-protocol.schema.json#/$defs/"
@@ -318,7 +317,7 @@ class Server:
             report_dir=Path(params["report_dir"]) if "report_dir" in params else None,
         )
         try:
-            run = Run(self._loaded(), options, _new_run_id(), self._event)
+            run = Run(self._loaded(), options, new_run_id(), self._event)
         except RunRefused as refused:
             if refused.code == "arguments_invalid":
                 raise _Refusal(None, refused.message, code=protocol.INVALID_PARAMS) from None
@@ -420,12 +419,6 @@ class Server:
                 # The host closed its side: the reading loop ends the session.
                 self._writable = False
                 _LOG.warning("the host does not read the messages any more")
-
-
-def _new_run_id() -> UUID:
-    # shortcut: a random identifier; the time-ordered one of the native module takes its
-    # place when the report writer brings it (task P2-09).
-    return uuid4()
 
 
 def _problems(issues: Sequence[flow.Issue]) -> list[_Json]:
