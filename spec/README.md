@@ -182,6 +182,7 @@ fixtures/testcases/portal_login/      the example of the format documentation
 fixtures/reports/portal_login_timeout/  a run of portal_login where the first step timed out
 fixtures/invalid/cases.json           documents that a schema must refuse, each with the reason
 fixtures/archives/                    the archive file of each fixture folder above
+fixtures/imgstore/                    screenshot stores: two small ones and a session of 50 pictures
 ```
 
 A fixture is the content of an archive as a folder, so that a change can be read in a diff. The
@@ -189,10 +190,10 @@ report folder holds the test case it ran under `testcase/`, as a report archive 
 `manifest.json` files hold the true hashes of their folder, and `fixtures/archives/` holds the
 archive that the writer makes from each folder ([archive.md](archive.md), "Fixtures").
 
-One thing is still missing from the fixtures and is added together with the code that produces
-it: `assets/screenshots/index.json` of `portal_login` names the store `definition.axs`, and the
-report names a frame of `screenshots/run.axs`. The store files are added with the screenshot
-codec. Two small stores that follow `imgstore.md` are already in `fixtures/imgstore/`.
+The screenshot stores of the fixtures were written by the codec: `definition.axs` of
+`portal_login`, which `assets/screenshots/index.json` names, and `screenshots/run.axs` of the
+report, whose failed span names frame 0. Both hold one picture of 1280 × 800 pixels.
+`fixtures/imgstore/` holds stores on their own ([imgstore.md](imgstore.md), "Examples").
 
 ## Checking
 

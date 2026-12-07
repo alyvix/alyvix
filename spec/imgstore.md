@@ -152,13 +152,18 @@ depend on them.
   ends in the same columns.
 - The codec is WebP lossless. PNG is used when the caller asks for it, and always when a side is
   longer than 16 383 pixels, which WebP cannot store.
+- WebP files are written by libwebp with its default effort. For screenshots its lossless files
+  are about four times smaller than PNG files, while the lossless files of the encoder of the
+  `image-webp` crate are larger than PNG files. WebP files are read by `image-webp`, which is
+  written in Rust without unsafe code: the bytes of a store are not trusted, the pixels given to
+  the writer are.
 - A lossy key frame is written only when the caller asks for it, and only for the screenshots of a
   run. Definition screenshots and the templates of vision nodes are always lossless. A picture that
   follows a lossy key frame is a key frame too.
 - After writing, the writer rebuilds every frame from the bytes it produced and compares the
   pixels with the pictures it was given.
 
-## Example
+## Examples
 
 [`fixtures/imgstore/two_frames.axs`](fixtures/imgstore/two_frames.axs) is a store of two pictures
 of 64 × 32 pixels (two tiles), written with the PNG codec. Its PNG files hold their pixels without
@@ -173,3 +178,28 @@ of the header.
 
 The test `tests/test_spec_imgstore.py` builds both files again from this description and compares
 them byte for byte with the fixtures, then reads the table back and checks the pixel hashes.
+
+[`fixtures/imgstore/session.axs`](fixtures/imgstore/session.axs) is a store of 50 screenshots of
+1280 × 800 pixels, taken in Chromium after each action of a session on a small monitoring portal:
+sign in, filter, sort and page a list, open a side panel and a dialog, read a chart, change a
+setting, sign out. 15 pictures are key frames and 35 are delta frames.
+
+| The 50 pictures as | Bytes |
+| --- | --- |
+| PNG files written by the browser | 2 520 189 |
+| One store, WebP lossless | 429 856 |
+
+The store is 5.9 times smaller. A test of the crate packs the pictures again and fails when the
+store is not at least five times smaller than the same pictures as PNG files.
+
+The page and the script that takes the pictures are in
+[`fixtures/imgstore/session/`](fixtures/imgstore/session/). To make the fixture again:
+
+```sh
+python spec/fixtures/imgstore/session/record.py <folder>
+cargo run --release --manifest-path native/Cargo.toml -p alyvix-imgstore --example pack -- <folder> spec/fixtures/imgstore/session.axs
+```
+
+Another version of the browser, or other fonts, draw other pixels, and another version of libwebp
+can write other bytes for the same pixels. So this fixture is replaced, never compared byte for
+byte; what must stay true is that it is read and that every picture has its pixel hash.

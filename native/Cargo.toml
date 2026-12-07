@@ -19,3 +19,9 @@ publish = false
 [workspace.dependencies]
 # abi3-py312: one extension module for every Python from 3.12 on.
 pyo3 = { version = "0.30.1", features = ["abi3-py312"] }
+
+# The image codecs are many times slower without optimisation, and the tests of the screenshot
+# store run them on real pictures. This sets the dependencies only, not the crates of the
+# workspace, which stay easy to debug.
+[profile.dev.package."*"]
+opt-level = 2

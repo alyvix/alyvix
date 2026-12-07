@@ -9,3 +9,13 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+
+[dependencies]
+image-webp = "0.2.5"
+png = "0.18.1"
+sha2 = "0.11.3"
+thiserror = "2.0.21"
+webp = { version = "0.3.1", default-features = false }
+
+[dev-dependencies]
+proptest = "1.12.0"

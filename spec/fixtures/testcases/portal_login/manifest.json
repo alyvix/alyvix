@@ -2,7 +2,7 @@
   "format": 1,
   "testcase_id": "019ae5c2-7b3a-7c1e-9f4d-3a5b6c7d8e02",
   "logic_sha256": "96231f3b57ef59d9279deeba1853031df52fe14ac6be9877e8c267ac3527b67f",
-  "content_sha256": "c2d1d77ea99025098f9f035091dff8f9418a1b9c8ac674632ac0f98a097862e0",
+  "content_sha256": "04e00939299dada3fe4eac57c8515f27e4325d99b7c912fa69e94769675137ec",
   "required_capabilities": [
     "browser"
   ]

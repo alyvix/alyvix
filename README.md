@@ -62,7 +62,36 @@ flowchart TB
 *The modules of `alyvix-format`. The crate works on bytes in memory and opens no file. The reader
 refuses everything that is not exactly an Alyvix archive (names outside the known list, links,
 entries that unpack to more than they declare); the writer gives the same bytes for the same
-content. The rules are in [spec/archive.md](spec/archive.md). `alyvix-imgstore` is still empty.*
+content. The rules are in [spec/archive.md](spec/archive.md).*
+
+```mermaid
+flowchart TB
+    CALLER["Caller: pictures as RGB pixels, bytes of a store"]
+    subgraph imgstore ["Crate alyvix-imgstore"]
+        LIB["lib.rs: Picture, StoreWriter, Store"]
+        DELTA["delta.rs: changed tiles, patches"]
+        LAYOUT["layout.rs: header, frame table, patch list, rules"]
+        CODEC["codec.rs: one image file to and from pixels"]
+    end
+    WEBP["webp crate (libwebp): writes WebP"]
+    IMAGEWEBP["image-webp crate: reads WebP"]
+    PNG["png crate: reads and writes PNG"]
+    CALLER -->|"StoreWriter::push, finish"| LIB
+    CALLER -->|"Store::open, rebuild, pictures"| LIB
+    LIB -->|"which tiles differ from the previous picture?"| DELTA
+    LIB -->|"read and write the table and the patch lists"| LAYOUT
+    LIB -->|"encode, then decode again to check"| CODEC
+    CODEC -->|"pixels given by the caller"| WEBP
+    CODEC -->|"bytes of a store, not trusted"| IMAGEWEBP
+    CODEC -->|"both directions"| PNG
+```
+
+*The modules of `alyvix-imgstore`. A picture is stored whole (key frame) or as the rectangles
+that differ from the previous picture (delta frame), and is always rebuilt exactly: the writer
+decodes what it wrote and compares the pixels, the reader checks a hash of the pixels. WebP files
+are written by libwebp, which gives the smallest files, and read by a decoder written in Rust,
+because the bytes of a store can come from anywhere. The rules are in
+[spec/imgstore.md](spec/imgstore.md).*
 
 ```mermaid
 flowchart LR
@@ -87,6 +116,8 @@ extension module uses the stable ABI.*
 
 - Python 3.12 or newer
 - A stable Rust toolchain (edition 2024, Rust 1.85 or newer) with `rustfmt` and `clippy`
+- A C compiler (the build tools of Visual Studio on Windows, `gcc` or `clang` elsewhere): the
+  WebP encoder, libwebp, is compiled from the sources that its crate brings
 - pip 25.1 or newer (for dependency groups)
 
 ### Installation for development
@@ -160,3 +191,7 @@ installs it alone in a new virtual environment and starts the command line from 
 
 GPL-3.0-or-later. See [LICENSE](LICENSE). Every source file starts with its SPDX lines; a test
 checks this.
+
+The Rust dependencies have licenses that can be combined with it; `native/deny.toml` lists them
+and the continuous integration checks them. One dependency brings C sources: the crate
+`libwebp-sys` holds libwebp, which has a BSD 3-Clause license.

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<!--
+SPDX-FileCopyrightText: 2026 Alan Pipitone
+SPDX-License-Identifier: GPL-3.0-or-later
+
+A small monitoring portal in one file, with fixed data and no clock, so that record.py takes the
+same pictures on every run. It loads nothing from the network.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Portal</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 "Segoe UI", "DejaVu Sans", Arial, sans-serif; color: #1c2733; background: #eef1f5; }
+  button, input, select { font: inherit; }
+  button { cursor: pointer; border: 1px solid #b8c2cf; background: #fff; border-radius: 4px; padding: 6px 14px; }
+  button:hover { background: #e3ecf7; }
+  button.primary { background: #1f6fd0; border-color: #1f6fd0; color: #fff; }
+  button.primary:hover { background: #17559f; }
+  input[type=text], input[type=password], select, textarea { border: 1px solid #b8c2cf; border-radius: 4px; padding: 6px 8px; background: #fff; }
+  input:focus, textarea:focus { outline: 2px solid #7fb2f0; }
+  #login { width: 360px; margin: 140px auto; background: #fff; padding: 32px; border-radius: 8px; box-shadow: 0 2px 12px #0002; }
+  #login h1 { margin: 0 0 20px; font-size: 22px; }
+  #login label { display: block; margin: 12px 0 4px; color: #55616f; }
+  #login input { width: 100%; }
+  #login button { width: 100%; margin-top: 20px; }
+  #app { display: flex; height: 100vh; }
+  nav { width: 200px; background: #17212d; color: #cfd8e3; padding-top: 12px; }
+  nav .brand { font-size: 18px; color: #fff; padding: 8px 20px 20px; }
+  nav a { display: block; padding: 10px 20px; cursor: pointer; }
+  nav a:hover { background: #243447; }
+  nav a.current { background: #1f6fd0; color: #fff; }
+  main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  header { height: 52px; background: #fff; border-bottom: 1px solid #d5dbe3; display: flex; align-items: center; padding: 0 20px; }
+  header h2 { margin: 0; font-size: 18px; flex: 1; }
+  #user { position: relative; cursor: pointer; padding: 6px 10px; border-radius: 4px; }
+  #user:hover { background: #eef1f5; }
+  #user-menu { position: absolute; right: 0; top: 36px; background: #fff; border: 1px solid #d5dbe3; border-radius: 4px; box-shadow: 0 4px 14px #0003; width: 160px; z-index: 5; }
+  #user-menu a { display: block; padding: 8px 14px; }
+  #user-menu a:hover { background: #e3ecf7; }
+  #view { flex: 1; padding: 20px; overflow: hidden; position: relative; }
+  .cards { display: flex; gap: 16px; margin-bottom: 20px; }
+  .card { flex: 1; background: #fff; border-radius: 6px; padding: 16px; border: 1px solid #d5dbe3; }
+  .card b { display: block; font-size: 28px; }
+  .bar { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+  .bar .space { flex: 1; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #d5dbe3; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #e6eaef; white-space: nowrap; }
+  th { background: #f6f8fa; cursor: pointer; user-select: none; }
+  tbody tr:hover { background: #f1f6fd; }
+  tr.selected { background: #dceafb; }
+  tr.detail td { background: #f6f8fa; white-space: normal; color: #55616f; }
+  .badge { display: inline-block; min-width: 76px; text-align: center; padding: 1px 8px; border-radius: 10px; color: #fff; font-size: 12px; }
+  .ok { background: #2e9d5b; } .warning { background: #d9a013; } .critical { background: #cf3a3a; } .acknowledged { background: #6b7a8c; }
+  #drawer { position: absolute; top: 0; right: 0; bottom: 0; width: 420px; background: #fff; border-left: 1px solid #d5dbe3; box-shadow: -4px 0 14px #0002; padding: 20px; }
+  #drawer h3 { margin: 0 0 12px; }
+  .tabs { display: flex; border-bottom: 1px solid #d5dbe3; margin-bottom: 14px; }
+  .tabs a { padding: 8px 14px; cursor: pointer; border-bottom: 2px solid transparent; }
+  .tabs a.current { border-color: #1f6fd0; color: #1f6fd0; }
+  dl { display: grid; grid-template-columns: 130px 1fr; row-gap: 8px; margin: 0 0 16px; }
+  dt { color: #55616f; } dd { margin: 0; }
+  #shade { position: fixed; inset: 0; background: #0006; display: flex; align-items: center; justify-content: center; z-index: 9; }
+  #modal { background: #fff; width: 440px; border-radius: 8px; padding: 24px; }
+  #modal textarea { width: 100%; height: 80px; margin: 10px 0; }
+  #toast { position: fixed; right: 24px; bottom: 24px; background: #17212d; color: #fff; padding: 12px 18px; border-radius: 6px; z-index: 8; }
+  canvas { background: #fff; border: 1px solid #d5dbe3; display: block; }
+  #tip { position: absolute; background: #17212d; color: #fff; padding: 4px 8px; border-radius: 4px; font-size: 12px; pointer-events: none; }
+  .setting { background: #fff; border: 1px solid #d5dbe3; border-radius: 6px; padding: 14px 16px; margin-bottom: 10px; display: flex; align-items: center; }
+  .setting span { flex: 1; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+"use strict";
+const root = document.getElementById("root");
+const roles = ["web", "db", "mail", "proxy", "cache", "auth", "storage", "queue"];
+const states = ["ok", "ok", "ok", "warning", "ok", "ok", "critical", "ok", "ok", "warning", "ok"];
+const hosts = Array.from({ length: 48 }, (_, i) => ({
+  name: `${roles[i % roles.length]}-${String(1 + Math.floor(i / roles.length)).padStart(2, "0")}.example.org`,
+  address: `10.${20 + (i % 3)}.${(i * 7) % 250}.${10 + ((i * 13) % 200)}`,
+  state: states[(i * 5) % states.length],
+  response: 40 + ((i * 37) % 900),
+  checked: `${String(8 + (i % 4)).padStart(2, "0")}:${String((i * 11) % 60).padStart(2, "0")}`,
+  site: ["Bolzano", "Milano", "Vienna", "Zurich"][i % 4],
+}));
+const services = Array.from({ length: 18 }, (_, i) => ({
+  name: ["HTTP login", "Order checkout", "Mail delivery", "DNS lookup", "Search page", "Invoice export"][i % 6] + ` (${["Bolzano", "Milano", "Vienna"][i % 3]})`,
+  state: states[(i * 3 + 1) % states.length],
+  duration: 800 + ((i * 431) % 5200),
+  note: "Last 20 runs: " + Array.from({ length: 20 }, (_, n) => 700 + ((i * 97 + n * 53) % 900)).join(", ") + " ms.",
+}));
+const ui = { view: "login", filter: "", sort: null, reverse: false, selected: new Set(), open: null, tab: "Overview",
+  size: 25, page: 0, problems: false, expanded: new Set(), period: 1, menu: false, modal: false, toast: "",
+  switches: [true, false, true, false] };
+
+const badge = (state) => `<span class="badge ${state}">${state}</span>`;
+
+function hostRows() {
+  let rows = hosts.filter((host) => host.name.includes(ui.filter));
+  if (ui.sort) {
+    rows = [...rows].sort((a, b) => (a[ui.sort] > b[ui.sort] ? 1 : a[ui.sort] < b[ui.sort] ? -1 : 0));
+    if (ui.reverse) rows.reverse();
+  }
+  return rows;
+}
+
+const views = {
+  Dashboard: () => `
+    <div class="cards">
+      <div class="card">Hosts<b>${hosts.length}</b></div>
+      <div class="card">Problems<b>${hosts.filter((host) => host.state !== "ok").length}</b></div>
+      <div class="card">Services<b>${services.length}</b></div>
+      <div class="card">Average response<b>${Math.round(hosts.reduce((sum, host) => sum + host.response, 0) / hosts.length)} ms</b></div>
+    </div>
+    <table><thead><tr><th>Latest problems</th><th>Status</th><th>Site</th><th>Checked</th></tr></thead><tbody>
+    ${hosts.filter((host) => host.state !== "ok").slice(0, 12).map((host) =>
+      `<tr><td>${host.name}</td><td>${badge(host.state)}</td><td>${host.site}</td><td>${host.checked}</td></tr>`).join("")}
+    </tbody></table>`,
+  Hosts: () => {
+    const rows = hostRows();
+    const pages = Math.max(1, Math.ceil(rows.length / ui.size));
+    const shown = rows.slice(ui.page * ui.size, (ui.page + 1) * ui.size);
+    const host = ui.open === null ? null : hosts[ui.open];
+    return `
+    <div class="bar">
+      <input type="text" id="filter" placeholder="Filter by name" value="${ui.filter}">
+      <button id="all">Select all</button><button id="clear">Clear</button>
+      <span>${ui.selected.size} selected</span><span class="space"></span>
+      <label>Rows per page <select id="size">${[10, 25].map((n) => `<option ${n === ui.size ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+      <button id="previous">Previous</button><span>Page ${ui.page + 1} of ${pages}</span><button id="next">Next</button>
+    </div>
+    <table><thead><tr><th></th>${[["name", "Name"], ["address", "Address"], ["state", "Status"], ["response", "Response"], ["site", "Site"], ["checked", "Checked"]]
+      .map(([key, title]) => `<th data-sort="${key}">${title}${ui.sort === key ? (ui.reverse ? " ▼" : " ▲") : ""}</th>`).join("")}</tr></thead><tbody>
+    ${shown.map((row) => { const id = hosts.indexOf(row); return `<tr data-host="${id}" class="${ui.selected.has(id) ? "selected" : ""}">
+      <td><input type="checkbox" data-pick="${id}" ${ui.selected.has(id) ? "checked" : ""}></td>
+      <td>${row.name}</td><td>${row.address}</td><td>${badge(row.state)}</td><td>${row.response} ms</td><td>${row.site}</td><td>${row.checked}</td></tr>`; }).join("")}
+    </tbody></table>
+    ${host ? `<div id="drawer"><h3>${host.name}</h3>
+      <div class="tabs">${["Overview", "Checks", "History"].map((tab) => `<a data-tab="${tab}" class="${tab === ui.tab ? "current" : ""}">${tab}</a>`).join("")}</div>
+      ${{ Overview: `<dl><dt>Address</dt><dd>${host.address}</dd><dt>Status</dt><dd>${badge(host.state)}</dd><dt>Site</dt><dd>${host.site}</dd><dt>Response</dt><dd>${host.response} ms</dd><dt>Last check</dt><dd>${host.checked}</dd></dl>`,
+          Checks: `<table><tbody>${["ping", "ssh", "disk /", "disk /var", "load", "memory", "certificate"].map((check, n) => `<tr><td>${check}</td><td>${badge(states[(ui.open + n) % states.length])}</td></tr>`).join("")}</tbody></table>`,
+          History: `<dl>${[1, 2, 3, 4, 5, 6].map((n) => `<dt>0${n} December</dt><dd>${(host.response * n) % 97} checks failed, ${1400 - n * 13} passed</dd>`).join("")}</dl>` }[ui.tab]}
+      <p><button class="primary" id="acknowledge">Acknowledge</button> <button id="close">Close</button></p></div>` : ""}`;
+  },
+  Services: () => `
+    <div class="bar"><label><input type="checkbox" id="problems" ${ui.problems ? "checked" : ""}> Only problems</label></div>
+    <table><thead><tr><th>Service</th><th>Status</th><th>Duration</th></tr></thead><tbody>
+    ${services.map((service, id) => (ui.problems && service.state === "ok") ? "" :
+      `<tr data-service="${id}"><td>${service.name}</td><td>${badge(service.state)}</td><td>${service.duration} ms</td></tr>` +
+      (ui.expanded.has(id) ? `<tr class="detail"><td colspan="3">${service.note}</td></tr>` : "")).join("")}
+    </tbody></table>`,
+  Reports: () => `
+    <div class="bar">Period ${[1, 7, 30].map((days) => `<button data-period="${days}" class="${days === ui.period ? "primary" : ""}">${days === 1 ? "Today" : days + " days"}</button>`).join("")}</div>
+    <canvas id="chart" width="1040" height="560"></canvas><div id="tip" hidden></div>`,
+  Settings: () => ["Send a mail when a host goes down", "Show acknowledged problems", "Refresh the lists every minute", "Dark sidebar"]
+    .map((title, n) => `<div class="setting"><span>${title}</span><input type="checkbox" data-switch="${n}" ${ui.switches[n] ? "checked" : ""}></div>`).join(""),
+};
+
+function drawChart() {
+  const canvas = document.getElementById("chart");
+  if (!canvas) return;
+  const pen = canvas.getContext("2d");
+  pen.font = "12px Arial";
+  for (let line = 0; line <= 5; line++) {
+    const y = 520 - line * 96;
+    pen.fillStyle = "#e6eaef"; pen.fillRect(50, y, 970, 1);
+    pen.fillStyle = "#55616f"; pen.fillText(`${line * 200} ms`, 6, y + 4);
+  }
+  for (let bar = 0; bar < 24; bar++) {
+    const value = 150 + ((bar * 211 * ui.period + ui.period * 97) % 800);
+    pen.fillStyle = value > 750 ? "#cf3a3a" : value > 550 ? "#d9a013" : "#1f6fd0";
+    pen.fillRect(60 + bar * 40, 520 - value * 0.48, 28, value * 0.48);
+    pen.fillStyle = "#55616f"; pen.fillText(String(bar).padStart(2, "0"), 66 + bar * 40, 540);
+  }
+}
+
+function render() {
+  if (ui.view === "login") {
+    root.innerHTML = `<form id="login"><h1>Monitoring portal</h1>
+      <label for="name">User name</label><input type="text" id="name" autocomplete="off">
+      <label for="password">Password</label><input type="password" id="password">
+      <button class="primary" id="enter" type="submit">Sign in</button></form>`;
+    return;
+  }
+  root.innerHTML = `<div id="app"><nav><div class="brand">Portal</div>
+    ${["Dashboard", "Hosts", "Services", "Reports"].map((name) => `<a data-view="${name}" class="${name === ui.view ? "current" : ""}">${name}</a>`).join("")}</nav>
+    <main><header><h2>${ui.view}</h2><div id="user">monitor ▾${ui.menu ? `<div id="user-menu"><a data-view="Settings">Settings</a><a id="leave">Sign out</a></div>` : ""}</div></header>
+    <div id="view">${views[ui.view]()}</div></main></div>
+    ${ui.modal ? `<div id="shade"><div id="modal"><h3>Acknowledge the problem</h3><textarea id="comment" placeholder="Comment"></textarea>
+      <label><input type="checkbox" id="notify"> Notify the contacts</label><p><button class="primary" id="confirm">Confirm</button></p></div></div>` : ""}
+    ${ui.toast ? `<div id="toast">${ui.toast}</div>` : ""}`;
+  drawChart();
+}
+
+root.addEventListener("submit", (event) => { event.preventDefault(); ui.view = "Dashboard"; render(); });
+root.addEventListener("input", (event) => {
+  if (event.target.id !== "filter") return;
+  ui.filter = event.target.value; ui.page = 0; render();
+  const field = document.getElementById("filter");
+  field.focus(); field.setSelectionRange(field.value.length, field.value.length);
+});
+root.addEventListener("change", (event) => {
+  const target = event.target;
+  if (target.id === "size") { ui.size = Number(target.value); ui.page = 0; render(); }
+  else if (target.id === "problems") { ui.problems = target.checked; render(); }
+  else if (target.dataset.pick) { const id = Number(target.dataset.pick); ui.selected.has(id) ? ui.selected.delete(id) : ui.selected.add(id); render(); }
+  else if (target.dataset.switch) { ui.switches[Number(target.dataset.switch)] = target.checked; }
+});
+root.addEventListener("click", (event) => {
+  const target = event.target;
+  if (target.closest("input, select, textarea, label, form")) return;
+  const data = target.dataset;
+  if (data.view) { ui.view = data.view; ui.menu = false; ui.toast = ""; }
+  else if (target.id === "leave") { ui.view = "login"; ui.menu = false; }
+  else if (target.id === "user") ui.menu = !ui.menu;
+  else if (data.sort) { ui.reverse = ui.sort === data.sort && !ui.reverse; ui.sort = data.sort; }
+  else if (target.id === "all") hostRows().forEach((host) => ui.selected.add(hosts.indexOf(host)));
+  else if (target.id === "clear") ui.selected.clear();
+  else if (target.id === "previous") ui.page = Math.max(0, ui.page - 1);
+  else if (target.id === "next") ui.page = Math.min(Math.ceil(hostRows().length / ui.size) - 1, ui.page + 1);
+  else if (data.tab) ui.tab = data.tab;
+  else if (target.id === "acknowledge") ui.modal = true;
+  else if (target.id === "confirm") { ui.modal = false; hosts[ui.open].state = "acknowledged"; ui.toast = "The problem was acknowledged"; }
+  else if (target.id === "close") ui.open = null;
+  else if (data.period) ui.period = Number(data.period);
+  else if (target.closest("tr[data-host]")) { ui.open = Number(target.closest("tr").dataset.host); ui.tab = "Overview"; }
+  else if (target.closest("tr[data-service]")) { const id = Number(target.closest("tr").dataset.service); ui.expanded.has(id) ? ui.expanded.delete(id) : ui.expanded.add(id); }
+  else return;
+  render();
+});
+root.addEventListener("mousemove", (event) => {
+  const tip = document.getElementById("tip");
+  if (!tip) return;
+  const bar = Math.floor((event.offsetX - 60) / 40);
+  tip.hidden = event.target.id !== "chart" || bar < 0 || bar > 23;
+  tip.textContent = `${String(bar).padStart(2, "0")}:00, ${150 + ((bar * 211 * ui.period + ui.period * 97) % 800)} ms`;
+  tip.style.left = `${event.target.offsetLeft + event.offsetX + 12}px`;
+  tip.style.top = `${event.target.offsetTop + event.offsetY - 10}px`;
+});
+render();
+</script>
+</body>
+</html>

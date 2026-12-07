@@ -161,14 +161,15 @@ and the manifest under `testcase/` hold the same identifier and the same hashes.
 4. The hash is the SHA-256 of those lines.
 
 ```text
+234a5eea2d2fc994fd188692d2a481b388fb97ae68cce24990db5d6785f219a0  assets/screenshots/definition.axs
 3b9515fb264c8052249add2bcbe1ff29478ddbd2f95b2f8ca6afaa944660a0b8  assets/screenshots/index.json
 a461540368e546c7082d358e40412ceffd88533f0cb87f1076d61a98212425b3  layout.json
 ede1f4df4e20e012142a0292d6e41b86d5d9144556d5e6b9c42bb3ecfbba68ce  testcase.json
 ```
 
 _The lines behind the `content_sha256` of the fixture `portal_login`. Their SHA-256 is the value
-in its manifest, `c2d1d77e...62e0`. The `logic_sha256` of the same fixture is the SHA-256 of the
-third line alone._
+in its manifest, `04e00939...37ec`. The `logic_sha256` of the same fixture is the SHA-256 of the
+last line alone._
 
 **Canonical form**
 
