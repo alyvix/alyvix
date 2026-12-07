@@ -73,10 +73,12 @@ def run(
     parameters: Iterable[dict[str, Any]] = (),
     secrets: Mapping[str, str] | None = None,
     default_detail: str = "basic",
+    groups: Iterable[dict[str, Any]] = (),
 ) -> Run:
     """Run the steps one after the other. Each `"node.output => name"` of `data` adds a
     `util.set_output` node after the steps, which shows the value of the output as `name`.
-    `default_detail` is the detail level of the test case."""
+    `default_detail` is the detail level of the test case; `groups` are the groups of the
+    graph."""
     order = [START, *steps]
     edges = []
     names = []
@@ -86,12 +88,12 @@ def run(
         edges.append(f"{source} => show_{number}.value")
         names.append(name)
     edges.extend(f"{a['id']}.then -> {b['id']}" for a, b in itertools.pairwise(order))
-    testcase = document(graph(order, edges), parameters=parameters)
+    testcase = document(graph(order, edges, groups=list(groups)), parameters=parameters)
     testcase["settings"]["measures"]["default_detail"] = default_detail
     # A test case of these tests is valid.
     assert check(testcase) == []
     program = compile_testcase(testcase)
-    recorder = SpanRecorder(program, DESCRIPTORS, name="case")
+    recorder = SpanRecorder(program, DESCRIPTORS, name="case", secrets=(secrets or {}).values())
     result = Interpreter(
         program,
         DESCRIPTORS,

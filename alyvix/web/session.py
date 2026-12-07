@@ -11,6 +11,7 @@ of the run (`WebSession.record`).
 """
 
 import logging
+import math
 import re
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -45,6 +46,14 @@ _LOG = logging.getLogger(__name__)
 DEFAULT_TIMEOUT_MS: Final = 30_000
 _START: Final = "window.__alyvix_timing.start()"
 _END: Final = "([origin, until, level]) => window.__alyvix_timing.end(origin, until, level)"
+_QUIET: Final = "pause => window.__alyvix_timing.quiet(pause)"
+# The network is idle, and the DOM is stable, after this time without a request in flight or
+# without a change.
+_QUIET_S: Final = 0.5
+# How long level full waits for them after the action of a step, at most and together.
+_SETTLE_S: Final = 5.0
+# How often that wait looks again.
+_SETTLE_PAUSE_MS: Final = 50.0
 # shortcut: the requests that end between the ends of two steps are counted up to this
 # number; raise it when pages with more requests per step are measured at level network.
 _REQUESTS_KEPT: Final = 1000
@@ -156,10 +165,13 @@ class Timing:
     # True when the action ended in a new document: the measure is then the navigation
     # timing of that document.
     navigated: bool
-    # What the detail level of the step collected, as named numbers.
-    details: Mapping[str, float] = field(default_factory=dict)
+    # What the detail level of the step collected, as named numbers (and URLs).
+    details: Mapping[str, float | str] = field(default_factory=dict)
     # The requests that ended during the step and that a watch takes.
     watched: tuple[WatchedRequest, ...] = ()
+    # How long the step went on after its action to collect details (level full): this time
+    # is part of no measure.
+    unmeasured_ms: float = 0.0
 
 
 class WebSession:
@@ -190,9 +202,16 @@ class WebSession:
         # The detail level of the step that runs now (`none`, `basic`, `web_vitals`,
         # `network`, `full`): the caller of a step sets it before the step.
         self.detail_level = "basic"
+        # The time left to the step that runs now, in milliseconds (None: no limit); the
+        # caller of a step sets it before the step, as the detail level.
+        self.remaining_ms: Callable[[], float | None] = lambda: None
         self._watches: dict[str, Watch] = {}
         # The requests that ended since the end of the last step.
         self._finished: list[Request] = []
+        # The requests that have not ended yet, and since when none has been in flight
+        # (on the clock of the program; minus infinity: since always).
+        self._in_flight: set[Request] = set()
+        self._idle_since = -math.inf
         # The elements that received a secret or a sensitive value, by page and by locator.
         self._covered: dict[Page, dict[str, Locator]] = {}
         self._recording: Recording | None = None
@@ -349,7 +368,9 @@ class WebSession:
                 context.tracing.start(screenshots=True, snapshots=True)
             context.add_init_script(_timing_script())
             context.on("page", self._opened)
+            context.on("request", self._request_started)
             context.on("requestfinished", self._request_finished)
+            context.on("requestfailed", self._request_ended)
         except Error as error:
             self.close()
             raise _start_failure(error) from None
@@ -474,9 +495,19 @@ class WebSession:
         live = [page for page in context.pages if not page.is_closed()]
         return live[-1] if live else None
 
+    def _request_started(self, request: Request) -> None:
+        self._in_flight.add(request)
+
     def _request_finished(self, request: Request) -> None:
         if len(self._finished) < _REQUESTS_KEPT:
             self._finished.append(request)
+        self._request_ended(request)
+
+    def _request_ended(self, request: Request) -> None:
+        # The time the program hears of it: during a call to the browser, a moment after.
+        self._in_flight.discard(request)
+        if not self._in_flight:
+            self._idle_since = time.monotonic()
 
     def cover(self, element: Locator, key: str, sensitive_text: str = "") -> None:
         """Cover the elements of `element` in every later picture of its page: they get a
@@ -561,7 +592,12 @@ class WebSession:
     # Timing ----------------------------------------------------------------------------------
 
     def timed[T](
-        self, action: Callable[[Page], T], *, until: str = "", private: bool = False
+        self,
+        action: Callable[[Page], T],
+        *,
+        until: str = "",
+        private: bool = False,
+        settle: bool = True,
     ) -> tuple[T, Timing]:
         """Run an action on the current page and measure it.
 
@@ -572,7 +608,9 @@ class WebSession:
         the log, but its first line: the rest repeats the values the action was given.
 
         The timing has the details of `detail_level`, and the watched requests that ended
-        since the last step ended.
+        since the last step ended. At level `full` the step then waits until the network is
+        idle and the DOM is stable (`_settle`); `settle=False` skips that wait, for an action
+        whose timing nobody reads.
 
         Raises `WebTimeout` or `WebFailure`.
         """
@@ -592,8 +630,10 @@ class WebSession:
         level = self.detail_level
         # Without the answer of start() nothing says which document the action began in.
         measure = None if origin is None else _evaluate(page, _END, [origin, until, level])
+        settled, waited = self._settle(page, started) if settle and level == "full" else ({}, 0.0)
         finished, self._finished = self._finished, []
         found = details.network(finished) if level in details.NETWORK_LEVELS else {}
+        found |= settled
         # shortcut: a watched request is a detail of the step during which it ended, which is
         # the step that sent it only when that step waits for the answer; give it to the step
         # that sent it when the recorder can add a detail to a span that has ended.
@@ -604,9 +644,42 @@ class WebSession:
             duration = details.number(measure.get("duration_ms"))
             if duration is not None:
                 navigated = measure.get("navigated") is True
-                found = details.page(level, navigated, measure.get("details")) | found
-                return result, Timing(wall_ms, duration, navigated, found, watched)
-        return result, Timing(wall_ms, None, False, found, watched)
+                found = {**details.page(level, navigated, measure.get("details")), **found}
+                return result, Timing(wall_ms, duration, navigated, found, watched, waited)
+        return result, Timing(wall_ms, None, False, found, watched, waited)
+
+    def _settle(self, page: Page, started: float) -> tuple[dict[str, float], float]:
+        """Wait until the network is idle and the DOM is stable, each for 500 ms, at most for
+        5 seconds together and never beyond the time left to the step. Gives the times, on
+        the clock of the program from `started` (the start of the step), of the end of the
+        last request and of the last change of the DOM before that quiet time, and how long
+        the wait took. A time whose wait did not end is left out."""
+        begun = time.monotonic()
+        left = self.remaining_ms()
+        ends = begun + (_SETTLE_S if left is None else min(_SETTLE_S, left / 1000))
+        # A page that closed never ends the requests it had in flight.
+        for request in [request for request in self._in_flight if _page_closed(request)]:
+            self._request_ended(request)
+        found: dict[str, float] = {}
+        while True:
+            now = time.monotonic()
+            if (
+                "network_idle_ms" not in found
+                and not self._in_flight
+                and now - self._idle_since >= _QUIET_S
+            ):
+                found["network_idle_ms"] = _since(started, self._idle_since)
+            if len(found) == 2 or now >= ends:
+                break
+            # The pause is spent in the page, so the library hears of the requests meanwhile.
+            pause = min(_SETTLE_PAUSE_MS, (ends - now) * 1000)
+            quiet = details.number(_evaluate(page, _QUIET, pause))
+            if quiet is None:
+                # The page cannot answer (closed, or a new document): nothing more to wait for.
+                break
+            if "dom_stable_ms" not in found and quiet >= _QUIET_S * 1000:
+                found["dom_stable_ms"] = _since(started, time.monotonic() - quiet / 1000)
+        return found, (time.monotonic() - begun) * 1000
 
     # End -------------------------------------------------------------------------------------
 
@@ -627,6 +700,8 @@ class WebSession:
         self._requests = None
         self._warm = False
         self._finished = []
+        self._in_flight.clear()
+        self._idle_since = -math.inf
         self._covered = {}
         self._opened_pages = []
         for step in steps:
@@ -666,6 +741,20 @@ class WebSession:
 
 def _timing_script() -> str:
     return resources.files("alyvix.web").joinpath("timing.js").read_text(encoding="utf-8")
+
+
+def _since(started: float, moment: float) -> float:
+    """The milliseconds from `started` to `moment`, both on the clock of the program; zero for
+    a moment before the start."""
+    return round(max(moment - started, 0.0) * 1000, 3)
+
+
+def _page_closed(request: Request) -> bool:
+    try:
+        return request.frame.page.is_closed()
+    except Error:
+        # A request of a service worker has no frame, and no page.
+        return False
 
 
 def _evaluate(page: Page, expression: str, argument: object) -> Any:

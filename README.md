@@ -432,7 +432,7 @@ flowchart TB
     WATCH -->|"watch_request: a name, a URL pattern, a method, limits"| ACTIONS
     ACTIONS -->|"watch: kept for the rest of the run"| SESSION
     SESSION -->|"what end() and the request events gave, by detail level"| DETAILS
-    LIBRARY -->|"requestfinished events"| SESSION
+    LIBRARY -->|"request, requestfinished, requestfailed events"| SESSION
     LOCATORS -->|"get_by_role, get_by_text, locator, filter, nth, content_frame"| LIBRARY
     SESSION -->|"add_init_script, for every page and frame"| SCRIPT
     SESSION -->|"launch, new_context, page calls"| LIBRARY
@@ -481,9 +481,12 @@ sequenceDiagram
     alt the action ends in time
         S->>P: end(origin, until, level)
         P-->>S: time since start(), or the navigation timing of the new document, and the details of the level
-        S->>S: the requests that ended: counts and sizes by type, watched requests
-        S-->>N: Timing: wall_ms, browser_ms, navigated, details, watched
-        N->>R: NodeContext.timed, attribute for each detail, detail for each watched request
+        opt detail level full
+            S->>P: quiet(pause), again and again: wait until the network is idle and the DOM is stable, at most 5 s
+        end
+        S->>S: the requests that ended: counts and sizes by type, the slowest, watched requests
+        S-->>N: Timing: wall_ms, browser_ms, navigated, details, watched, unmeasured_ms
+        N->>R: NodeContext.timed, attribute for each detail, detail for each watched request, unmeasured
     else the library reports a timeout or an error
         S-->>N: WebTimeout or WebFailure, details only in the log of the program
     end
@@ -496,7 +499,9 @@ document, the measure is the navigation timing of that document, up to the event
 waited for (`domContentLoadedEventEnd` or `loadEventEnd`), or up to now for another wait. The
 recorder uses this measure when `settings.measures.timing_source` is `browser`; the time on the
 clock of the program (`wall_us`) is always stored too. A page cannot replace the timing object,
-and an answer that is not a sane number is dropped: the span then has the wall time.*
+and an answer that is not a sane number is dropped: the span then has the wall time. At level
+`full` the step goes on after its action until the network is idle and the DOM is stable; the
+node tells the recorder that this time is not measured (`NodeContext.unmeasured`).*
 
 `web.click` has the input `follow_href` (`false` by default; in code, `web.click(...,
 follow_href=True)`) for a link whose click opens a menu in place of its page. When the element
@@ -514,8 +519,14 @@ milliseconds, from the start of the new document or, for a step in one document,
 | --- | --- |
 | `none`, `basic` | Nothing more than the measure. |
 | `web_vitals` | After a navigation: `ttfb_ms`, `fcp_ms`, `lcp_ms`, `dom_content_loaded_ms`, `load_ms` (each when it happened before the step ended). Always: `cls` (layout shifts without a recent input), `inp_ms` (the longest interaction, when there was one). |
-| `network` | After a navigation: `dns_ms`, `connect_ms`, `tls_ms`, `request_ms`, `response_ms` of the document. Always: `requests`, `transfer_bytes`, and `requests.<type>`, `transfer_bytes.<type>` for each resource type of the requests that ended. |
-| `full` | `mark.<name>` (when the page made the mark) and `measure.<name>` (its duration) for at most 50 user timing marks and 50 measures of the page, `long_tasks`, `long_tasks_ms`, `long_animation_frames`, `long_animation_frames_ms`, `js_heap_bytes` (Chromium). |
+| `network` | After a navigation: `dns_ms`, `connect_ms`, `tls_ms`, `request_ms`, `response_ms` of the document. Always: `requests`, `transfer_bytes`, and `requests.<type>`, `transfer_bytes.<type>` for each resource type of the requests that ended; `slowest.<n>.url` (a text) and `slowest.<n>.ms` for the five slowest of them, slowest first, `n` from 1. |
+| `full` | `mark.<name>` (when the page made the mark) and `measure.<name>` (its duration) for at most 50 user timing marks and 50 measures of the page, `element.<identifier>` (the render time) for at most 50 elements that the page marks with `elementtiming` (where the browser has the Element Timing API), `long_tasks`, `long_tasks_ms`, `long_animation_frames`, `long_animation_frames_ms`, `js_heap_bytes` (Chromium). `network_idle_ms`: the end of the last request before 500 ms without a request in flight; `dom_stable_ms`: the last change of the DOM before 500 ms without a change; both from the start of the step, on the clock of the program, and left out when they did not happen in time. |
+
+At level `full` a step lasts longer: after its action it waits until the network is idle and
+the DOM is stable, up to 5 seconds together and never beyond the time left to the node. This
+wait is in no measure (not of the node, of its group, of a function call or of the run), so the
+measures stay the same as at the other levels; the requests that end during it count for the
+step. The other levels wait for nothing.
 
 A request named with `perf.watch_request` (a URL pattern where `*` is any text, and a method) is
 a `detail` span with that name and its limits, inside the node during which the request ended,

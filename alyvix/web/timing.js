@@ -2,17 +2,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Added to every page and frame before the scripts of the page run. It keeps the start time
-// of the action that the runtime measures, and the performance entries that the browser
-// gives only to an observer. Nothing is written into the performance timeline of the page,
-// so the marks and measures of the page stay its own.
+// of the action that the runtime measures, the performance entries that the browser gives
+// only to an observer, and when the DOM last changed. Nothing is written into the
+// performance timeline of the page, so the marks and measures of the page stay its own.
 (() => {
     if (window.__alyvix_timing) {
         return;
     }
     const LIMIT = 500;
-    // The user timing marks, and the measures, that one step reads at most.
+    // The user timing marks, the measures and the timed elements that one step reads at most.
     const USER_TIMING = 50;
-    const state = { started: null, entries: [] };
+    // `changed`: when the DOM last changed, for the wait of level full.
+    const state = { started: null, entries: [], changed: 0 };
+    new MutationObserver(() => {
+        state.changed = performance.now();
+    }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
     const keep = (list) => {
         for (const entry of list.getEntries()) {
             if (state.entries.length < LIMIT) {
@@ -27,6 +31,7 @@
         "longtask",
         "long-animation-frame",
         "event",
+        "element",
     ];
     for (const type of TYPES) {
         // Without a threshold the browser reports only the events of 104 ms or more.
@@ -38,11 +43,13 @@
         }
     }
     // What a detail level reads from the page: the entries since `since`, the navigation
-    // timing of a new document, and for level `full` the user timing of the page.
+    // timing of a new document, and for level `full` the user timing of the page and the
+    // render time of the elements that the page marks with `elementtiming`.
     const details = (since, navigated, full) => {
         const navigation = navigated ? performance.getEntriesByType("navigation")[0] : undefined;
+        const entries = state.entries.splice(0);
         const found = {
-            entries: state.entries.splice(0),
+            entries,
             navigation: navigation ? navigation.toJSON() : null,
         };
         if (full) {
@@ -58,6 +65,10 @@
                     }));
             found.marks = own("mark");
             found.measures = own("measure");
+            found.elements = entries
+                .filter((entry) => entry.entryType === "element")
+                .slice(0, USER_TIMING)
+                .map((entry) => ({ name: entry.identifier, start: entry.startTime - since }));
             found.heap = performance.memory ? performance.memory.usedJSHeapSize : null;
         }
         return found;
@@ -96,6 +107,12 @@
         },
         take() {
             return state.entries.splice(0);
+        },
+        // Wait `pause` milliseconds, then give the time since the DOM last changed.
+        quiet(pause) {
+            return new Promise((resolve) => {
+                setTimeout(() => resolve(performance.now() - state.changed), pause);
+            });
         },
     };
     Object.defineProperty(window, "__alyvix_timing", { value: Object.freeze(api) });
