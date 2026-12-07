@@ -367,6 +367,75 @@ def test_a_certificate_that_nobody_trusts_is_refused_unless_the_test_case_accept
     assert logs.count(("warning", unchecked)) == 1
 
 
+def test_the_user_agent_and_the_http_credentials_come_from_the_test_case(site: str) -> None:
+    browser = {
+        "engine": "chromium",
+        "viewport": {"width": 800, "height": 600},
+        "device_scale_factor": 1,
+        "locale": "en-US",
+        "user_agent": "Probe/3.0",
+        "http_credentials": {"username": "ada", "password_parameter": "password"},
+    }
+    settings = BrowserSettings.of_testcase(browser, secrets={"password": "basic-pass-4410"})
+    assert settings.user_agent == "Probe/3.0"
+    assert settings.http_credentials is not None
+    assert settings.http_credentials[1].reveal() == "basic-pass-4410"
+    assert not settings.log_page_messages
+    # A run without the value of the secret has no credentials.
+    assert BrowserSettings.of_testcase(browser).http_credentials is None
+    made = WebSession(settings)
+    try:
+        # The password is a private text of the run, as a secret that went into a field.
+        assert "basic-pass-4410" in made.private_texts
+        actions.goto(made, site + "/echo?auth=1", timeout_ms=5000)
+        sent = made.page.evaluate("JSON.parse(document.body.innerText).headers")
+        assert sent["user-agent"] == "Probe/3.0"
+        assert sent["authorization"].startswith("Basic ")
+    finally:
+        made.close()
+
+
+MESSAGES = """<title>Messages</title><script>
+    console.log('hello ' + 'page-secret-' + '5512');
+    console.error('x'.repeat(600));
+    setTimeout(() => { throw new Error('boom'); }, 0);
+    </script>"""
+
+
+def test_the_messages_of_the_pages_go_to_the_log_only_when_the_test_case_asks(
+    session: WebSession, logs: list[tuple[str, str]]
+) -> None:
+    session.page.set_content(MESSAGES)
+    session.page.wait_for_timeout(100)
+    assert not [line for _, line in logs if "of the page" in line]
+    session.close()
+
+    told: list[tuple[str, str]] = []
+    made = WebSession(
+        BrowserSettings(log_page_messages=True),
+        log=lambda level, line: told.append((level, line)),
+        private=["page-secret-5512"],
+    )
+    try:
+        made.page.set_content(MESSAGES)
+        made.page.wait_for_timeout(100)
+        made.page.evaluate("for (let n = 0; n < 250; n++) { console.log('line ' + n); }")
+        made.page.wait_for_timeout(200)
+    finally:
+        made.close()
+    page_lines = [entry for entry in told if "of the page: " in entry[1]]
+    # A secret is masked, a long message is cut.
+    assert page_lines[:3] == [
+        ("info", "A message of the page: hello ***"),
+        ("warning", "A message of the page: " + "x" * 500 + "..."),
+        ("warning", "An error of the page: boom"),
+    ]
+    assert len(page_lines) == 200
+    assert (
+        told.count(("info", "The next messages of the pages are not in the log of the run.")) == 1
+    )
+
+
 def test_a_browser_that_was_warmed_up_has_a_page_and_can_still_be_emulated(
     session: WebSession, site: str
 ) -> None:

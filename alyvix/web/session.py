@@ -7,13 +7,19 @@ The browser starts when a step first needs it, or ahead of the flow (`WebSession
 Every page gets the timing script before its
 own scripts run, and `WebSession.timed` measures an action on the clock of the browser. The
 browser can record a video, the network log and a diagnostic trace of the run into a folder
-of the run (`WebSession.record`).
+of the run (`WebSession.record`). The files that steps write (a download, a PDF, a storage
+state) are in a working folder of the session, which goes away when the browser closes.
 """
 
+import base64
 import logging
 import math
+import mimetypes
 import re
+import shutil
+import tempfile
 import time
+from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from importlib import resources
@@ -25,16 +31,22 @@ from playwright.sync_api import (
     Browser,
     BrowserContext,
     BrowserType,
+    ConsoleMessage,
     Error,
+    FilePayload,
+    HttpCredentials,
     Locator,
     Page,
     Playwright,
     Request,
+    Response,
+    Route,
+    WebError,
     sync_playwright,
 )
 from playwright.sync_api import TimeoutError as LibraryTimeout
 
-from alyvix.flow import MIN_MASKED_CHARACTERS, NodeFailure
+from alyvix.flow import MIN_MASKED_CHARACTERS, NodeFailure, Secret, masker
 from alyvix.web import details
 from alyvix.web.browsers import ENGINES, use_browsers_dir
 from alyvix.web.details import Watch, WatchedRequest
@@ -94,8 +106,32 @@ _SHOWN: Final = """texts => {
 
 # The line of the run log for a test case that accepts every certificate.
 _UNCHECKED: Final = "The certificates of the sites are not checked: the test case says so."
+# How many messages of the pages the run log takes, and how long one may be.
+_PAGE_MESSAGES: Final = 200
+_PAGE_MESSAGE_CHARACTERS: Final = 500
+# The level in the run log of a console message, by its type; every other type is `info`.
+_CONSOLE_LEVELS: Final = {"error": "warning", "warning": "warning", "debug": "debug"}
+# What a file name of a step may not hold on Windows, Linux or macOS.
+_NOT_IN_NAMES: Final = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
+_NOT_FOUND: Final = "The file was not found among the files of the test case or of this run."
 
 type Log = Callable[[str, str], None]
+# The bytes of a file of the assets of the test case (`assets/files/<name>`), by its name;
+# None when there is no such file.
+type Assets = Callable[[str], bytes | None]
+
+
+@dataclass(frozen=True)
+class Seen:
+    """Something that happened in the pages and that a wait can look for."""
+
+    # On the clock of the program.
+    at: float
+    kind: Literal["request", "response", "console", "error"]
+    # The URL of a request or an answer, or the text of a message.
+    text: str
+    method: str = ""
+    status: int = 0
 
 
 class _Launcher(Protocol):
@@ -118,10 +154,30 @@ class BrowserSettings:
     headless: bool = True
     # True: a certificate that is expired, or that no known authority signed, is accepted.
     ignore_certificate_errors: bool = False
+    # None: the user agent of the browser, or of the device.
+    user_agent: str | None = None
+    # The user name and the password for the sites that ask for HTTP authentication, and the
+    # only origin that gets them (None: every site).
+    http_credentials: tuple[str, Secret] | None = None
+    http_origin: str | None = None
+    # True: the console messages and the errors of the pages are lines of the run log.
+    log_page_messages: bool = False
 
     @classmethod
-    def of_testcase(cls, browser: Mapping[str, Any], *, headless: bool = True) -> "BrowserSettings":
-        """From `settings.browser` of a test case that follows its schema."""
+    def of_testcase(
+        cls,
+        browser: Mapping[str, Any],
+        *,
+        headless: bool = True,
+        secrets: Mapping[str, str] | None = None,
+    ) -> "BrowserSettings":
+        """From `settings.browser` of a test case that follows its schema. `secrets` are the
+        values of the secret parameters, by name: the password of the HTTP authentication is
+        one of them."""
+        credentials = browser.get("http_credentials")
+        password = (
+            None if credentials is None else (secrets or {}).get(credentials["password_parameter"])
+        )
         return cls(
             engine=browser["engine"],
             width=browser["viewport"]["width"],
@@ -132,6 +188,13 @@ class BrowserSettings:
             color_scheme=browser.get("color_scheme"),
             headless=headless,
             ignore_certificate_errors=browser.get("ignore_certificate_errors", False),
+            user_agent=browser.get("user_agent"),
+            # A run without the value of the parameter does not start.
+            http_credentials=None
+            if credentials is None or password is None
+            else (credentials["username"], Secret(password)),
+            http_origin=None if credentials is None else credentials.get("origin"),
+            log_page_messages=browser.get("log_page_messages", False),
         )
 
 
@@ -178,14 +241,21 @@ class WebSession:
     """Use it from one thread only: the thread that runs the test case."""
 
     def __init__(
-        self, settings: BrowserSettings, *, log: Log | None = None, private: Iterable[str] = ()
+        self,
+        settings: BrowserSettings,
+        *,
+        log: Log | None = None,
+        private: Iterable[str] = (),
+        assets: Assets | None = None,
     ) -> None:
         """`log` gets the lines for the log of the run, as (level, message). `private` are
-        the texts of the secrets of the run: no picture, video or trace may show them."""
+        the texts of the secrets of the run: no picture, video or trace may show them.
+        `assets` gives the files of the test case that steps may send to a page."""
         if settings.engine not in ENGINES:
             raise ValueError(f"unknown browser: {settings.engine}")
         self._settings = settings
         self._log = log
+        self._assets = assets
         self._library: Playwright | None = None
         self._browser: Browser | None = None
         self._context: BrowserContext | None = None
@@ -219,13 +289,31 @@ class WebSession:
         self._opened_pages: list[Page] = []
         # The texts that nothing may show: the secrets, and the sensitive values the fields got.
         self._private = {text for text in private if text}
+        if settings.http_credentials is not None:
+            self._private.update(_private_of_credentials(*settings.http_credentials))
         # What a recording must know; kept after the browser closes.
         self._revealed = False
         self._video_files: tuple[Path, ...] = ()
+        # Requests, answers and messages of the pages, and when the step that runs now and the
+        # step before it started (on the clock of the program).
+        self._seen: deque[Seen] = deque(maxlen=_REQUESTS_KEPT)
+        self._step_started = -math.inf
+        self._previous_step_started = -math.inf
+        self._page_messages = 0
+        # The working folder of the files that steps write, made when one is first needed,
+        # and how many files it has.
+        self._folder: Path | None = None
+        self._files = 0
+        # The routes of the network, by the URL pattern that the test case gave.
+        self._routes: dict[str, tuple[Callable[[str], bool], Callable[[Route], None]]] = {}
 
     @property
     def started(self) -> bool:
         return self._context is not None
+
+    @property
+    def settings(self) -> BrowserSettings:
+        return self._settings
 
     @property
     def private_texts(self) -> frozenset[str]:
@@ -265,6 +353,8 @@ class WebSession:
         locale: str | None = None,
         timezone: str | None = None,
         color_scheme: Literal["light", "dark"] | None = None,
+        user_agent: str | None = None,
+        http_credentials: tuple[str, Secret] | None = None,
     ) -> None:
         """Change the settings of the browser context. The browser library fixes them when
         it makes the context, so they can change only before the first step in the browser.
@@ -275,10 +365,15 @@ class WebSession:
         if self._context is not None and not self._warm:
             raise WebFailure(
                 "browser_started",
-                "The device, the language, the time zone and the colour scheme can change "
-                "only before the first step in the browser.",
+                "The device, the language, the time zone, the colour scheme, the user agent "
+                "and the HTTP credentials can change only before the first step in the browser.",
             )
         changes: dict[str, Any] = {}
+        if user_agent is not None:
+            changes["user_agent"] = user_agent
+        if http_credentials is not None:
+            changes["http_credentials"] = http_credentials
+            self._private.update(_private_of_credentials(*http_credentials))
         if device is not None:
             try:
                 preset = self._playwright().devices.get(device)
@@ -350,6 +445,15 @@ class WebSession:
         if recording is not None and recording.network_log:
             # Without the bodies of the answers: they are large, and may hold what a user sees.
             options.update(record_har_path=recording.network_log_file, record_har_content="omit")
+        options = {**self._device, **options}
+        if settings.user_agent is not None:
+            options["user_agent"] = settings.user_agent
+        if settings.http_credentials is not None:
+            username, password = settings.http_credentials
+            credentials: HttpCredentials = {"username": username, "password": password.reveal()}
+            if settings.http_origin is not None:
+                credentials["origin"] = settings.http_origin
+            options["http_credentials"] = credentials
         try:
             if self._browser is None:
                 launcher: BrowserType = getattr(self._playwright(), settings.engine)
@@ -361,7 +465,6 @@ class WebSession:
                 timezone_id=settings.timezone,
                 color_scheme=settings.color_scheme,
                 ignore_https_errors=settings.ignore_certificate_errors,
-                **self._device,
                 **options,
             )
             if recording is not None and recording.trace:
@@ -371,6 +474,9 @@ class WebSession:
             context.on("request", self._request_started)
             context.on("requestfinished", self._request_finished)
             context.on("requestfailed", self._request_ended)
+            context.on("response", self._answered)
+            context.on("console", self._console)
+            context.on("weberror", self._web_error)
         except Error as error:
             self.close()
             raise _start_failure(error) from None
@@ -497,6 +603,44 @@ class WebSession:
 
     def _request_started(self, request: Request) -> None:
         self._in_flight.add(request)
+        self._seen.append(Seen(time.monotonic(), "request", request.url, request.method))
+
+    def _answered(self, response: Response) -> None:
+        self._seen.append(
+            Seen(
+                time.monotonic(), "response", response.url, response.request.method, response.status
+            )
+        )
+
+    def _console(self, message: ConsoleMessage) -> None:
+        self._page_message("console", _CONSOLE_LEVELS.get(message.type, "info"), message.text)
+
+    def _web_error(self, error: WebError) -> None:
+        self._page_message("error", "warning", error.error.message)
+
+    def _page_message(self, kind: Literal["console", "error"], level: str, text: str) -> None:
+        """Keep a message of a page for the waits, and write it in the run log when the test
+        case asks for it, up to a number of lines and a length. A page may write what a step
+        gave it (a secret, a cookie, a sensitive value): the private texts are masked."""
+        text = masker(self._private)(text)
+        self._seen.append(Seen(time.monotonic(), kind, text))
+        if not self._settings.log_page_messages:
+            return
+        self._page_messages += 1
+        if self._page_messages > _PAGE_MESSAGES:
+            if self._page_messages == _PAGE_MESSAGES + 1:
+                self._tell("info", "The next messages of the pages are not in the log of the run.")
+            return
+        if len(text) > _PAGE_MESSAGE_CHARACTERS:
+            text = text[:_PAGE_MESSAGE_CHARACTERS] + "..."
+        what = "A message" if kind == "console" else "An error"
+        self._tell(level, f"{what} of the page: {text}")
+
+    def seen(self, kind: Literal["request", "response", "console", "error"]) -> list[Seen]:
+        """What of this kind happened in the pages since the step before the one that runs now
+        started: a step that waits for it finds also what the step before it caused."""
+        since = self._previous_step_started
+        return [item for item in self._seen if item.kind == kind and item.at >= since]
 
     def _request_finished(self, request: Request) -> None:
         if len(self._finished) < _REQUESTS_KEPT:
@@ -517,6 +661,83 @@ class WebSession:
         self._covered.setdefault(element.page, {})[key] = element
         if sensitive_text:
             self._private.add(sensitive_text)
+
+    def keep_private(self, text: str) -> None:
+        """A secret that a step gives to the browser, but not to a field: from now on it is a
+        private text, masked in the trace and the network log, and a page that shows it in
+        clear drops the video."""
+        if text:
+            self._private.add(text)
+
+    # Files -----------------------------------------------------------------------------------
+
+    def new_file(self, name: str) -> Path:
+        """Where a step writes a file: `name` in a folder of its own inside the working folder
+        of the session. The folder goes away when the browser closes."""
+        if self._folder is None:
+            self._folder = Path(tempfile.mkdtemp(prefix="alyvix-files-"))
+        self._files += 1
+        folder = self._folder / str(self._files)
+        folder.mkdir()
+        cleaned = _NOT_IN_NAMES.sub("_", name).strip(" .")
+        return folder / (cleaned or "file")
+
+    def input_file(self, file: str) -> FilePayload:
+        """A file that a step gives to the page: a file of the assets of the test case, by its
+        name, or a file that a step of this run wrote, by the path the step gave. Nothing else
+        of the machine: no other absolute path, no `..`, no link that leaves the folder.
+
+        Raises `WebFailure`."""
+        path = Path(file)
+        kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        if not path.is_absolute():
+            return {"name": file, "mimeType": kind, "buffer": self.asset(file)}
+        folder = self._folder
+        # `resolve` follows the links, so a link that leaves the folder is refused.
+        if folder is None or not path.resolve().is_relative_to(folder.resolve()):
+            raise _not_allowed()
+        try:
+            data = path.read_bytes()
+        except OSError:
+            raise WebFailure("file_not_found", _NOT_FOUND) from None
+        return {"name": path.name, "mimeType": kind, "buffer": data}
+
+    def asset(self, name: str) -> bytes:
+        """The bytes of a file of the assets of the test case, by its name.
+
+        Raises `WebFailure`."""
+        if name != Path(name).name or name in ("", ".", ".."):
+            raise _not_allowed()
+        data = None if self._assets is None else self._assets(name)
+        if data is None:
+            raise WebFailure("file_not_found", _NOT_FOUND)
+        return data
+
+    # Routes ----------------------------------------------------------------------------------
+
+    def route(
+        self, pattern: str, matches: Callable[[str], bool], handler: Callable[[Route], None]
+    ) -> None:
+        """From now on `handler` answers the requests of every page whose URL `matches` takes.
+        A route takes the place of an earlier one with the same `pattern`.
+
+        Raises the errors of the browser library."""
+        context = self.start()
+        self.unroute(pattern)
+        context.route(matches, handler)
+        self._routes[pattern] = (matches, handler)
+
+    def unroute(self, pattern: str | None = None) -> None:
+        """Remove the route of `pattern`; without one, every route, also those of a network
+        log. Raises the errors of the browser library."""
+        context = self.start()
+        if pattern is None:
+            self._routes = {}
+            context.unroute_all(behavior="ignoreErrors")
+            return
+        route = self._routes.pop(pattern, None)
+        if route is not None:
+            context.unroute(*route)
 
     def hide_text(self, element: Locator, timeout_ms: float) -> None:
         """Before an element gets a secret or a sensitive value: make it show dots in place
@@ -614,6 +835,7 @@ class WebSession:
 
         Raises `WebTimeout` or `WebFailure`.
         """
+        self._previous_step_started, self._step_started = self._step_started, time.monotonic()
         page = self.page
         origin = _evaluate(page, _START, None)
         started = time.monotonic()
@@ -704,12 +926,18 @@ class WebSession:
         self._idle_since = -math.inf
         self._covered = {}
         self._opened_pages = []
+        self._routes = {}
+        self._seen.clear()
         for step in steps:
             try:
                 step()
             except Error as error:
                 # Already gone: there is nothing left to close.
                 _LOG.info("closing the browser: %s", error.message)
+        if self._folder is not None:
+            # The files of the steps: the browser that could still write there is closed.
+            shutil.rmtree(self._folder, ignore_errors=True)
+            self._folder = None
 
     def _end_recording(self, context: BrowserContext) -> None:
         recording = self._recording
@@ -781,6 +1009,22 @@ def _failure(error: Error, private: bool = False) -> NodeFailure:
     if "strict mode violation" in error.message:
         return WebFailure("locator_not_unique", "The locator finds more than one element.")
     return WebFailure("web_error", "The browser could not do this step.")
+
+
+def _private_of_credentials(username: str, password: Secret) -> tuple[str, str]:
+    """The texts that HTTP credentials add to the private ones: the password, and the form in
+    which the browser sends both in the `Authorization` header of a request, which a
+    diagnostic trace records."""
+    sent = base64.b64encode(f"{username}:{password.reveal()}".encode()).decode("ascii")
+    return password.reveal(), sent
+
+
+def _not_allowed() -> NodeFailure:
+    return WebFailure(
+        "file_not_allowed",
+        "The file must be a file of the assets of the test case, by its name, or a file that a "
+        "step of this run wrote.",
+    )
 
 
 def _start_failure(error: Error) -> NodeFailure:

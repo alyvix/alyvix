@@ -156,7 +156,7 @@ descriptor and an implementation, and no change to the editor._
 
 | File | Category | Node types |
 | --- | --- | --- |
-| `nodes/web.json` | Browser actions | 40 |
+| `nodes/web.json` | Browser actions, assertions, reads, waits, cookies and storage, settings of the context, routes | 89 |
 | `nodes/vision.json` | Computer vision and text reading on page pictures | 8 |
 | `nodes/flow.json` | Start, functions, branches, loops, failures | 17 |
 | `nodes/data.json` | Variables, lists, maps, text, numbers, conversions | 45 |

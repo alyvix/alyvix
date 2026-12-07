@@ -5,7 +5,7 @@
 
 A test module that uses `site` names its pages in `PAGES` (path to the HTML of the body, or
 to the bytes of a file to download) and may name in `DELAYS` the seconds the server waits
-before an answer. `/echo` answers with what it was sent.
+before an answer. `/echo` answers with what it was sent, `/echo?auth=1` after HTTP credentials.
 """
 
 import json
@@ -47,8 +47,15 @@ class _Handler(BaseHTTPRequestHandler):
         self._echo()
 
     def _echo(self) -> None:
-        """What the request was, as JSON; `?status=` sets the status of the answer."""
+        """What the request was, as JSON; `?status=` sets the status of the answer, `?auth=1`
+        asks for HTTP credentials first."""
         query = parse_qs(urlsplit(self.path).query)
+        if "auth" in query and "Authorization" not in self.headers:
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="test"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         time.sleep(float(query.get("delay", ["0"])[0]))
         size = int(self.headers.get("Content-Length") or 0)
         sent = {

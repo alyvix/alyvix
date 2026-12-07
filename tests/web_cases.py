@@ -74,13 +74,14 @@ def run(
     secrets: Mapping[str, str] | None = None,
     default_detail: str = "basic",
     groups: Iterable[dict[str, Any]] = (),
+    links: Iterable[str] = (),
 ) -> Run:
     """Run the steps one after the other. Each `"node.output => name"` of `data` adds a
     `util.set_output` node after the steps, which shows the value of the output as `name`.
     `default_detail` is the detail level of the test case; `groups` are the groups of the
-    graph."""
+    graph; `links` are data edges between the steps (`"a.path => b.file"`)."""
     order = [START, *steps]
-    edges = []
+    edges = list(links)
     names = []
     for number, edge in enumerate(data):
         source, name = (side.strip() for side in edge.split("=>"))

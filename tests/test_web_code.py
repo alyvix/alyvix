@@ -5,13 +5,30 @@
 local pages: a code node whose calls of `alyvix.web` are measured without a line of code for
 it, and one named measure with its limits."""
 
+import json
 from typing import Any
 
 import pytest
 from code_cases import CodeRun, code_case, python, run_code
 from flows import node
 
-PAGES = {
+PAGES: dict[str, str | bytes] = {
+    "/all": """<title>All</title>
+        <input id="field" value="old" aria-label="Field">
+        <label><input type="checkbox" id="box"> Box</label>
+        <select id="many" multiple>
+            <option value="r" selected>Red</option><option value="g">Green</option>
+        </select>
+        <div id="zone" style="width:100px;height:50px" ondragover="event.preventDefault()"
+            ondrop="event.preventDefault();
+                out.textContent = 'dropped ' + event.dataTransfer.files[0].name"></div>
+        <input type="file" id="upload"
+            onchange="out.textContent = this.files[0].name + ':' + this.files[0].size">
+        <button id="choose" onclick="upload.click()">Choose</button>
+        <a id="report" href="/report.txt">Report</a>
+        <button id="say" onclick="console.log('said'); fetch('/echo')">Say</button>
+        <p id="out"></p>""",
+    "/report.txt": b"a report\n",
     "/orders": (
         '<input placeholder="Order"'
         " onkeydown=\"if (event.key === 'Enter') location.href = '/orders/' + this.value\">"
@@ -194,6 +211,191 @@ def test_the_wait_of_level_full_in_code_is_in_no_measure(site: str) -> None:
     # after the change is in neither of them.
     for measured in (call, done.span("open")):
         assert measured["wall_us"] < stable * 1000
+
+
+EVERY_ACTION = """
+from alyvix import web
+
+site = {site!r}
+field = web.css("#field")
+web.goto(site + "/all")
+web.assert_page("title", "All")
+web.assert_state(field, "editable")
+web.assert_count(web.css("option"), 2)
+web.assert_property(field, "accessible_name", "Field")
+web.assert_js_property(field, "value", "old")
+web.assert_values(web.css("#many"), ["r"])
+web.assert_text(web.css("#out"), "x", negate=True)
+web.assert_value(field, "x", negate=True)
+web.assert_snapshot(web.css("#out"), "- paragraph: x", negate=True)
+assert web.get_state(field, "enabled")
+assert '<option value="g">Green</option>' in web.get_html(web.css("#many"))
+assert "<title>All</title>" in web.get_html()
+assert web.get_page() == ("All", site + "/all")
+assert web.get_box(field)["width"] > 0
+assert web.get_texts(web.css("option")) == ["Red", "Green"]
+web.clear(field)
+web.focus(field)
+web.insert_text("typed")
+web.key("Shift")
+web.key("Shift", action="up")
+web.select_text(field)
+web.blur(field)
+web.set_checked(web.css("#box"), True)
+web.dispatch_event(web.css("#box"), "click")
+web.assert_state(web.css("#box"), "enabled")
+web.mouse("move", position={{"x": 1, "y": 1}})
+web.mouse("click", position={{"x": 1, "y": 1}})
+try:
+    web.tap(field)
+except web.WebFailure as failure:
+    assert failure.code == "touch_not_enabled"
+web.upload_file(web.css("#upload"), "notes.txt")
+web.assert_text(web.css("#out"), "notes.txt:5")
+path, name = web.download(web.css("#report"))
+web.upload_file(web.css("#upload"), path)
+web.assert_text(web.css("#out"), "report.txt:9")
+web.upload_file(web.css("#choose"), "notes.txt", chooser=True)
+web.assert_text(web.css("#out"), "notes.txt:5")
+web.drop(web.css("#zone"), files=[path])
+web.assert_text(web.css("#out"), "dropped report.txt")
+web.click(web.css("#say"))
+assert web.wait_for_message("said") == "said"
+web.click(web.css("#say"))
+assert web.wait_for_request("**/echo")[1] == 200
+web.wait_for_load()
+assert web.wait_for_function("(n) => n + 1", 6) == 7
+web.add_style("#out {{ color: rgb(1, 2, 3) }}")
+web.add_script("document.title = 'Changed'")
+web.assert_page("title", "Changed")
+assert web.pdf(name="all").read_bytes().startswith(b"%PDF")
+web.set_content(
+    "<script>setTimeout(() => document.body.append(document.createElement('iframe')), 500)"
+    "</script>"
+)
+web.wait_for_event("frameattached")
+"""
+
+
+def test_every_action_of_the_browser_library_is_a_function_of_the_code(site: str) -> None:
+    case = code_case([node("n1", "code.script")], {"code/n1.py": EVERY_ACTION.format(site=site)})
+    case.archive.insert("assets/files/notes.txt", b"notes")
+    done = run_code(case)
+    assert done.outcome.exit == "ok", done.outcome.error_message
+    names = [name for name, _, _ in done.details()]
+    # Each call is a measure of its own, named after the call and its target.
+    for name in (
+        'assert editable "#field"',
+        'assert count "option"',
+        'get texts "option"',
+        "insert text",
+        "key down Shift",
+        "mouse click",
+        'upload file "#upload"',
+        'drop "#zone"',
+        "wait for message",
+        "wait for request **/echo",
+        "pdf",
+        "wait for event frameattached",
+    ):
+        assert name in names, name
+
+
+EVERY_SETTING = """
+from datetime import UTC, datetime
+
+from alyvix import web
+
+site = {site!r}
+web.emulate(user_agent="Probe/2.0")
+web.set_permissions(["geolocation"])
+web.goto(site + "/all")
+web.set_geolocation(1.5, 2.5)
+position = web.evaluate(
+    "new Promise((done) => navigator.geolocation.getCurrentPosition("
+    "(found) => done(found.coords.latitude)))"
+)
+assert position == 1.5
+web.set_headers({{"X-Probe": "yes"}})
+sent = web.evaluate("fetch('/echo').then((answer) => answer.json())")["headers"]
+assert (sent["x-probe"], sent["user-agent"]) == ("yes", "Probe/2.0")
+web.set_offline()
+assert web.evaluate("navigator.onLine") is False
+web.set_offline(False)
+web.emulate_media(media="print")
+assert web.evaluate("matchMedia('print').matches")
+web.clock("set_fixed_time", at=datetime(2031, 5, 6, tzinfo=UTC))
+assert web.evaluate("new Date().toISOString()") == "2031-05-06T00:00:00.000Z"
+web.add_cookie("flavour", "chocolate")
+assert web.get_cookies()["flavour"].reveal() == "chocolate"
+web.set_storage("theme", "dark")
+state = web.save_storage_state()
+web.clear_cookies()
+web.clear_storage()
+assert web.get_storage() == {{}}
+web.load_storage_state(state)
+assert web.get_storage()["theme"].reveal() == "dark"
+web.route("**/api", body="routed")
+assert web.evaluate("fetch('/api').then((answer) => answer.text())") == "routed"
+web.unroute("**/api")
+web.unroute()
+web.route_from_har("site.har")
+assert web.evaluate("fetch('/saved').then((answer) => answer.text())") == "saved"
+web.unroute()
+web.route_web_socket("ws://127.0.0.1:1/socket", reply="pong")
+web.handle_overlay(web.css("#banner"), click=web.css("#close"))
+web.handle_overlay(web.css("#banner"), remove=True)
+try:
+    web.insert_text(web.get_cookies()["flavour"])
+except web.WebFailure as failure:
+    assert failure.code == "secret_refused"
+else:
+    raise AssertionError("a secret went into the page")
+"""
+
+
+def test_every_setting_of_the_browser_library_is_a_function_of_the_code(site: str) -> None:
+    case = code_case([node("n1", "code.script")], {"code/n1.py": EVERY_SETTING.format(site=site)})
+    case.archive.insert("assets/files/site.har", _har(site + "/saved"))
+    done = run_code(case)
+    assert done.outcome.exit == "ok", done.outcome.error_message
+    names = [name for name, _, _ in done.details()]
+    assert {"get cookies", "save storage state", "get local storage"} <= set(names)
+    # A setting is not a step of the page: it is in no measure.
+    assert not [name for name in names if name.startswith(("route", "set geolocation"))]
+
+
+def _har(url: str) -> bytes:
+    """A network log with one answer, `saved`, inside it."""
+    entry = {
+        "startedDateTime": "2030-01-01T00:00:00.000Z",
+        "time": 1,
+        "request": {
+            "method": "GET",
+            "url": url,
+            "httpVersion": "HTTP/1.1",
+            "cookies": [],
+            "headers": [],
+            "queryString": [],
+            "headersSize": -1,
+            "bodySize": 0,
+        },
+        "response": {
+            "status": 200,
+            "statusText": "OK",
+            "httpVersion": "HTTP/1.1",
+            "cookies": [],
+            "headers": [{"name": "Content-Type", "value": "text/plain"}],
+            "content": {"size": 5, "mimeType": "text/plain", "text": "saved"},
+            "redirectURL": "",
+            "headersSize": -1,
+            "bodySize": 5,
+        },
+        "cache": {},
+        "timings": {"send": 0, "wait": 0, "receive": 0},
+    }
+    log = {"version": "1.2", "creator": {"name": "test", "version": "1"}, "entries": [entry]}
+    return json.dumps({"log": log}).encode()
 
 
 def test_a_detail_level_that_does_not_exist_fails_the_node() -> None:

@@ -12,6 +12,7 @@ in"`), and measured on the clock of the browser as the node is. A failure raises
 
 import time
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -242,6 +243,70 @@ def scroll(locator: Locator | None = None, *, delta_x: int = 0, delta_y: int = 0
     )
 
 
+def tap(
+    locator: Locator | None = None,
+    *,
+    modifiers: Sequence[str] = (),
+    position: Mapping[str, Any] | None = None,
+) -> None:
+    """Touch an element, or the page at `position`. The page needs a touch screen."""
+    checked = None if locator is None else _locator(locator)
+    _do(
+        "tap" if checked is None else f"tap {_target(checked)}",
+        lambda session, limit: actions.tap(
+            session, checked, modifiers=modifiers, position=position, timeout_ms=limit
+        ),
+    )
+
+
+def blur(locator: Locator) -> None:
+    checked = _locator(locator)
+    _do(
+        f"blur {_target(checked)}",
+        lambda session, limit: actions.blur(session, checked, timeout_ms=limit),
+    )
+
+
+def select_text(locator: Locator) -> None:
+    checked = _locator(locator)
+    _do(
+        f"select text {_target(checked)}",
+        lambda session, limit: actions.select_text(session, checked, timeout_ms=limit),
+    )
+
+
+def dispatch_event(
+    locator: Locator, event: str, event_init: Mapping[str, Any] | None = None
+) -> None:
+    """Send a DOM event to an element, with the properties of `event_init`."""
+    checked = _locator(locator)
+    _do(
+        f"dispatch {event} {_target(checked)}",
+        lambda session, limit: actions.dispatch_event(
+            session, checked, event, event_init, timeout_ms=limit
+        ),
+    )
+
+
+def key(key: str, *, action: str = "down") -> None:
+    """Hold a key down, or let it go up."""
+    _do(f"key {action} {key}", lambda session, _: actions.key(session, key, action=action))
+
+
+def insert_text(text: str) -> None:
+    """Give a text to the element that has the focus, without key events. It takes no
+    secret: give a secret with `fill` or `type_text`."""
+    _do("insert text", lambda session, _: actions.insert_text(session, text))
+
+
+def mouse(action: str, *, position: Mapping[str, Any] | None = None, button: str = "left") -> None:
+    """Move the mouse of the page, press or release a button, or click at `position`."""
+    _do(
+        f"mouse {action}",
+        lambda session, _: actions.mouse(session, action=action, position=position, button=button),
+    )
+
+
 # Forms ---------------------------------------------------------------------------------------
 
 
@@ -269,11 +334,47 @@ def select(locator: Locator, values: Sequence[str]) -> None:
     )
 
 
-def upload_file(locator: Locator, file: str) -> None:
+def clear(locator: Locator) -> None:
+    checked = _locator(locator)
+    _do(
+        f"clear {_target(checked)}",
+        lambda session, limit: actions.clear(session, checked, timeout_ms=limit),
+    )
+
+
+def set_checked(locator: Locator, checked: bool) -> None:
+    found = _locator(locator)
+    _do(
+        f"set checked {_target(found)}",
+        lambda session, limit: actions.set_checked(session, found, checked, timeout_ms=limit),
+    )
+
+
+def upload_file(locator: Locator, file: str | Path, *, chooser: bool = False) -> None:
+    """Give a file to a file input: a file of the test case by its name, or a file that this
+    run wrote (`download`, `pdf`). With `chooser`, the element opens a file chooser."""
     checked = _locator(locator)
     _do(
         f"upload file {_target(checked)}",
-        lambda session, limit: actions.upload_file(session, checked, file, timeout_ms=limit),
+        lambda session, limit: actions.upload_file(
+            session, checked, str(file), chooser=chooser, timeout_ms=limit
+        ),
+    )
+
+
+def drop(
+    locator: Locator,
+    *,
+    files: Sequence[str | Path] = (),
+    data: Mapping[str, str] | None = None,
+) -> None:
+    """Drop files (as `upload_file` finds them) or data by its media type on an element."""
+    checked = _locator(locator)
+    _do(
+        f"drop {_target(checked)}",
+        lambda session, limit: actions.drop(
+            session, checked, files=[str(file) for file in files], data=data, timeout_ms=limit
+        ),
     )
 
 
@@ -310,23 +411,162 @@ def assert_visible(locator: Locator, *, visible: bool = True) -> None:
     )
 
 
+def wait_for_load(*, state: str = "load") -> None:
+    _do(
+        f"wait for {state}",
+        lambda session, limit: actions.wait_for_load(session, state=state, timeout_ms=limit),
+    )
+
+
+def wait_for_function(
+    expression: str, argument: object = None, *, polling_ms: float | None = None
+) -> Any:
+    """Wait until a JavaScript expression of the page gives a true value, and give it."""
+    return _step(
+        "wait for function",
+        lambda session, limit: actions.wait_for_function(
+            session, expression, argument, polling_ms=polling_ms, timeout_ms=limit
+        ),
+    )
+
+
+def wait_for_request(url: str, *, method: str = "any", answered: bool = True) -> tuple[str, int]:
+    """Wait until the page sends a request to a URL pattern, or gets its answer: the URL and
+    the status of the answer (0 for a request). A request of the step before counts."""
+
+    def act(session: WebSession, limit: float) -> tuple[tuple[str, int], Timing]:
+        found, status, timing = actions.wait_for_request(
+            session, url, method=method, answered=answered, timeout_ms=limit
+        )
+        return (found, status), timing
+
+    return _step(f"wait for request {url}", act)
+
+
+def wait_for_message(text: str = "", *, error: bool = False) -> str:
+    """Wait until a page writes a console message, or fails with an error, that holds `text`.
+    A message of the step before counts."""
+    return _step(
+        "wait for message",
+        lambda session, limit: actions.wait_for_message(
+            session, text, error=error, timeout_ms=limit
+        ),
+    )
+
+
+def wait_for_event(event: str) -> None:
+    """Wait for the next event of the page (`popup`, `download`, ...)."""
+    _do(
+        f"wait for event {event}",
+        lambda session, limit: actions.wait_for_event(session, event, timeout_ms=limit),
+    )
+
+
 def assert_text(
-    locator: Locator, expected: str, *, match: str = "contains", ignore_case: bool = False
+    locator: Locator,
+    expected: str,
+    *,
+    match: str = "contains",
+    ignore_case: bool = False,
+    negate: bool = False,
 ) -> None:
     checked = _locator(locator)
     _do(
         f"assert text {_target(checked)}",
         lambda session, limit: actions.assert_text(
-            session, checked, expected, match=match, ignore_case=ignore_case, timeout_ms=limit
+            session,
+            checked,
+            expected,
+            match=match,
+            ignore_case=ignore_case,
+            negate=negate,
+            timeout_ms=limit,
         ),
     )
 
 
-def assert_value(locator: Locator, expected: str) -> None:
+def assert_value(locator: Locator, expected: str, *, negate: bool = False) -> None:
     checked = _locator(locator)
     _do(
         f"assert value {_target(checked)}",
-        lambda session, limit: actions.assert_value(session, checked, expected, timeout_ms=limit),
+        lambda session, limit: actions.assert_value(
+            session, checked, expected, negate=negate, timeout_ms=limit
+        ),
+    )
+
+
+def assert_values(locator: Locator, expected: Sequence[str], *, negate: bool = False) -> None:
+    checked = _locator(locator)
+    _do(
+        f"assert values {_target(checked)}",
+        lambda session, limit: actions.assert_values(
+            session, checked, expected, negate=negate, timeout_ms=limit
+        ),
+    )
+
+
+def assert_state(locator: Locator, state: str, *, negate: bool = False) -> None:
+    """Wait until the element is enabled, disabled, editable, hidden, focused, empty,
+    attached or in the viewport; with `negate`, until it is not."""
+    checked = _locator(locator)
+    _do(
+        f"assert {state} {_target(checked)}",
+        lambda session, limit: actions.assert_state(
+            session, checked, state, negate=negate, timeout_ms=limit
+        ),
+    )
+
+
+def assert_count(locator: Locator, expected: int, *, negate: bool = False) -> None:
+    checked = _locator(locator)
+    _do(
+        f"assert count {_target(checked)}",
+        lambda session, limit: actions.assert_count(
+            session, checked, expected, negate=negate, timeout_ms=limit
+        ),
+    )
+
+
+def assert_property(
+    locator: Locator,
+    property: str,
+    expected: str | None = None,
+    *,
+    name: str | None = None,
+    negate: bool = False,
+) -> None:
+    """An attribute or a style (named by `name`), the class, the id, the role or an
+    accessible text of the element. An attribute without `expected` must only be there."""
+    checked = _locator(locator)
+    _do(
+        f"assert {property} {_target(checked)}",
+        lambda session, limit: actions.assert_property(
+            session, checked, property, expected, name=name, negate=negate, timeout_ms=limit
+        ),
+    )
+
+
+def assert_js_property(
+    locator: Locator, name: str, expected: object, *, negate: bool = False
+) -> None:
+    checked = _locator(locator)
+    _do(
+        f"assert property {name} {_target(checked)}",
+        lambda session, limit: actions.assert_js_property(
+            session, checked, name, expected, negate=negate, timeout_ms=limit
+        ),
+    )
+
+
+def assert_page(
+    property: str, expected: str, *, match: str = "equals", negate: bool = False
+) -> None:
+    """The title or the URL of the page is `expected`, or matches it as a pattern."""
+    _do(
+        f"assert page {property}",
+        lambda session, limit: actions.assert_page(
+            session, property, expected, match=match, negate=negate, timeout_ms=limit
+        ),
     )
 
 
@@ -340,12 +580,12 @@ def assert_checked(locator: Locator, *, checked: bool = True) -> None:
     )
 
 
-def assert_snapshot(locator: Locator, expected: str) -> None:
+def assert_snapshot(locator: Locator, expected: str, *, negate: bool = False) -> None:
     checked = _locator(locator)
     _do(
         f"assert snapshot {_target(checked)}",
         lambda session, limit: actions.assert_snapshot(
-            session, checked, expected, timeout_ms=limit
+            session, checked, expected, negate=negate, timeout_ms=limit
         ),
     )
 
@@ -406,6 +646,86 @@ def evaluate(expression: str, argument: object = None) -> Any:
     )
 
 
+def get_state(locator: Locator, state: str) -> bool:
+    """True when the element is visible, hidden, enabled, disabled, editable or checked."""
+    checked = _locator(locator)
+    return _step(
+        f"get {state} {_target(checked)}",
+        lambda session, limit: actions.get_state(session, checked, state, timeout_ms=limit),
+    )
+
+
+def get_html(locator: Locator | None = None) -> str:
+    """The HTML inside an element, or of the whole page."""
+    checked = None if locator is None else _locator(locator)
+    return _step(
+        "get html" if checked is None else f"get html {_target(checked)}",
+        lambda session, limit: actions.get_html(session, checked, timeout_ms=limit),
+    )
+
+
+def get_page() -> tuple[str, str]:
+    """The title and the URL of the page."""
+    return _step("get page", lambda session, _: actions.get_page(session))
+
+
+def get_box(locator: Locator) -> dict[str, float] | None:
+    """Where the element is in the viewport (`x`, `y`) and its size (`width`, `height`), in
+    CSS pixels; None when it is not visible."""
+    checked = _locator(locator)
+    return _step(
+        f"get box {_target(checked)}",
+        lambda session, limit: actions.get_box(session, checked, timeout_ms=limit),
+    )
+
+
+def get_texts(locator: Locator) -> list[str]:
+    """The text of every element the locator finds now. It does not wait."""
+    checked = _locator(locator)
+    return _step(
+        f"get texts {_target(checked)}", lambda session, _: actions.get_texts(session, checked)
+    )
+
+
+def pdf(
+    *, name: str = "page.pdf", paper: str = "A4", landscape: bool = False, background: bool = False
+) -> Path:
+    """Print the page into a PDF file that the browser keeps until it closes. Only Chromium
+    without a window can do it."""
+    return _step(
+        "pdf",
+        lambda session, _: actions.pdf(
+            session, name=name, paper=paper, landscape=landscape, background=background
+        ),
+    )
+
+
+# Scripts and styles --------------------------------------------------------------------------
+
+
+def add_script(script: str, *, every_document: bool = False) -> None:
+    """Run a script in the page; with `every_document`, in every document opened from now
+    on."""
+    _do(
+        "add script",
+        lambda session, _: actions.add_script(session, script, every_document=every_document),
+    )
+
+
+def add_style(css: str) -> None:
+    _do("add style", lambda session, _: actions.add_style(session, css))
+
+
+def set_content(html: str, *, wait_until: str = "load") -> None:
+    """Replace the document of the page with an HTML text."""
+    _do(
+        "set content",
+        lambda session, limit: actions.set_content(
+            session, html, wait_until=wait_until, timeout_ms=limit
+        ),
+    )
+
+
 # Pages and browser ---------------------------------------------------------------------------
 
 
@@ -447,11 +767,23 @@ def emulate(
     locale: str | None = None,
     timezone: str | None = None,
     color_scheme: Literal["light", "dark"] | None = None,
+    user_agent: str | None = None,
+    http_credentials: tuple[str, Secret] | None = None,
 ) -> None:
-    """Change the device, the language, the time zone or the colour scheme: only before the
-    browser opens its first page."""
+    """Change the device, the language, the time zone, the colour scheme, the user agent or
+    the HTTP credentials (a user name and a secret password): only before the browser opens
+    its first page."""
+    if http_credentials is not None and not isinstance(http_credentials[1], Secret):
+        raise WebFailure(
+            "credentials_invalid", "The password of the HTTP credentials must be a secret."
+        )
     running().service(WebSession).emulate(
-        device=device, locale=locale, timezone=timezone, color_scheme=color_scheme
+        device=device,
+        locale=locale,
+        timezone=timezone,
+        color_scheme=color_scheme,
+        user_agent=user_agent,
+        http_credentials=http_credentials,
     )
 
 
@@ -463,6 +795,197 @@ def dialog(*, accept: bool = True, prompt_text: str | None = None) -> None:
         prompt_text=prompt_text,
         seen=lambda _: None,
     )
+
+
+def handle_overlay(
+    locator: Locator,
+    *,
+    remove: bool = False,
+    click: Locator | None = None,
+    times: int | None = None,
+) -> None:
+    """When an element (a banner, a dialog of the site) shows up before an action, click it,
+    or `click`, then go on with the action; at most `times` times. With `remove`, stop."""
+    actions.handle_overlay(
+        running().service(WebSession),
+        _locator(locator),
+        remove=remove,
+        click=None if click is None else _locator(click),
+        times=times,
+    )
+
+
+# Context settings ----------------------------------------------------------------------------
+
+
+def set_geolocation(
+    latitude: float | None, longitude: float | None, *, accuracy: float | None = None
+) -> None:
+    """The position that the pages get, in degrees; None and None take it away."""
+    actions.set_geolocation(running().service(WebSession), latitude, longitude, accuracy=accuracy)
+
+
+def set_permissions(permissions: Sequence[str], *, origin: str | None = None) -> None:
+    """The permissions that the pages have, in place of those given before."""
+    actions.set_permissions(running().service(WebSession), permissions, origin=origin)
+
+
+def set_offline(offline: bool = True) -> None:
+    actions.set_offline(running().service(WebSession), offline)
+
+
+def set_headers(headers: Mapping[str, str | Secret]) -> None:
+    """The headers that every request of the pages carries, in place of those given before.
+    A secret value stays out of the network log and of the trace."""
+    actions.set_headers(running().service(WebSession), headers)
+
+
+def emulate_media(
+    *,
+    media: str | None = None,
+    color_scheme: str | None = None,
+    reduced_motion: str | None = None,
+    forced_colors: str | None = None,
+    contrast: str | None = None,
+) -> None:
+    """The media features of CSS that the page sees. None keeps a feature as it is."""
+    actions.emulate_media(
+        running().service(WebSession),
+        media=media,
+        color_scheme=color_scheme,
+        reduced_motion=reduced_motion,
+        forced_colors=forced_colors,
+        contrast=contrast,
+    )
+
+
+def clock(action: str, *, at: datetime | None = None, duration_ms: int | None = None) -> None:
+    """Drive the clock of the pages: install, fast_forward, run_for, pause_at, resume,
+    set_fixed_time or set_system_time."""
+    actions.clock(running().service(WebSession), action, at=at, duration_ms=duration_ms)
+
+
+# Cookies and storage -------------------------------------------------------------------------
+
+
+def get_cookies(url: str | None = None) -> dict[str, Secret]:
+    """The cookies that the browser sends to `url`, or to the page, by name. The values are
+    secrets: reveal one with `.reveal()` only where it is needed."""
+    return _step("get cookies", lambda session, _: actions.get_cookies(session, url))
+
+
+def add_cookie(
+    name: str,
+    value: str | Secret,
+    *,
+    url: str | None = None,
+    domain: str | None = None,
+    path: str = "/",
+    expires: datetime | None = None,
+    http_only: bool = False,
+    secure: bool = False,
+    same_site: str | None = None,
+) -> None:
+    """Give the browser a cookie, for `url`, for `domain` and `path`, or for the page."""
+    _do(
+        f"add cookie {name}",
+        lambda session, _: actions.add_cookie(
+            session,
+            name,
+            value,
+            url=url,
+            domain=domain,
+            path=path,
+            expires=expires,
+            http_only=http_only,
+            secure=secure,
+            same_site=same_site,
+        ),
+    )
+
+
+def clear_cookies(
+    *, name: str | None = None, domain: str | None = None, path: str | None = None
+) -> None:
+    _do(
+        "clear cookies",
+        lambda session, _: actions.clear_cookies(session, name=name, domain=domain, path=path),
+    )
+
+
+def save_storage_state(*, name: str = "storage-state.json") -> Path:
+    """Write the cookies and the local storage into a file that the browser keeps until it
+    closes, for `load_storage_state`."""
+    return _step(
+        "save storage state", lambda session, _: actions.save_storage_state(session, name=name)
+    )
+
+
+def load_storage_state(file: str | Path) -> None:
+    """Give the browser the cookies and the local storage of a file of `save_storage_state`
+    or of the test case."""
+    _do("load storage state", lambda session, _: actions.load_storage_state(session, str(file)))
+
+
+def get_storage(kind: str = "local") -> dict[str, Secret]:
+    """The items of the local or of the session storage of the page. The values are secrets."""
+    return _step(f"get {kind} storage", lambda session, _: actions.get_storage(session, kind))
+
+
+def set_storage(name: str, value: str | Secret, *, kind: str = "local") -> None:
+    _do(
+        f"set {kind} storage {name}",
+        lambda session, _: actions.set_storage(session, name, value, kind=kind),
+    )
+
+
+def clear_storage(*, kind: str = "local", name: str | None = None) -> None:
+    _do(
+        f"clear {kind} storage",
+        lambda session, _: actions.clear_storage(session, kind=kind, name=name),
+    )
+
+
+# Network -------------------------------------------------------------------------------------
+
+
+def route(
+    url: str,
+    *,
+    action: str = "fulfill",
+    status: int = 200,
+    body: str | Secret = "",
+    content_type: str | None = None,
+    headers: Mapping[str, str] | None = None,
+    error: str = "failed",
+) -> None:
+    """Answer the requests to a URL pattern in place of the server, abort them, or send them
+    on with more headers."""
+    actions.route(
+        running().service(WebSession),
+        url,
+        action=action,
+        status=status,
+        body=body,
+        content_type=content_type,
+        headers=headers,
+        error=error,
+    )
+
+
+def unroute(url: str | None = None) -> None:
+    """Remove the route of a URL pattern, or every route."""
+    actions.unroute(running().service(WebSession), url)
+
+
+def route_from_har(file: str, *, not_found: str = "abort") -> None:
+    """Answer the requests from a network log (HAR) of the test case."""
+    actions.route_from_har(running().service(WebSession), file, not_found=not_found)
+
+
+def route_web_socket(url: str, *, reply: str | None = None) -> None:
+    """Keep the web sockets to a URL pattern away from the server."""
+    actions.route_web_socket(running().service(WebSession), url, reply=reply)
 
 
 # HTTP and codes ------------------------------------------------------------------------------

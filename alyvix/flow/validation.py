@@ -12,7 +12,8 @@ for a problem of the document.
 What is checked: node types and versions, the config of each node against the schema of its
 descriptor, pins, edges (ends, kind, one edge for an execution output, one source for a data
 input, types), required inputs, literals, the names that inputs and nodes use, the failure
-policy, recursion, circles of pure nodes. With the code files, `check` also checks that each
+policy, recursion, circles of pure nodes, the secret parameter that the HTTP credentials of
+the browser name. With the code files, `check` also checks that each
 code node has its file, that the file can be read, and that the pins of a `code.python` node
 are those of the signature of its function.
 
@@ -124,6 +125,17 @@ def _names(testcase: Mapping[str, Any]) -> Iterator[Issue]:
     for name, function in testcase["functions"].items():
         for item in function.get("variables", []):
             yield from _default(item, "variable", name)
+    credentials = testcase.get("settings", {}).get("browser", {}).get("http_credentials")
+    if credentials is not None:
+        password = credentials["password_parameter"]
+        if not any(
+            item["name"] == password and item["type"] == "secret" for item in testcase["parameters"]
+        ):
+            yield Issue(
+                "setting_parameter_invalid",
+                f"The password of the HTTP credentials must be a secret parameter: '{password}' "
+                "is not one.",
+            )
 
 
 def _code(testcase: Mapping[str, Any], code: Mapping[str, str]) -> Iterator[Issue]:

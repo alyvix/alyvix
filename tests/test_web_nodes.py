@@ -16,6 +16,7 @@ from flows import node
 from playwright.sync_api import Request
 from web_cases import css, goto, lit, run, script, step
 
+from alyvix.flow import Secret
 from alyvix.web import BrowserSettings, WebFailure, WebSession, actions
 
 HIDDEN = "hunter2-very-secret"
@@ -81,6 +82,7 @@ PAGES: dict[str, str | bytes] = {
     "/files": """<title>Files</title>
         <a id="report" href="/report.txt">Report</a>
         <input type="file" id="upload" onchange="out.textContent = this.files[0].name">
+        <button id="choose" onclick="upload.click()">Choose</button>
         <p id="out"></p>""",
     "/report.txt": b"a report\n",
     "/twice": "<title>Twice</title><button>Same</button><button>Same</button>",
@@ -98,16 +100,69 @@ PAGES: dict[str, str | bytes] = {
         <p id="out"></p>""",
     "/late": "<title>Late</title>",
     "/false": "<a id='link' href='/'>Second page</a><h1 hidden>Hidden</h1><input type='checkbox'>",
+    "/state": """<title>State</title>
+        <input id="on" value="a" aria-label="On field" aria-describedby="help" class="big wide"
+            style="color: rgb(255, 0, 0)" data-kind="x">
+        <p id="help">Type a word</p>
+        <input id="off" disabled>
+        <p id="empty"></p>
+        <p id="hid" hidden>Hidden</p>
+        <select id="many" multiple>
+            <option value="r" selected>Red</option><option value="g">Green</option>
+            <option value="b" selected>Blue</option>
+        </select>
+        <button id="later" disabled>Later</button>
+        <script>
+            setTimeout(() => { document.getElementById('later').disabled = false; }, 200);
+        </script>
+        <div style="height:3000px"></div><p id="far">Far</p>""",
+    "/act": """<title>Act</title>
+        <script>
+            const log = (text) => { document.getElementById('log').textContent += text + ';'; };
+        </script>
+        <input id="field" value="old text" onfocus="log('focus')" onblur="log('blur')">
+        <label><input type="checkbox" id="box"> Box</label>
+        <div id="zone" style="width:200px;height:100px" ondragover="event.preventDefault()"
+            ondrop="event.preventDefault(); log('drop ' + [...event.dataTransfer.files].map(
+                (file) => file.name + ':' + file.size).join(',') + ' '
+                + event.dataTransfer.getData('text/plain'))">Zone</div>
+        <button id="custom" onclick="log('clicked ' + event.isTrusted)">Custom</button>
+        <p id="log"></p>""",
+    "/keys": """<title>Keys</title>
+        <script>
+            const log = (text) => { document.getElementById('log').textContent += text + ';'; };
+        </script>
+        <input id="keys" onkeydown="log('down ' + event.key)" onkeyup="log('up ' + event.key)"
+            oninput="log('input ' + this.value)">
+        <div id="pad" style="position:absolute;left:0;top:100px;width:200px;height:100px"
+            onmouseenter="log('enter')" onmousedown="log('press ' + event.button)"
+            onmouseup="log('release')" onclick="log('click ' + event.offsetX)"></div>
+        <p id="log" style="position:absolute;top:250px"></p>""",
+    "/wait": """<title>Wait</title>
+        <button id="fetch" onclick="fetch('/echo?x=1', {method: 'POST', body: 'a'})">Fetch</button>
+        <button id="say" onclick="console.log('hello from page');
+            setTimeout(() => { throw new Error('boom'); }, 0)">Say</button>
+        <button id="frame" onclick="setTimeout(() => document.body.append(
+            document.createElement('iframe')), 1000)">Frame</button>
+        <script>setTimeout(() => { window.ready = 42; }, 150);</script>""",
+    "/banner": """<title>Banner</title>
+        <button id="go" onclick="out.textContent = 'went'">Go</button>
+        <p id="out"></p>
+        <div id="banner" hidden style="position:fixed;inset:0;background:#fff">
+            <button id="close" onclick="banner.hidden = true">Close</button></div>
+        <script>setTimeout(() => { banner.hidden = false; }, 100);</script>""",
 }
 # /late answers after the probe of `follow_href` is over.
 DELAYS = {"/slow": 0.25, "/late": 0.8}
+# The files of the test case that steps may send to a page.
+ASSETS = {"invoice.pdf": b"%PDF-1.7\n", "notes.txt": b"notes"}
 
 
 @pytest.fixture(scope="module")
 def shared_browser() -> Iterator[WebSession]:
     """One browser for the module. A thread can run only one browser library at a time, so
     the tests here do not take `session`."""
-    made = WebSession(BrowserSettings())
+    made = WebSession(BrowserSettings(), assets=ASSETS.get)
     yield made
     made.close()
 
@@ -444,6 +499,98 @@ def test_a_sensitive_text_stays_out_of_the_log(
     assert "plain-text" in caplog.text
 
 
+def test_the_element_actions_clear_blur_select_dispatch_set_checked_and_drop(
+    browser: WebSession, site: str
+) -> None:
+    done = run(
+        browser,
+        [
+            goto(site, "/act"),
+            step("clear", "web.clear", locator=css("#field")),
+            script("cleared", "field.value"),
+            step("fill", "web.fill", locator=css("#field"), value="abc"),
+            step("blur", "web.blur", locator=css("#field")),
+            step("select", "web.select_text", locator=css("#field")),
+            script("selected", "[field.selectionStart, field.selectionEnd]"),
+            step("on", "web.set_checked", locator=css("#box")),
+            script("checked", "box.checked"),
+            step("off", "web.set_checked", locator=css("#box"), checked=False),
+            step(
+                "drop",
+                "web.drop",
+                locator=css("#zone"),
+                files=["notes.txt"],
+                data=lit({"text/plain": "hello"}),
+            ),
+            # An event sent by a script, not by the user.
+            step("event", "web.dispatch_event", locator=css("#custom"), event="click"),
+            step("log", "web.get_text", locator=css("#log")),
+        ],
+        ["cleared.result => r1", "selected.result => r2", "checked.result => r3", "log.text => r4"],
+    )
+    assert done.recorder.exit == "ok", done.ended()
+    assert done.seen == [
+        "",
+        [0, 3],
+        True,
+        # The click on the checkbox takes the focus away from the field.
+        "focus;blur;focus;blur;drop notes.txt:5 hello;clicked false;",
+    ]
+    assert done.span("event")["attributes"]["event"] == "click"
+
+
+def test_tap_needs_a_page_with_a_touch_screen(browser: WebSession, site: str) -> None:
+    done = run(browser, [goto(site, "/act"), step("tap", "web.tap", locator=css("#custom"))])
+    assert done.failure("tap") == (
+        "failed",
+        "touch_not_enabled",
+        "The page has no touch screen: emulate a device that has one first.",
+    )
+    nowhere = run(browser, [step("tap", "web.tap")])
+    assert nowhere.failure("tap")[:2] == ("failed", "position_invalid")
+
+
+def test_the_keyboard_and_the_mouse_of_the_page(browser: WebSession, site: str) -> None:
+    done = run(
+        browser,
+        [
+            goto(site, "/keys"),
+            step("focus", "web.focus", locator=css("#keys")),
+            step("down", "web.key", key="Shift"),
+            step("up", "web.key", key="Shift", action="up"),
+            step("insert", "web.insert_text", value="hé"),
+            step("move", "web.mouse", action="move", position=lit({"x": 10, "y": 150})),
+            step("press", "web.mouse", action="down"),
+            step("release", "web.mouse", action="up"),
+            step("click", "web.mouse", position=lit({"x": 20, "y": 150})),
+            step("log", "web.get_text", locator=css("#log")),
+        ],
+        ["log.text => r"],
+    )
+    assert done.recorder.exit == "ok", done.ended()
+    assert done.seen == [
+        "down Shift;up Shift;input hé;enter;press 0;release;click 10;press 0;release;click 20;"
+    ]
+    assert done.span("down")["attributes"] == {"key": "Shift"}
+    late = run(browser, [step("move", "web.mouse", action="move")])
+    assert late.failure("move") == (
+        "failed",
+        "position_invalid",
+        "Moving and clicking the mouse need a position.",
+    )
+
+
+def test_insert_text_refuses_a_secret(browser: WebSession, site: str) -> None:
+    browser.page.goto(site + "/keys")
+    with pytest.raises(WebFailure) as raised:
+        actions.insert_text(browser, Secret(HIDDEN))
+    assert (raised.value.code, raised.value.message) == (
+        "secret_refused",
+        "A secret cannot be given by Insert text: give it to its field with Fill or Type.",
+    )
+    assert browser.page.evaluate("keys.value") == ""
+
+
 def test_drag_and_drop_and_scroll(browser: WebSession, site: str) -> None:
     done = run(
         browser,
@@ -552,6 +699,46 @@ def test_wait_and_assert_nodes_wait_until_the_page_says_so(browser: WebSession, 
             {"expected": "- button"},
             "The accessibility tree of the element does not match the snapshot.",
         ),
+        (
+            "web.assert_text",
+            {"expected": "Second", "negate": True},
+            "The text of the element contains the text it must not contain.",
+        ),
+        (
+            "web.assert_snapshot",
+            {"expected": '- link "Second page"', "negate": True},
+            "The accessibility tree of the element matches the snapshot it must not match.",
+        ),
+        (
+            "web.assert_state",
+            {"state": "disabled"},
+            "The element did not become disabled within 0.3 seconds.",
+        ),
+        (
+            "web.assert_state",
+            {"state": "attached", "negate": True},
+            "The element was still attached to the page after 0.3 seconds.",
+        ),
+        (
+            "web.assert_count",
+            {"expected": 2},
+            "The locator did not find 2 elements within 0.3 seconds.",
+        ),
+        (
+            "web.assert_property",
+            {"property": "attribute", "name": "href", "expected": "/x"},
+            "The attribute of the element is not the expected one.",
+        ),
+        (
+            "web.assert_property",
+            {"property": "role", "expected": "link", "negate": True},
+            "The role of the element is the one it must not be.",
+        ),
+        (
+            "web.assert_js_property",
+            {"name": "id", "expected": "other"},
+            "The JavaScript property of the element is not the expected value.",
+        ),
     ],
 )
 def test_an_assertion_that_stays_false_is_a_failure_of_its_node(
@@ -585,6 +772,222 @@ def test_wait_for_names_the_state_it_waited_for(browser: WebSession, site: str) 
         "web_timeout",
         "The element was not hidden within 0.3 seconds.",
     )
+
+
+def test_the_assertions_of_states_counts_properties_and_the_page(
+    browser: WebSession, site: str
+) -> None:
+    field = css("#on")
+
+    def state(node_id: str, selector: str, name: str, negate: bool = False) -> dict[str, Any]:
+        return step(node_id, "web.assert_state", locator=css(selector), state=name, negate=negate)
+
+    def has(node_id: str, kind: str, expected: str | None, **inputs: Any) -> dict[str, Any]:
+        found = {"expected": expected} if expected is not None else {}
+        return step(node_id, "web.assert_property", locator=field, property=kind, **found, **inputs)
+
+    done = run(
+        browser,
+        [
+            goto(site, "/state"),
+            # The button becomes enabled 200 ms after the load.
+            state("later", "#later", "enabled"),
+            state("off", "#off", "disabled"),
+            state("editable", "#on", "editable"),
+            state("missing", "#nothing", "hidden"),
+            state("empty", "#empty", "empty"),
+            state("attached", "#hid", "attached"),
+            state("far", "#far", "in_viewport", negate=True),
+            step("focus", "web.focus", locator=field),
+            state("focused", "#on", "focused"),
+            step("two", "web.assert_count", locator=css("input"), expected=2),
+            step("not_three", "web.assert_count", locator=css("input"), expected=3, negate=True),
+            has("there", "attribute", None, name="data-kind"),
+            has("kind", "attribute", "x", name="data-kind"),
+            has("class", "class", "big wide"),
+            has("one_class", "contains_class", "wide"),
+            has("colour", "css", "rgb(255, 0, 0)", name="color"),
+            has("id", "id", "on"),
+            has("role", "role", "textbox"),
+            has("name", "accessible_name", "On field"),
+            has("description", "accessible_description", "Type a word"),
+            has("not_id", "id", "other", negate=True),
+            step("js", "web.assert_js_property", locator=field, name="value", expected="a"),
+            step(
+                "not_js",
+                "web.assert_js_property",
+                locator=field,
+                name="value",
+                expected="b",
+                negate=True,
+            ),
+            step("values", "web.assert_values", locator=css("#many"), expected=["r", "b"]),
+            step(
+                "not_values",
+                "web.assert_values",
+                locator=css("#many"),
+                expected=["g"],
+                negate=True,
+            ),
+            step("title", "web.assert_page", property="title", expected="State"),
+            step("url", "web.assert_page", property="url", expected="/state$", match="pattern"),
+            step("not_title", "web.assert_page", expected="Other", negate=True),
+            step("not_text", "web.assert_text", locator=css("#help"), expected="No", negate=True),
+            step("not_value", "web.assert_value", locator=field, expected="b", negate=True),
+        ],
+    )
+    assert done.recorder.exit == "ok", done.ended()
+    assert done.span("later")["timing_source"] == "browser"
+
+
+@pytest.mark.parametrize(
+    ("kind", "inputs", "message"),
+    [
+        (
+            "web.assert_page",
+            {"property": "title", "expected": "Other"},
+            "The title of the page is not the expected one.",
+        ),
+        (
+            "web.assert_page",
+            {"property": "url", "expected": "/state", "match": "pattern", "negate": True},
+            "The URL of the page is the one it must not be.",
+        ),
+        (
+            "web.assert_values",
+            {"locator": css("#many"), "expected": ["g"]},
+            "The selected values of the field are not the expected ones.",
+        ),
+        (
+            "web.assert_value",
+            {"locator": css("#on"), "expected": "a", "negate": True},
+            "The value of the field is the one it must not be.",
+        ),
+    ],
+)
+def test_an_assertion_of_the_page_or_of_a_list_that_stays_false_is_a_failure(
+    browser: WebSession, site: str, kind: str, inputs: dict[str, Any], message: str
+) -> None:
+    done = run(browser, [goto(site, "/state"), node("check", kind, inputs=inputs, timeout_ms=300)])
+    assert done.failure("check") == ("failed", "assertion_failed", message)
+
+
+@pytest.mark.parametrize(
+    ("kind", "inputs", "code"),
+    [
+        ("web.assert_state", {"state": "shiny"}, "state_invalid"),
+        ("web.assert_count", {"expected": -1}, "count_invalid"),
+        ("web.assert_property", {"property": "colour", "expected": "x"}, "property_invalid"),
+        ("web.assert_property", {"property": "css", "expected": "x"}, "name_empty"),
+        ("web.assert_property", {"property": "id"}, "expected_missing"),
+        ("web.assert_js_property", {"name": "", "expected": 1}, "name_empty"),
+        ("web.get_state", {"state": "shiny"}, "state_invalid"),
+    ],
+)
+def test_the_new_element_nodes_check_what_they_are_given(
+    browser: WebSession, kind: str, inputs: dict[str, Any], code: str
+) -> None:
+    done = run(browser, [step("check", kind, locator=css("#on"), **inputs)])
+    assert done.failure("check")[:2] == ("failed", code)
+
+
+def test_the_wait_nodes_wait_for_the_load_a_script_a_request_a_message_and_an_event(
+    browser: WebSession, site: str
+) -> None:
+    done = run(
+        browser,
+        [
+            goto(site, "/wait"),
+            step("load", "web.wait_for_load", state="load"),
+            step("ready", "web.wait_for_function", expression="() => window.ready"),
+            step(
+                "twice",
+                "web.wait_for_function",
+                expression="(n) => window.ready * n",
+                argument=2,
+                polling_ms=20,
+            ),
+            # What the click causes comes a moment after it: the wait after the click finds it.
+            step("fetch", "web.click", locator=css("#fetch")),
+            step("sent", "web.wait_for_request", url="**/echo?x=1", method="POST", answered=False),
+            step("again", "web.click", locator=css("#fetch")),
+            step("answer", "web.wait_for_request", url="**/echo?x=1"),
+            step("say", "web.click", locator=css("#say")),
+            step("message", "web.wait_for_message", text="hello"),
+            step("say_again", "web.click", locator=css("#say")),
+            step("error", "web.wait_for_message", text="boom", error=True),
+            step("frame", "web.click", locator=css("#frame")),
+            step("attached", "web.wait_for_event", event="frameattached"),
+        ],
+        [
+            "ready.result => r1",
+            "twice.result => r2",
+            "sent.url => r3",
+            "sent.status => r4",
+            "answer.status => r5",
+            "message.message => r6",
+            "error.message => r7",
+        ],
+    )
+    assert done.recorder.exit == "ok", done.ended()
+    assert done.seen == [42, 84, site + "/echo?x=1", 0, 200, "hello from page", "boom"]
+    assert done.span("attached")["attributes"] == {"event": "frameattached"}
+
+
+@pytest.mark.parametrize(
+    ("kind", "inputs", "message"),
+    [
+        (
+            "web.wait_for_function",
+            {"expression": "() => false"},
+            "The script did not give a true value within 0.3 seconds.",
+        ),
+        (
+            "web.wait_for_request",
+            {"url": "**/nowhere"},
+            "No answer matched within 0.3 seconds.",
+        ),
+        (
+            "web.wait_for_message",
+            {"text": "never"},
+            "No message of the page came within 0.3 seconds.",
+        ),
+        (
+            "web.wait_for_event",
+            {"event": "popup"},
+            "The event popup did not come within 0.3 seconds.",
+        ),
+    ],
+)
+def test_a_wait_that_does_not_end_is_a_timeout_that_says_what_it_waited_for(
+    browser: WebSession, site: str, kind: str, inputs: dict[str, Any], message: str
+) -> None:
+    done = run(browser, [goto(site, "/wait"), node("wait", kind, inputs=inputs, timeout_ms=300)])
+    assert done.failure("wait") == ("timed_out", "web_timeout", message)
+
+
+def test_handle_overlay_clicks_away_what_shows_up_before_an_action(
+    browser: WebSession, site: str
+) -> None:
+    done = run(
+        browser,
+        [
+            step("handle", "web.handle_overlay", locator=css("#banner"), click=css("#close")),
+            goto(site, "/banner"),
+            step(
+                "shown",
+                "web.wait_for_function",
+                expression="() => !document.getElementById('banner').hidden",
+            ),
+            step("go", "web.click", locator=css("#go")),
+            step("out", "web.get_text", locator=css("#out")),
+            step("stop", "web.handle_overlay", locator=css("#banner"), action="remove"),
+            script("hidden", "document.getElementById('banner').hidden"),
+        ],
+        ["out.text => r1", "hidden.result => r2"],
+    )
+    assert done.recorder.exit == "ok", done.ended()
+    assert done.seen == ["went", True]
 
 
 # Reading -----------------------------------------------------------------------------------
@@ -626,6 +1029,88 @@ def test_the_reading_nodes_give_texts_values_attributes_and_counts(
     )
     assert done.recorder.exit == "ok"
     assert done.seen == ["Second page", "inner", True, "", False, 2, 0, "Assert", 42, {"a": [1]}]
+
+
+def test_the_new_reading_nodes_give_states_html_the_page_boxes_and_texts(
+    browser: WebSession, site: str
+) -> None:
+    done = run(
+        browser,
+        [
+            goto(site, "/state"),
+            step("off", "web.get_state", locator=css("#off"), state="disabled"),
+            step("shown", "web.get_state", locator=css("#hid"), state="visible"),
+            # Visible and hidden do not wait for an element that is not there.
+            step("none", "web.get_state", locator=css("#nothing"), state="hidden"),
+            step("inner", "web.get_html", locator=css("#help")),
+            step("whole", "web.get_html"),
+            step("page", "web.get_page"),
+            step("box", "web.get_box", locator=css("#on")),
+            step("no_box", "web.get_box", locator=css("#hid")),
+            step("texts", "web.get_texts", locator=css("option")),
+        ],
+        [
+            "off.value => r1",
+            "shown.value => r2",
+            "none.value => r3",
+            "inner.html => r4",
+            "page.title => r5",
+            "page.url => r6",
+            "box.found => r7",
+            "no_box.found => r8",
+            "no_box.box => r9",
+            "texts.texts => r10",
+            "whole.html => r11",
+            "box.box => r12",
+        ],
+    )
+    assert done.recorder.exit == "ok", done.ended()
+    assert done.seen[:10] == [
+        True,
+        False,
+        True,
+        "Type a word",
+        "State",
+        site + "/state",
+        True,
+        False,
+        {},
+        ["Red", "Green", "Blue"],
+    ]
+    whole, box = done.seen[10:]
+    assert isinstance(whole, str) and "<title>State</title>" in whole
+    assert isinstance(box, dict) and set(box) == {"x", "y", "width", "height"}
+    assert box["width"] > 0
+    assert done.span("off")["attributes"]["state"] == "disabled"
+
+
+def test_scripts_and_styles_go_into_the_page(browser: WebSession, site: str) -> None:
+    done = run(
+        browser,
+        [
+            goto(site, "/"),
+            step("content", "web.set_content", html="<title>Made</title><p id='made'>Made</p>"),
+            step("style", "web.add_style", css="#made { color: rgb(0, 128, 0) }"),
+            step(
+                "green",
+                "web.assert_property",
+                locator=css("#made"),
+                property="css",
+                name="color",
+                expected="rgb(0, 128, 0)",
+            ),
+            step("script", "web.add_script", script="document.body.dataset.added = 'yes'"),
+            script("added", "[document.title, document.body.dataset.added]"),
+            step("early", "web.add_script", script="window.early = 1", every_document=True),
+            goto(site, "/second", "second"),
+            script("seen", "window.early"),
+        ],
+        ["added.result => r1", "seen.result => r2"],
+    )
+    assert done.recorder.exit == "ok", done.ended()
+    assert done.seen == [["Made", "yes"], 1]
+    empty = run(browser, [step("script", "web.add_script", script=" ")])
+    assert empty.failure("script")[:2] == ("failed", "script_empty")
 
 
 def test_a_script_that_does_not_end_is_a_timeout(browser: WebSession, site: str) -> None:
@@ -704,44 +1189,127 @@ def test_a_screenshot_of_an_element_needs_a_locator(browser: WebSession, site: s
 # Files -------------------------------------------------------------------------------------
 
 
-def test_upload_and_download(browser: WebSession, site: str, tmp_path: Path) -> None:
-    upload = tmp_path / "invoice.pdf"
-    upload.write_bytes(b"%PDF-1.7\n")
+def test_upload_a_file_of_the_test_case_and_one_that_was_downloaded(
+    browser: WebSession, site: str
+) -> None:
     done = run(
         browser,
         [
             goto(site, "/files"),
-            step("upload", "web.upload_file", locator=css("#upload"), file=str(upload)),
+            step("upload", "web.upload_file", locator=css("#upload"), file="invoice.pdf"),
             step("uploaded", "web.get_text", locator=css("#out")),
             step("download", "web.download", locator=css("#report")),
+            step("again", "web.upload_file", locator=css("#upload")),
+            script("size", "upload.files[0].size"),
+            # A button that opens the file chooser of the page.
+            step(
+                "chooser", "web.upload_file", locator=css("#choose"), file="notes.txt", chooser=True
+            ),
+            step("chosen", "web.get_text", locator=css("#out")),
         ],
         [
             "uploaded.text => r1",
             "download.file_name => r2",
             "download.size_bytes => r3",
-            "download.path => r4",
+            "size.result => r4",
+            "chosen.text => r5",
+            "download.path => r6",
         ],
+        links=["download.path => again.file"],
     )
-    assert done.recorder.exit == "ok"
-    assert done.seen[:3] == ["invoice.pdf", "report.txt", 9]
-    path = done.seen[3]
+    assert done.recorder.exit == "ok", done.ended()
+    assert done.seen[:5] == ["invoice.pdf", "report.txt", 9, 9, "notes.txt"]
+    path = done.seen[5]
     assert isinstance(path, str)
     assert Path(path).read_bytes() == b"a report\n"
 
 
-def test_a_file_to_upload_must_exist(browser: WebSession, site: str, tmp_path: Path) -> None:
+def test_a_pdf_of_the_page_is_a_file_of_the_run(browser: WebSession, site: str) -> None:
+    done = run(
+        browser,
+        [goto(site, "/"), step("pdf", "web.pdf", name="home", landscape=True)],
+        ["pdf.path => r1", "pdf.size_bytes => r2"],
+    )
+    assert done.recorder.exit == "ok", done.ended()
+    path, size = done.seen
+    assert isinstance(path, str) and Path(path).name == "home.pdf"
+    assert Path(path).read_bytes().startswith(b"%PDF")
+    assert size == Path(path).stat().st_size
+    wrong = run(browser, [step("pdf", "web.pdf", paper="A9")])
+    assert wrong.failure("pdf")[:2] == ("failed", "paper_invalid")
+
+
+NOT_ALLOWED = (
+    "failed",
+    "file_not_allowed",
+    "The file must be a file of the assets of the test case, by its name, or a file that a "
+    "step of this run wrote.",
+)
+
+
+@pytest.mark.parametrize(
+    ("file", "failure"),
+    [
+        (
+            "nothing.txt",
+            (
+                "failed",
+                "file_not_found",
+                "The file was not found among the files of the test case or of this run.",
+            ),
+        ),
+        ("../invoice.pdf", NOT_ALLOWED),
+        ("files/invoice.pdf", NOT_ALLOWED),
+        ("..", NOT_ALLOWED),
+    ],
+)
+def test_a_file_to_upload_is_a_file_of_the_test_case(
+    browser: WebSession, site: str, file: str, failure: tuple[str, str, str]
+) -> None:
     done = run(
         browser,
         [
             goto(site, "/files"),
-            step("upload", "web.upload_file", locator=css("#upload"), file=str(tmp_path / "no")),
+            step("upload", "web.upload_file", locator=css("#upload"), file=file),
         ],
     )
-    assert done.failure("upload") == (
-        "failed",
-        "file_not_found",
-        "The file to upload was not found.",
+    assert done.failure("upload") == failure
+
+
+def test_no_other_file_of_the_machine_can_be_uploaded(
+    browser: WebSession, site: str, tmp_path: Path
+) -> None:
+    outside = tmp_path / "private.txt"
+    outside.write_bytes(b"private")
+    done = run(
+        browser,
+        [
+            goto(site, "/files"),
+            node(
+                "upload",
+                "web.upload_file",
+                inputs={"locator": css("#upload"), "file": str(outside)},
+                on_failure="continue",
+            ),
+            step("drop", "web.drop", locator=css("#upload"), files=[str(outside)]),
+        ],
     )
+    assert done.failure("upload") == NOT_ALLOWED
+    assert done.failure("drop") == NOT_ALLOWED
+    # A path that starts in the folder of the run and leaves it.
+    written = browser.new_file("written.txt")
+    escape = str(written.parent / ".." / ".." / outside.name)
+    with pytest.raises(WebFailure) as raised:
+        browser.input_file(escape)
+    assert raised.value.code == "file_not_allowed"
+    link = written.parent / "link.txt"
+    try:
+        link.symlink_to(outside)
+    except OSError:
+        pytest.skip("This machine does not let the tests make a link.")
+    with pytest.raises(WebFailure) as raised:
+        browser.input_file(str(link))
+    assert raised.value.code == "file_not_allowed"
 
 
 # Pages and browser -------------------------------------------------------------------------
