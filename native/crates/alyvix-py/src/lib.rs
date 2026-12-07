@@ -2,13 +2,41 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The single extension module of the Python package: `alyvix._native`.
+//!
+//! It gives Python the archive reader and writer (`alyvix-format`) and the screenshot store
+//! (`alyvix-imgstore`). The long calls release the GIL. An error of a crate becomes
+//! `ArchiveError` or `StoreError` with a `kind`: a stable name that a caller can test, while the
+//! message is written for people.
 
+#![forbid(unsafe_code)]
+
+mod archive;
+mod store;
+
+use pyo3::intern;
 use pyo3::prelude::*;
+
+/// Give `error` its `kind` attribute.
+fn with_kind(py: Python<'_>, error: PyErr, kind: &'static str) -> PyErr {
+    match error.value(py).setattr(intern!(py, "kind"), kind) {
+        Ok(()) => error,
+        Err(failure) => failure,
+    }
+}
 
 /// Native part of the Alyvix runtime.
 #[pymodule]
 mod _native {
-    use super::*;
+    use pyo3::prelude::*;
+
+    #[pymodule_export]
+    use crate::archive::{Archive, ArchiveError};
+    #[pymodule_export]
+    use crate::store::{Picture, Store, StoreError, StoreWriter};
+
+    /// The newest archive format this version reads, and the one it writes.
+    #[pymodule_export]
+    const FORMAT_VERSION: u32 = alyvix_format::FORMAT_VERSION;
 
     /// Version of the native module, which is the version of the whole package.
     #[pyfunction]

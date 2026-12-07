@@ -1,0 +1,231 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""`alyvix.testcase` and the archive of the native module, on the fixtures of `spec/`."""
+
+import io
+import json
+import zipfile
+from pathlib import Path
+
+import pytest
+from specs import FIXTURES, load_json, node_descriptors
+
+from alyvix import testcase
+from alyvix._native import FORMAT_VERSION, Archive, ArchiveError
+from alyvix.testcase.migrations import (
+    FORMAT_MIGRATIONS,
+    NODE_MIGRATIONS,
+    FormatMigration,
+    JsonObject,
+    NodeMigration,
+    migrate,
+)
+
+ARCHIVES = FIXTURES / "archives"
+TESTCASES = ["minimal", "portal_login"]
+ID = "019ae5c2-7b3a-7c1e-9f4d-3a5b6c7d8e01"
+
+
+def zip_bytes(entries: dict[str, bytes]) -> bytes:
+    """A ZIP file with these entries in this order, `mimetype` stored and the rest deflated."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in entries.items():
+            method = zipfile.ZIP_STORED if name == "mimetype" else zipfile.ZIP_DEFLATED
+            archive.writestr(name, data, compress_type=method)
+    return buffer.getvalue()
+
+
+def archive_with(manifest_format: int, extra: dict[str, bytes]) -> bytes:
+    folder = FIXTURES / "testcases" / "minimal"
+    manifest = load_json(folder / "manifest.json") | {"format": manifest_format}
+    return zip_bytes(
+        {
+            "mimetype": (folder / "mimetype").read_bytes(),
+            "manifest.json": json.dumps(manifest).encode(),
+            "testcase.json": (folder / "testcase.json").read_bytes(),
+        }
+        | extra
+    )
+
+
+@pytest.mark.parametrize("name", TESTCASES)
+def test_a_fixture_is_loaded_and_saved_to_the_same_bytes(name: str, tmp_path: Path) -> None:
+    source = ARCHIVES / f"{name}.alyvix"
+    loaded = testcase.load(source)
+    folder = FIXTURES / "testcases" / name
+    assert loaded.logic == load_json(folder / "testcase.json")
+    assert loaded.layout == load_json(folder / "layout.json")
+    assert str(loaded.manifest.testcase_id) == load_json(folder / "manifest.json")["testcase_id"]
+    loaded.archive.verify()
+
+    target = tmp_path / f"{name}.alyvix"
+    testcase.save(loaded, target)
+    assert target.read_bytes() == source.read_bytes()
+    # The file was replaced in one step: no temporary file is left next to it.
+    assert list(tmp_path.iterdir()) == [target]
+
+
+def test_a_saved_file_has_the_permissions_of_any_new_file(tmp_path: Path) -> None:
+    target = tmp_path / "saved.alyvix"
+    testcase.save(testcase.load(ARCHIVES / "minimal.alyvix"), target)
+    other = tmp_path / "other"
+    other.touch()
+    assert target.stat().st_mode == other.stat().st_mode
+
+
+def test_a_changed_document_is_written_with_new_hashes(tmp_path: Path) -> None:
+    loaded = testcase.load(ARCHIVES / "portal_login.alyvix")
+    before = loaded.manifest
+    loaded.logic["variables"] = []
+    loaded.layout = None
+    target = tmp_path / "changed.alyvix"
+    testcase.save(loaded, target)
+
+    again = testcase.load(target)
+    again.archive.verify()
+    assert again.logic["variables"] == []
+    assert again.layout is None
+    assert again.manifest.testcase_id == before.testcase_id
+    assert again.manifest.logic_sha256 != before.logic_sha256
+
+
+def test_a_changed_entry_gives_a_hash_mismatch() -> None:
+    archive = Archive.read((ARCHIVES / "portal_login.alyvix").read_bytes())
+    archive.insert("layout.json", b'{"format": 1, "graphs": {}, "functions": {}}')
+    with pytest.raises(ArchiveError) as raised:
+        archive.verify()
+    assert raised.value.kind == "hash_mismatch"
+    assert "content_sha256" in str(raised.value)
+
+
+def test_a_report_is_read_but_not_loaded_as_a_test_case() -> None:
+    source = ARCHIVES / "portal_login_timeout.report.alyvix"
+    report = Archive.read(source.read_bytes())
+    assert report.kind == "report"
+    assert "testcase/testcase.json" in report.paths()
+    report.verify()
+    assert report.to_bytes() == source.read_bytes()
+    with pytest.raises(ArchiveError) as raised:
+        testcase.load(source)
+    assert raised.value.kind == "not_a_testcase"
+
+
+def test_a_new_test_case_gets_its_own_identifier(tmp_path: Path) -> None:
+    logic = load_json(FIXTURES / "testcases" / "minimal" / "testcase.json")
+    first, second = testcase.new(logic), testcase.new(logic)
+    assert first.manifest.testcase_id.version == 7
+    assert first.manifest.testcase_id != second.manifest.testcase_id
+    assert first.manifest.format == FORMAT_VERSION
+
+    target = tmp_path / "new.alyvix"
+    testcase.save(first, target)
+    loaded = testcase.load(target)
+    loaded.archive.verify()
+    assert loaded.manifest.testcase_id == first.manifest.testcase_id
+    assert loaded.logic == logic
+    assert loaded.layout is None
+
+
+@pytest.mark.parametrize(
+    ("data", "kind"),
+    [
+        (b'{"name": "an Alyvix 4 test case"}', "alyvix4_file"),
+        (b"not an archive at all", "not_an_archive"),
+        (archive_with(1, {"../outside.txt": b"x"}), "path_not_allowed"),
+        # The format is read before the unknown entry, so the message names the version.
+        (archive_with(2, {"added_in_format_2.json": b"{}"}), "newer_format"),
+    ],
+    ids=["alyvix4", "unknown", "path_traversal", "newer_format"],
+)
+def test_a_refused_file_gives_its_kind(data: bytes, kind: str, tmp_path: Path) -> None:
+    path = tmp_path / "refused.alyvix"
+    path.write_bytes(data)
+    with pytest.raises(ArchiveError) as raised:
+        testcase.load(path)
+    assert raised.value.kind == kind
+
+
+@pytest.mark.parametrize(
+    "document",
+    [b"not json", b"[]", b'{"format": 2}', b'{"format": true}', b'{"format": 1, "x": NaN}'],
+)
+def test_a_document_that_the_loader_cannot_use_is_refused(document: bytes, tmp_path: Path) -> None:
+    archive = Archive.read((ARCHIVES / "minimal.alyvix").read_bytes())
+    archive.insert("testcase.json", document)
+    path = tmp_path / "broken.alyvix"
+    path.write_bytes(archive.to_bytes())
+    with pytest.raises(ArchiveError) as raised:
+        testcase.load(path)
+    assert raised.value.kind == "invalid_entry"
+
+
+def test_the_format_chain_ends_at_the_format_of_the_native_module() -> None:
+    assert len(FORMAT_MIGRATIONS) + 1 == FORMAT_VERSION
+
+
+def test_older_formats_are_brought_to_the_newest_one_step_by_step() -> None:
+    steps: list[str] = []
+
+    def one_to_two(logic: JsonObject, layout: JsonObject | None) -> None:
+        steps.append(f"1 to 2 at format {logic['format']}")
+        logic["renamed"] = logic.pop("old_name")
+
+    def two_to_three(logic: JsonObject, layout: JsonObject | None) -> None:
+        steps.append(f"2 to 3 at format {logic['format']}")
+        if layout is not None:
+            layout["added"] = True
+
+    chain: list[FormatMigration] = [one_to_two, two_to_three]
+    logic: JsonObject = {"format": 1, "old_name": "value"}
+    layout: JsonObject = {"format": 1}
+    migrate(logic, layout, 1, format_migrations=chain)
+    assert steps == ["1 to 2 at format 1", "2 to 3 at format 2"]
+    assert logic == {"format": 3, "renamed": "value"}
+    assert layout == {"format": 3, "added": True}
+
+    steps.clear()
+    migrate({"format": 2}, None, 2, format_migrations=chain)
+    assert steps == ["2 to 3 at format 2"]
+
+    with pytest.raises(ArchiveError) as raised:
+        migrate({"format": 4}, None, 4, format_migrations=chain)
+    assert raised.value.kind == "newer_format"
+    assert "format 4" in str(raised.value)
+
+
+def test_nodes_are_brought_to_the_newest_version_of_their_type() -> None:
+    def rename_pin(node: JsonObject) -> None:
+        inputs = node["inputs"]
+        assert isinstance(inputs, dict)
+        inputs["locator"] = inputs.pop("target")
+
+    chains: dict[str, list[NodeMigration]] = {"web.click": [rename_pin]}
+    old_click: JsonObject = {"id": "n1", "type": "web.click", "inputs": {"target": {"value": 1}}}
+    other: JsonObject = {"id": "n2", "type": "web.goto"}
+    in_function: JsonObject = {"id": "n3", "type": "web.click", "version": 2, "inputs": {}}
+    logic: JsonObject = {
+        "format": 1,
+        "graphs": {"main": {"nodes": [old_click, other], "edges": []}},
+        "functions": {"login": {"nodes": [in_function], "edges": []}},
+    }
+    migrate(logic, None, 1, node_migrations=chains)
+    assert old_click == {
+        "id": "n1",
+        "type": "web.click",
+        "version": 2,
+        "inputs": {"locator": {"value": 1}},
+    }
+    assert other == {"id": "n2", "type": "web.goto"}
+    assert in_function == {"id": "n3", "type": "web.click", "version": 2, "inputs": {}}
+
+    in_function["version"] = 3
+    with pytest.raises(ArchiveError) as raised:
+        migrate(logic, None, 1, node_migrations=chains)
+    assert raised.value.kind == "newer_format"
+
+
+def test_every_descriptor_version_has_its_migration_chain() -> None:
+    for node_type, descriptor in node_descriptors().items():
+        assert descriptor["version"] == len(NODE_MIGRATIONS.get(node_type, ())) + 1, node_type

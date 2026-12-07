@@ -18,6 +18,7 @@ flowchart TB
     subgraph python ["Python package: alyvix"]
         CLI["alyvix.cli: the alyvix command"]
         INIT["alyvix: public names, version"]
+        TESTCASE["alyvix.testcase: load, save, migrate"]
         NATIVE["alyvix._native: extension module"]
     end
     subgraph rust ["Cargo workspace: native/"]
@@ -28,9 +29,10 @@ flowchart TB
     SERVER["Alyvix server (other repository)"]
     CLI -->|"reads the version"| INIT
     INIT -->|"imports"| NATIVE
+    TESTCASE -->|"Archive: read, seal, to_bytes"| NATIVE
     PY -->|"is compiled into"| NATIVE
-    PY -.->|"will expose"| FORMAT
-    PY -.->|"will expose"| IMGSTORE
+    PY -->|"Archive, ArchiveError"| FORMAT
+    PY -->|"Picture, StoreWriter, Store, StoreError"| IMGSTORE
     SERVER -.->|"Git dependency, pinned revision"| FORMAT
     SERVER -.->|"Git dependency, pinned revision"| IMGSTORE
 ```
@@ -38,8 +40,35 @@ flowchart TB
 *The parts that exist today and how they depend on each other. A dotted arrow is a dependency that
 is planned and not written yet. The graph interpreter is Python; heavy work (archives, screenshot
 encoding, later vision and text reading) is Rust, reached through the single extension module
-`alyvix._native`. The two format crates have no Python dependency because the server uses them
-too.*
+`alyvix._native`, which releases the GIL during the long calls. The two format crates have no
+Python dependency because the server uses them too.*
+
+```mermaid
+flowchart LR
+    FILE["File: name.alyvix"]
+    subgraph testcase ["alyvix.testcase"]
+        LOAD["load"]
+        MIGRATE["migrations.migrate: format chain, node chains"]
+        TC["Testcase: archive, logic, layout, manifest"]
+        SAVE["save"]
+    end
+    ARCHIVE["alyvix._native.Archive"]
+    FILE -->|"bytes, at most Archive.MAX_BYTES"| LOAD
+    LOAD -->|"Archive.read: refuses hostile and newer files"| ARCHIVE
+    LOAD -->|"testcase.json and layout.json as JSON objects"| MIGRATE
+    MIGRATE -->|"documents of the current format"| TC
+    TC -->|"changed documents"| SAVE
+    SAVE -->|"insert, seal, to_bytes"| ARCHIVE
+    SAVE -->|"temporary file in the same folder, then replace"| FILE
+```
+
+*How a test case file is loaded and saved. The native module reads the archive and checks the
+format of the manifest first, so a file of a newer format is refused with a message that names
+the version. `load` then checks that `testcase.json` and `layout.json` are JSON objects of the
+format of the manifest, and the migrations bring an older format and older node versions to the
+current ones, in memory. `save` writes a document again only when it changed, so a file that is
+loaded and saved keeps its bytes; the native module writes the hashes into the manifest (`seal`).
+A failed save leaves the old file as it was.*
 
 ```mermaid
 flowchart TB
@@ -146,6 +175,24 @@ alyvix --version
 python -m alyvix --version      # the same command
 ```
 
+Test case files from Python:
+
+```python
+from pathlib import Path
+
+from alyvix import testcase
+
+case = testcase.load(Path("portal_login.alyvix"))  # testcase.ArchiveError when refused
+print(case.manifest.testcase_id, case.archive.paths())
+case.logic["variables"] = [{"name": "retries", "type": "integer", "default": 2}]
+testcase.save(case, Path("portal_login.alyvix"))  # new hashes, file replaced in one step
+```
+
+A refused file raises `ArchiveError`, whose `kind` (`newer_format`, `hash_mismatch`,
+`path_not_allowed`, ...) says why; the message is written for the user. `testcase.new(logic)`
+makes a test case with a new identifier, and `case.archive.verify()` checks that the hashes of
+the manifest are those of the content.
+
 ## Project structure
 
 ```text
@@ -154,10 +201,11 @@ alyvix/                    Python package
   __main__.py              python -m alyvix
   _native.pyi              types of the extension module
   cli/                     the alyvix command
+  testcase/                load and save test case files; migrations.py: older formats and nodes
 native/                    Cargo workspace
   crates/alyvix-format     test case and report archives (also used by the server)
   crates/alyvix-imgstore   screenshot store codec (also used by the server)
-  crates/alyvix-py         PyO3 bindings: the alyvix._native module
+  crates/alyvix-py         PyO3 bindings: the alyvix._native module (archive.rs, store.rs)
   deny.toml                allowed licenses and advisory checks of the Rust dependencies
 spec/                      the file formats, see spec/README.md
   archive.md               the archive file: entries, refusals, writing, hashes

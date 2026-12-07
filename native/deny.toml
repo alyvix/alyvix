@@ -28,6 +28,8 @@ ignore = true
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# The crates of the workspace use each other by path, without a version: they are not published.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
