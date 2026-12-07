@@ -18,6 +18,7 @@ failure was not handled, else what its own limits say, else the worst status ins
 """
 
 import json
+import math
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -576,9 +577,11 @@ def _measure(record: Record, started_at: datetime) -> Record:
 
 def _plain(value: object) -> object:
     """A value as JSON stores it: a secret is `***`, a date is a text, and what JSON cannot
-    hold (an image) is left out."""
+    hold (an image, a number that is not finite) is left out."""
     if isinstance(value, Secret):
         return "***"
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
     if isinstance(value, datetime):
         return value.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     if isinstance(value, list):

@@ -26,6 +26,7 @@ from alyvix.flow import (
     compile_testcase,
 )
 from alyvix.perf import MAX_VALUE_CHARACTERS, SpanRecorder
+from alyvix.perf.recorder import _plain
 
 _TESTCASE = validator_for("testcase.schema.json")
 _SPAN = validator_for("report.schema.json#/$defs/span")
@@ -883,6 +884,12 @@ def test_a_value_that_is_too_long_is_cut() -> None:
     (line,) = done.recorder.values
     assert line["truncated"] is True
     assert len(line["value"]) == MAX_VALUE_CHARACTERS
+
+
+def test_what_json_cannot_hold_is_left_out_of_a_stored_value() -> None:
+    # A script of a page can give such numbers, and a picture is bytes.
+    value = {"ratio": float("nan"), "sizes": [1.5, float("inf")], "picture": b"PNG"}
+    assert _plain(value) == {"ratio": None, "sizes": [1.5, None], "picture": None}
 
 
 def test_an_output_needs_a_name() -> None:
