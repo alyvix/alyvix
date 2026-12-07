@@ -70,7 +70,7 @@ def checkout() -> dict[str, Any]:
 
 
 def run_and_write(
-    folder: Path, name: str = "checkout"
+    folder: Path, name: str = "checkout", artifacts: dict[str, bytes] | None = None
 ) -> tuple[Path, perf.SpanRecorder, testcase.Testcase]:
     case = testcase.new(checkout())
     program = flow.compile_testcase(case.logic)
@@ -97,6 +97,7 @@ def run_and_write(
         secrets=secrets,
         browser=BROWSER,
         folder=folder,
+        artifacts=artifacts,
     )
     return path, recorder, case
 
@@ -147,6 +148,21 @@ def test_a_run_with_measures_gives_a_report_that_follows_the_format(tmp_path: Pa
     found = report.read(path)
     assert found.run == run
     assert found.spans == recorder.spans
+
+
+def test_an_artifact_too_large_for_the_report_file_is_left_out_with_a_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(report, "_MAX_BYTES", report._SPARE_BYTES + 100_000)
+    artifacts = {"network.har": b"{}", "video.webm": bytes(200_000)}
+    path, recorder, _ = run_and_write(tmp_path, artifacts=artifacts)
+    archive = report.read(path).archive
+    archive.verify()
+    assert archive.get("artifacts/network.har") == b"{}"
+    assert "artifacts/video.webm" not in archive.paths()
+    warning = "The artifact video.webm is too large for the report file."
+    assert recorder.logs[-1]["message"] == warning
+    assert warning in (archive.get("log.jsonl") or b"").decode()
 
 
 def test_a_run_identifier_is_a_new_uuid_version_7() -> None:

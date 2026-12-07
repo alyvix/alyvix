@@ -38,17 +38,8 @@ pub struct Picture {
 impl Picture {
     /// `pixels` holds `width x height x 3` bytes.
     pub fn new(width: u32, height: u32, pixels: Vec<u8>) -> Result<Self> {
-        let sides = 1..=MAX_SIDE;
-        if !sides.contains(&width) || !sides.contains(&height) {
-            return Err(Error::InvalidPicture(
-                "a side is not between 1 and 65 535 pixels",
-            ));
-        }
-        let count = u64::from(width) * u64::from(height);
-        if count > MAX_PIXELS {
-            return Err(Error::InvalidPicture("it has more than 100 000 000 pixels"));
-        }
-        if pixels.len() as u64 != count * 3 {
+        Self::check_size(width, height)?;
+        if pixels.len() as u64 != u64::from(width) * u64::from(height) * 3 {
             return Err(Error::InvalidPicture(
                 "the pixel data does not match the size",
             ));
@@ -58,6 +49,25 @@ impl Picture {
             height,
             pixels,
         })
+    }
+
+    /// A picture from a PNG file of any colour type and bit depth, such as a screenshot of a
+    /// browser. The alpha channel is dropped.
+    pub fn from_png(file: &[u8]) -> Result<Self> {
+        codec::decode_png(file)
+    }
+
+    fn check_size(width: u32, height: u32) -> Result<()> {
+        let sides = 1..=MAX_SIDE;
+        if !sides.contains(&width) || !sides.contains(&height) {
+            return Err(Error::InvalidPicture(
+                "a side is not between 1 and 65 535 pixels",
+            ));
+        }
+        if u64::from(width) * u64::from(height) > MAX_PIXELS {
+            return Err(Error::InvalidPicture("it has more than 100 000 000 pixels"));
+        }
+        Ok(())
     }
 
     pub fn width(&self) -> u32 {

@@ -58,7 +58,8 @@ class Secret:
 
 def masker(secrets: Iterable[str]) -> Callable[[str], str]:
     """A function that writes `***` in place of the texts of `secrets` wherever they are in a
-    text: as they are, in any case of their letters, and encoded as in a URL.
+    text: as they are, in any case of their letters, encoded as in a URL, and escaped as in a
+    JSON string (a request body inside a network log is often JSON).
 
     A secret shorter than `MIN_MASKED_CHARACTERS` (also an empty one) is left out. The longest
     secret is looked for first, so a secret inside another one leaves nothing behind.
@@ -67,7 +68,13 @@ def masker(secrets: Iterable[str]) -> Callable[[str], str]:
         form
         for secret in secrets
         if len(secret) >= MIN_MASKED_CHARACTERS
-        for form in (secret, quote(secret, safe=""), quote_plus(secret))
+        for form in (
+            secret,
+            quote(secret, safe=""),
+            quote_plus(secret),
+            json.dumps(secret)[1:-1],
+            json.dumps(secret, ensure_ascii=False)[1:-1],
+        )
     }
     if not forms:
         return lambda text: text

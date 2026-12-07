@@ -56,6 +56,8 @@ _NOT_TEXT: Final = frozenset(
 
 type Record = dict[str, Any]
 type Emit = Callable[[str, Record], None]
+# Takes a run screenshot of the page and gives its frame number; None when there is no picture.
+type Camera = Callable[[], int | None]
 type _Stack = tuple[PinReference, ...]
 
 
@@ -121,12 +123,15 @@ class SpanRecorder(Observer):
         name: str,
         emit: Emit | None = None,
         secrets: Iterable[str] = (),
+        camera: Camera | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """`name` is the name of the test case, which the run span takes. `emit` gets every
         event when it happens: `span.started`, `span.finished`, `value.changed`, `log`.
-        `secrets` are the texts of the secret parameters of the run."""
+        `secrets` are the texts of the secret parameters of the run. `camera` takes the run
+        screenshots; without it no node has one."""
         self._mask = masker(secrets)
+        self._camera = camera
         self._program = program
         self._descriptors = descriptors
         self._name = name
@@ -264,7 +269,7 @@ class SpanRecorder(Observer):
             self._end_scope(frame, node.id)
             frame.scopes[node.id] = span
             return None
-        measure = _measure(self._finish(span, failure, handled), self.started_at)
+        measure = _measure(self._finish(span, failure, handled, node=node), self.started_at)
         self._measures[graph.id, "node", node.id] = measure
         if node.type == _CALL:
             self._measures[str(node.config.get("function")), "graph", ""] = measure
@@ -570,9 +575,10 @@ class SpanRecorder(Observer):
         handled: bool = False,
         *,
         contained: bool = False,
+        node: Node | None = None,
     ) -> Record:
         """End a span. A `contained` span that failed does not make the span around it
-        fail."""
+        fail. `node` is the node of a node span: it may take a run screenshot."""
         record = span.record
         end = self._now()
         if record["kind"] == "group" and span.last_end is not None:
@@ -606,6 +612,8 @@ class SpanRecorder(Observer):
             record["error_message"] = failure.message
             if handled:
                 record.setdefault("attributes", {})["handled"] = True
+        if node is not None:
+            self._screenshot(node, record)
         self._publish(record)
         parent = span.parent
         if parent is not None:
@@ -616,6 +624,20 @@ class SpanRecorder(Observer):
             if not (failure is not None and handled) and not (contained and rank >= _FAILED):
                 parent.worst = max(parent.worst, rank)
         return record
+
+    def _screenshot(self, node: Node, record: Record) -> None:
+        """The run screenshot of a node that can have one, as the settings ask. It is taken
+        after the times of the span, so it does not count in the measure of the node."""
+        if self._camera is None or not self._descriptors.get(node.type, {}).get("screenshot"):
+            return
+        moment = "on_failure" if record["status"] in ("failed", "timed_out") else "on_success"
+        # The settings of the node come before those of the test case.
+        if {**self._program.screenshots, **(node.screenshots or {})}.get(moment) is True:
+            # shortcut: the time of the picture counts in the group, the function call and
+            # the run around the node; stop the clock of the measures here if that matters.
+            frame = self._camera()
+            if frame is not None:
+                record["screenshots"] = {moment: frame}
 
     def _skip(
         self, kind: str, ref: Record, name: str, iteration: tuple[int | str, ...], parent: int

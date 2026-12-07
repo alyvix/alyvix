@@ -4,6 +4,7 @@
 """Values of the type system at run time: type checks, text form, string templates, and the
 mask of the texts of secrets."""
 
+import json
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
@@ -132,6 +133,16 @@ def test_the_mask_hides_a_secret_in_any_case_and_as_a_url_writes_it() -> None:
     assert mask("/login?pw=P%40ss%20w0rd%21") == "/login?pw=***"
     assert mask("pw=p%40ss+w0rd%21&next=1") == "pw=***&next=1"
     assert mask("nothing to hide") == "nothing to hide"
+
+
+def test_the_mask_hides_a_secret_as_a_json_string_writes_it() -> None:
+    hidden = 'Pä"ss\\wörd'
+    mask = masker([hidden])
+    for ensure_ascii in (True, False):
+        body = json.dumps({"user": "ada", "password": hidden}, ensure_ascii=ensure_ascii)
+        assert mask(body) == '{"user": "ada", "password": "***"}'
+    # The letters of an escape may be written in either case.
+    assert mask(r'"P\u00E4\"SS\\W\u00F6RD"') == '"***"'
 
 
 def test_the_mask_takes_the_longest_secret_first() -> None:

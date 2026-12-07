@@ -122,6 +122,11 @@ case that ran, as the report keeps it. A report is only looked at: the test case
 keeps does not change. `load` answers only with documents that follow their schema; a file with
 another content is refused as `archive_invalid`.
 
+`store_screenshots: false` in the `run` command means that the run takes no screenshot, whatever
+the test case says, and records no video and no diagnostic trace, because they hold pictures of
+the page; the network log follows the test case. A server sets it from its global setting. Without
+`report_dir` there is nowhere to keep pictures and artifacts, so none is taken.
+
 `run.finished` has `report_path` when the `run` command gave a `report_dir` and the file was
 written. A report that could not be written does not change the exit of the run: a `log` event of
 the runtime, with the level `error`, says so before `run.finished`.

@@ -24,6 +24,7 @@ from specs import FIXTURES, load_json, validator_for
 
 from alyvix import __version__, flow, report, testcase, web
 from alyvix.session import Run, RunOptions, Server, new_run_id, protocol
+from alyvix.session import server as session_server
 
 ARCHIVES = FIXTURES / "archives"
 PROTOCOL = "session-protocol.schema.json#/$defs/"
@@ -513,6 +514,25 @@ def test_a_run_writes_its_report_where_the_host_asks_and_load_reads_it(
     host.call("run", RUN)
     assert host.until("run.finished")["exit"] == "ok"
     assert user_logs(host.events) == ["hello"]
+
+
+def test_the_run_command_tells_the_run_whether_screenshots_are_stored(
+    host: Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[bool] = []
+
+    def run(case: testcase.Testcase, options: RunOptions, *rest: Any) -> Run:
+        asked.append(options.store_screenshots)
+        return Run(case, options, *rest)
+
+    monkeypatch.setattr(session_server, "Run", run)
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, hello()))})
+    for params in (RUN, {**RUN, "store_screenshots": False}):
+        host.events.clear()
+        host.call("run", params)
+        host.until("run.finished")
+    assert asked == [True, False]
 
 
 def test_load_gives_the_test_case_inside_a_report(host: Host) -> None:

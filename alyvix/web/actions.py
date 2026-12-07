@@ -116,20 +116,29 @@ def _on_element[T](
     `late` is the message of a timeout. `private` says that the action gives the elements a
     secret or a sensitive value: they are covered in the pictures of the page from now on,
     also when the action fails half way."""
+    covered: list[Locator] = []
+    given = False
 
     def run(page: Page) -> T:
         target = resolve(page, locator)
         if private:
             session.cover(target, describe(locator))
+            covered.append(target)
         return act(target)
 
     try:
-        return session.timed(run, private=private)
+        result = session.timed(run, private=private)
+        given = True
+        return result
     except WebTimeout:
         raise WebTimeout(
             "web_timeout",
             late or f"The element was not found or not ready within {seconds(timeout_ms)} seconds.",
         ) from None
+    finally:
+        # Outside the measure of the step.
+        for target in covered:
+            session.check_revealed(target, given=given)
 
 
 def _reveal(value: str | Secret) -> str:

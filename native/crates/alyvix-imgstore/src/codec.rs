@@ -13,6 +13,7 @@ use std::io::Cursor;
 
 use image_webp::WebPDecoder;
 
+use crate::Picture;
 use crate::error::{Error, Result};
 
 /// How the image files of a frame are compressed. The numbers are those of the file format.
@@ -130,4 +131,44 @@ pub(crate) fn decode(
         }
     }
     Ok(rgb)
+}
+
+/// Decode a PNG file of any colour type and bit depth, such as a screenshot of a browser. The
+/// alpha channel is dropped. The size is checked before the pixels are decoded.
+pub(crate) fn decode_png(file: &[u8]) -> Result<Picture> {
+    const UNREADABLE: &str = "the PNG file cannot be read";
+    let limits = png::Limits {
+        bytes: DECODER_OVERHEAD,
+    };
+    let mut decoder = png::Decoder::new_with_limits(Cursor::new(file), limits);
+    // Palette, grey levels and 16-bit samples become 8-bit samples.
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder
+        .read_info()
+        .map_err(|_| Error::InvalidPicture(UNREADABLE))?;
+    let (width, height) = reader.info().size();
+    Picture::check_size(width, height)?;
+    let size = reader
+        .output_buffer_size()
+        .ok_or(Error::InvalidPicture(UNREADABLE))?;
+    let mut samples = vec![0; size];
+    let frame = reader
+        .next_frame(&mut samples)
+        .map_err(|_| Error::InvalidPicture(UNREADABLE))?;
+    samples.truncate(frame.buffer_size());
+    let rgb = match frame.color_type {
+        png::ColorType::Rgb => samples,
+        png::ColorType::Rgba => samples
+            .chunks_exact(4)
+            .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]])
+            .collect(),
+        png::ColorType::Grayscale => samples.iter().flat_map(|&grey| [grey; 3]).collect(),
+        png::ColorType::GrayscaleAlpha => samples
+            .chunks_exact(2)
+            .flat_map(|pixel| [pixel[0]; 3])
+            .collect(),
+        // The transformations above expand a palette.
+        png::ColorType::Indexed => return Err(Error::InvalidPicture(UNREADABLE)),
+    };
+    Picture::new(frame.width, frame.height, rgb)
 }

@@ -4,7 +4,9 @@
 """The browser of a run: one browser, one context, the pages of the context.
 
 The browser starts when a step first needs it. Every page gets the timing script before its
-own scripts run, and `WebSession.timed` measures an action on the clock of the browser.
+own scripts run, and `WebSession.timed` measures an action on the clock of the browser. The
+browser can record a video, the network log and a diagnostic trace of the run into a folder
+of the run (`WebSession.record`).
 """
 
 import logging
@@ -13,6 +15,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from importlib import resources
+from pathlib import Path
 from typing import Any, Final, Literal, Protocol
 
 from playwright.sync_api import (
@@ -47,6 +50,12 @@ _REQUESTS_KEPT: Final = 1000
 # What the browser library says when the binaries are not on the machine.
 _NOT_INSTALLED: Final = "Executable doesn't exist"
 _NETWORK_ERROR: Final = re.compile(r"net::(ERR_[A-Z0-9_]+)")
+# How many elements there are, and how many of them show their text: a password field shows
+# dots in its place.
+_SHOWN: Final = (
+    "elements => [elements.length, elements.filter("
+    "e => !(e.localName === 'input' && e.type === 'password')).length]"
+)
 
 type Log = Callable[[str, str], None]
 
@@ -83,6 +92,25 @@ class BrowserSettings:
             color_scheme=browser.get("color_scheme"),
             headless=headless,
         )
+
+
+@dataclass(frozen=True)
+class Recording:
+    """What the browser records during a run, into `folder`: a folder of the run that the
+    caller removes when the run is over."""
+
+    folder: Path
+    video: bool = False
+    network_log: bool = False
+    trace: bool = False
+
+    @property
+    def network_log_file(self) -> Path:
+        return self.folder / "network.har"
+
+    @property
+    def trace_file(self) -> Path:
+        return self.folder / "trace.zip"
 
 
 @dataclass(frozen=True)
@@ -129,10 +157,35 @@ class WebSession:
         self._finished: list[Request] = []
         # The elements that received a secret or a sensitive value, by page and by locator.
         self._covered: dict[Page, dict[str, Locator]] = {}
+        self._recording: Recording | None = None
+        self._last_opened: Page | None = None
+        # What the run did that a recording must know; kept after the browser closes.
+        self._covered_once = False
+        self._revealed = False
+        self._video_file: Path | None = None
 
     @property
     def started(self) -> bool:
         return self._context is not None
+
+    @property
+    def covered(self) -> bool:
+        """True when an element received a secret or a sensitive value during the run."""
+        return self._covered_once
+
+    @property
+    def revealed(self) -> bool:
+        """True when, while a video was recorded, an element that shows its text received a
+        secret or a sensitive value."""
+        return self._revealed
+
+    @property
+    def video_file(self) -> Path | None:
+        """The file of the recorded video, complete once the browser is closed; None when no
+        video was recorded. With more than one page it is the video of the current page at
+        the end of the run, or, when no page was open any more, of the page that opened
+        last."""
+        return self._video_file
 
     def _playwright(self) -> Playwright:
         """The browser library, started when it is first needed. Raises `Error`."""
@@ -186,11 +239,29 @@ class WebSession:
             changes["color_scheme"] = color_scheme
         self._settings = replace(self._settings, **changes)
 
+    def record(self, recording: Recording) -> None:
+        """Record what `recording` asks for from the start of the browser on. The browser
+        library fixes it when it makes the context, so it is chosen before the browser starts.
+        """
+        if self._context is not None:
+            raise ValueError("the recording is chosen before the browser starts")
+        self._recording = recording
+
     def start(self) -> BrowserContext:
         """Start the browser, when it is not running yet."""
         if self._context is not None:
             return self._context
         settings = self._settings
+        recording = self._recording
+        options: dict[str, Any] = {}
+        if recording is not None and recording.video:
+            options.update(
+                record_video_dir=recording.folder / "video",
+                record_video_size={"width": settings.width, "height": settings.height},
+            )
+        if recording is not None and recording.network_log:
+            # Without the bodies of the answers: they are large, and may hold what a user sees.
+            options.update(record_har_path=recording.network_log_file, record_har_content="omit")
         try:
             launcher: BrowserType = getattr(self._playwright(), settings.engine)
             self._browser = self._launch(launcher)
@@ -201,7 +272,10 @@ class WebSession:
                 timezone_id=settings.timezone,
                 color_scheme=settings.color_scheme,
                 **self._device,
+                **options,
             )
+            if recording is not None and recording.trace:
+                context.tracing.start(screenshots=True, snapshots=True)
             context.add_init_script(_timing_script())
             context.on("page", self._opened)
             context.on("requestfinished", self._request_finished)
@@ -310,6 +384,15 @@ class WebSession:
     def _opened(self, page: Page) -> None:
         # A new tab or window, also one that the page opened: the flow goes on there.
         self._active = page
+        self._last_opened = page
+
+    def _current(self, context: BrowserContext) -> Page | None:
+        """The current page as `page` chooses it, without opening one."""
+        active = self._active
+        if active is not None and not active.is_closed():
+            return active
+        live = [page for page in context.pages if not page.is_closed()]
+        return live[-1] if live else None
 
     def _request_finished(self, request: Request) -> None:
         if len(self._finished) < _REQUESTS_KEPT:
@@ -320,6 +403,23 @@ class WebSession:
         a secret or a sensitive value. `key` names the locator (`locators.describe`), so a step
         that runs again does not add it twice."""
         self._covered.setdefault(element.page, {})[key] = element
+        self._covered_once = True
+
+    def check_revealed(self, element: Locator, *, given: bool) -> None:
+        """After a step that gives a secret or a sensitive value to `element`: while a video
+        is recorded, note when the element shows its text. A password field shows dots; an
+        element that cannot be checked counts as one that shows its text. `given` is False
+        when the step failed: then an element that is not there received nothing. After a
+        step that ended well, an element that is gone may have shown the value."""
+        if self._recording is None or not self._recording.video or self._revealed:
+            return
+        try:
+            total, shown = element.evaluate_all(_SHOWN)
+        except Error as error:
+            _LOG.info("a covered element could not be checked: %s", _said(error, True))
+            self._revealed = True
+            return
+        self._revealed = shown > 0 or (total == 0 and given)
 
     def screenshot(
         self,
@@ -340,6 +440,21 @@ class WebSession:
         if element is not None:
             return element.screenshot(mask=covered, timeout=timeout_ms)
         return page.screenshot(full_page=full_page, mask=covered, timeout=timeout_ms)
+
+    def run_screenshot(self, *, timeout_ms: float) -> bytes | None:
+        """A PNG picture of the viewport of the current page, for the screenshots of a run. It
+        never starts the browser or opens a page: None when there is no page. None too when
+        the picture could not be taken, and the log of the run says so."""
+        context = self._context
+        page = None if context is None else self._current(context)
+        if page is None:
+            return None
+        try:
+            return self.screenshot(page, timeout_ms=timeout_ms)
+        except Error as error:
+            _LOG.warning("a screenshot of the run could not be taken: %s", error.message)
+            self._tell("warning", "A screenshot of the run could not be taken.")
+            return None
 
     def watch(self, watch: Watch) -> None:
         """From now on, give the requests that `watch` takes to the step during which they
@@ -401,6 +516,8 @@ class WebSession:
         """Close the browser. Safe to call twice, and when the browser never started."""
         steps: list[Callable[[], None]] = []
         if self._context is not None:
+            self._end_recording(self._context)
+            # The network log and the video are complete when the context is closed.
             steps.append(self._context.close)
         if self._requests is not None:
             steps.append(self._requests.dispose)
@@ -418,6 +535,21 @@ class WebSession:
             except Error as error:
                 # Already gone: there is nothing left to close.
                 _LOG.info("closing the browser: %s", error.message)
+
+    def _end_recording(self, context: BrowserContext) -> None:
+        recording = self._recording
+        if recording is None:
+            return
+        try:
+            if recording.trace:
+                context.tracing.stop(path=recording.trace_file)
+            if recording.video:
+                page = self._current(context) or self._last_opened
+                video = None if page is None else page.video
+                self._video_file = None if video is None else video.path()
+        except Error as error:
+            # The file is missing then, and the run says that it could not be read.
+            _LOG.warning("the recording of the run could not be ended: %s", error.message)
 
     def _tell(self, level: str, message: str) -> None:
         if self._log is not None:

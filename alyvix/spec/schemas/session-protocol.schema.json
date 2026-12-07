@@ -149,7 +149,7 @@
           "type": "string"
         },
         "store_screenshots": {
-          "description": "False: no run screenshot is taken, whatever the test case says. A server sets it from its global setting.",
+          "description": "False: no run screenshot, video or diagnostic trace is taken, whatever the test case says. A server sets it from its global setting.",
           "type": "boolean"
         }
       },

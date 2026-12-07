@@ -308,6 +308,7 @@ class Server:
             secrets=params.get("secrets", {}),
             headed=params.get("headed", False),
             report_dir=Path(params["report_dir"]) if "report_dir" in params else None,
+            store_screenshots=params.get("store_screenshots", True),
         )
         try:
             run = Run(self._loaded(), options, new_run_id(), self._event)

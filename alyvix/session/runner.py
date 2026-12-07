@@ -4,14 +4,21 @@
 """One run of a test case: what the `alyvix run` command and the `run` command of a session
 both do. The test case is validated and compiled, then the interpreter runs it with the
 recorder of the measures and a browser session; the browser is closed when the run is over,
-and the report file is written when a folder for it was given.
+and the report file is written when a folder for it was given. Only then does the run take
+screenshots and record the artifacts that the settings of the test case ask for: a video, the
+network log and a diagnostic trace, recorded by the browser into a temporary folder of the run
+and copied into the report when the policy and the end of the run ask for them.
 
 The texts of the secrets of a run are masked in everything that leaves it: the recorder masks
 its lines and events, the run masks the failure it gives back, and the technical log of the
-process masks them in every record from the start of the run on.
+process masks them in every record from the start of the run on. A network log is masked
+before it is stored; a video or a diagnostic trace cannot be masked, so they are left out of a
+run that may show a secret in them.
 """
 
+import json
 import logging
+import tempfile
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -20,6 +27,8 @@ from typing import Any, Final
 from uuid import UUID
 
 from alyvix import flow, nodes, perf, report, spec, web
+from alyvix._native import Archive, Picture, StoreError, StoreWriter
+from alyvix.flow.values import MASK
 from alyvix.nodes.code import CodeFiles
 from alyvix.report import new_run_id
 from alyvix.testcase import Testcase
@@ -29,6 +38,12 @@ __all__ = ["CAPABILITIES", "Outcome", "Run", "RunOptions", "RunRefused", "new_ru
 _LOG: Final = logging.getLogger(__name__)
 # What this process can give to the nodes of a test case.
 CAPABILITIES: Final = ("browser", "network", "filesystem")
+# The longest wait for a screenshot of the run.
+_SCREENSHOT_TIMEOUT_MS: Final = 5_000
+# The headers of a network log that carry credentials: their values are never stored.
+_CREDENTIAL_HEADERS: Final = frozenset(
+    {"authorization", "proxy-authorization", "cookie", "set-cookie"}
+)
 
 
 class RunRefused(Exception):
@@ -53,8 +68,12 @@ class RunOptions:
     secrets: Mapping[str, str] = field(default_factory=dict)
     # True: the browser shows its window.
     headed: bool = False
-    # Where the report file is written; None: no report file.
+    # Where the report file is written; None: no report file, and so no screenshot and no
+    # artifact.
     report_dir: Path | None = None
+    # False: no screenshot of the run, no video and no diagnostic trace (they hold pictures of
+    # the page), whatever the test case says. A server sets it from its global setting.
+    store_screenshots: bool = True
 
 
 @dataclass(frozen=True)
@@ -102,15 +121,20 @@ class Run:
             program = flow.compile_testcase(case.logic)
         except flow.ProgramError as error:
             raise RunRefused("testcase_invalid", error.message) from None
+        # The document follows its schema: it was checked above.
+        settings: Any = case.logic["settings"]
+        self._policies: Mapping[str, str] = settings["artifacts"]
+        pictures = options.report_dir is not None and options.store_screenshots
+        self._screenshots = StoreWriter() if pictures else None
+        self._frames = 0
         self._recorder = perf.SpanRecorder(
             program,
             descriptors,
             name=options.testcase_name,
             emit=self._forward,
             secrets=options.secrets.values(),
+            camera=self._screenshot if pictures else None,
         )
-        # The document follows its schema: it was checked above.
-        settings: Any = case.logic["settings"]
         self._session = web.WebSession(
             web.BrowserSettings.of_testcase(settings["browser"], headless=not options.headed),
             log=self._recorder.runtime_log,
@@ -136,15 +160,25 @@ class Run:
 
     def execute(self) -> Outcome:
         _TECHNICAL_LOG.hide(self._options.secrets)
-        try:
-            result = self._interpreter.run()
-            # A closed session does not know its browser any more.
-            browser = self._session.info()
-        finally:
-            self._session.close()
-        recorder = self._recorder
-        if result.error_message is not None:
-            result = replace(result, error_message=recorder.mask(result.error_message))
+        # What the browser records stays in this folder, which goes away with everything in it.
+        with tempfile.TemporaryDirectory(prefix="alyvix-run-", ignore_cleanup_errors=True) as name:
+            folder = Path(name)
+            recording = self._recording(folder)
+            if recording is not None:
+                self._session.record(recording)
+            try:
+                result = self._interpreter.run()
+                # A closed session does not know its browser any more.
+                browser = self._session.info()
+            finally:
+                self._session.close()
+            recorder = self._recorder
+            if result.error_message is not None:
+                result = replace(result, error_message=recorder.mask(result.error_message))
+            artifacts = {} if recording is None or browser is None else self._artifacts(recording)
+            report_path = self._write_report(result, browser, artifacts)
+        if folder.exists():
+            _LOG.warning("the temporary folder of the run could not be removed: %s", folder)
         return Outcome(
             run_id=self.run_id,
             exit=recorder.exit,
@@ -153,17 +187,116 @@ class Run:
             duration_us=recorder.spans[0]["duration_us"],
             error_code=result.error_code,
             error_message=result.error_message,
-            report_path=self._write_report(result, browser),
+            report_path=report_path,
         )
 
+    def _recording(self, folder: Path) -> web.Recording | None:
+        """What the browser records, by the policies of the test case: nothing that cannot be
+        stored, and nothing at all without a report file."""
+        options, policies = self._options, self._policies
+        if options.report_dir is None:
+            return None
+        pictures = options.store_screenshots
+        return web.Recording(
+            folder,
+            video=pictures and policies["video"] != "off",
+            network_log=policies["network_log"] != "off",
+            # shortcut: no trace for a run with secrets, because the trace holds the values of
+            # the fields and cannot be masked; record it for them when the trace file can be.
+            trace=pictures and policies["diagnostic_trace"] != "off" and not options.secrets,
+        )
+
+    def _screenshot(self) -> int | None:
+        """A screenshot of the run for the recorder: the frame of the store that holds it."""
+        png = self._session.run_screenshot(timeout_ms=_SCREENSHOT_TIMEOUT_MS)
+        if png is None or self._screenshots is None:
+            return None
+        try:
+            frame = self._screenshots.push(Picture.from_png(png))
+        except StoreError:
+            _LOG.warning("a screenshot of the run could not be stored", exc_info=True)
+            self._recorder.runtime_log("warning", "A screenshot of the run could not be taken.")
+            return None
+        self._frames += 1
+        return frame
+
+    def _artifacts(self, recording: web.Recording) -> dict[str, bytes]:
+        """The artifacts that the policies and the end of the run ask for, by file name."""
+        failed = self._recorder.exit == "failed"
+        wanted = {
+            name: policy == "always" or (policy == "on_failure" and failed)
+            for name, policy in self._policies.items()
+        }
+        log, session = self._recorder.runtime_log, self._session
+        found: dict[str, bytes] = {}
+        if recording.network_log and wanted["network_log"]:
+            data = self._read(recording.network_log_file, "network.har")
+            if data is not None:
+                try:
+                    found["network.har"] = _masked_network_log(data, self._recorder.mask)
+                except ValueError:
+                    self._unreadable("network.har")
+        if recording.video and wanted["video"]:
+            if session.revealed:
+                log(
+                    "warning",
+                    "The video of the run is not stored: a secret or sensitive value was given "
+                    "to a field that shows its text.",
+                )
+            elif session.video_file is not None:
+                data = self._read(session.video_file, "video.webm")
+                if data is not None:
+                    found["video.webm"] = data
+        if self._options.store_screenshots and wanted["diagnostic_trace"]:
+            if self._options.secrets:
+                log(
+                    "warning",
+                    "The diagnostic trace of the run is not stored: the run has a secret "
+                    "parameter.",
+                )
+            elif session.covered:
+                log(
+                    "warning",
+                    "The diagnostic trace of the run is not stored: a sensitive value was given "
+                    "to a field of the page.",
+                )
+            else:
+                data = self._read(recording.trace_file, "diagnostic.zip")
+                if data is not None:
+                    found["diagnostic.zip"] = data
+        return found
+
+    def _read(self, path: Path, name: str) -> bytes | None:
+        """The bytes of the recorded file of the artifact `name`. None when the file cannot be
+        read or is too large for a report file, and the log of the run says so."""
+        try:
+            with path.open("rb") as file:
+                # One byte over the limit tells that the file is too large.
+                data = file.read(Archive.MAX_BYTES + 1)
+        except OSError:
+            self._unreadable(name)
+            return None
+        if len(data) > Archive.MAX_BYTES:
+            self._recorder.runtime_log("warning", report.TOO_LARGE.format(name))
+            return None
+        return data
+
+    def _unreadable(self, name: str) -> None:
+        _LOG.warning("the artifact %s could not be read", name, exc_info=True)
+        self._recorder.runtime_log("warning", f"The artifact {name} could not be read.")
+
     def _write_report(
-        self, result: flow.RunResult, browser: Mapping[str, Any] | None
+        self,
+        result: flow.RunResult,
+        browser: Mapping[str, Any] | None,
+        artifacts: Mapping[str, bytes],
     ) -> Path | None:
         """The path of the report file; None when none was asked or it could not be written.
         A run that ended keeps its exit also without its file."""
         options = self._options
         if options.report_dir is None:
             return None
+        writer = self._screenshots
         try:
             options.report_dir.mkdir(parents=True, exist_ok=True)
             return report.write(
@@ -177,8 +310,10 @@ class Run:
                 secrets=options.secrets,
                 browser=browser,
                 folder=options.report_dir,
+                screenshots=writer.finish() if writer is not None and self._frames else None,
+                artifacts=artifacts,
             )
-        except (OSError, report.ArchiveError):
+        except (OSError, report.ArchiveError, StoreError):
             _LOG.exception("the report file could not be written")
             self._recorder.runtime_log("error", "The report file could not be written.")
             return None
@@ -206,6 +341,34 @@ class Run:
                 },
             )
         self._emit(event, record)
+
+
+def _masked_network_log(data: bytes, mask: Callable[[str], str]) -> bytes:
+    """A network log (HAR) with `***` in place of the secrets in every text of it, and in
+    place of the values of the headers and the cookies that carry credentials. Raises
+    `ValueError` when it is not JSON."""
+    return json.dumps(_masked_json(json.loads(data), mask), ensure_ascii=False).encode()
+
+
+def _masked_json(value: object, mask: Callable[[str], str]) -> object:
+    if isinstance(value, str):
+        return mask(value)
+    if isinstance(value, list):
+        return [_masked_json(item, mask) for item in value]
+    if not isinstance(value, dict):
+        return value
+    masked = {mask(str(key)): _masked_json(item, mask) for key, item in value.items()}
+    for header in _objects(masked.get("headers")):
+        if str(header.get("name", "")).lower() in _CREDENTIAL_HEADERS:
+            header["value"] = MASK
+    for cookie in _objects(masked.get("cookies")):
+        cookie["value"] = MASK
+    return masked
+
+
+def _objects(value: object) -> list[dict[str, object]]:
+    """The objects of a list of a network log; nothing when it is not a list."""
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
 
 
 class _TechnicalLog:
