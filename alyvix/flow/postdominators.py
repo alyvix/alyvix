@@ -30,10 +30,10 @@ a node type of a node pack that does the same is taken as a branch, so the nodes
 outputs are not certain. When node packs exist, the descriptor must say it.
 """
 
-import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
+from alyvix.flow.pins import pins_of
 from alyvix.flow.program import Graph, Node
 
 # The end of the graph, and the prefix of the exit of a loop: both are in the lists next to
@@ -44,10 +44,6 @@ LOOP_EXIT = "exit:"
 _LOOPS = frozenset({"flow.for_each", "flow.for_range", "flow.while"})
 _SEQUENCE, _TRY = "flow.sequence", "flow.try"
 _RETURN, _BREAK, _FAIL = "flow.return", "flow.break_loop", "flow.fail"
-# A rule of dynamic pins gives at most this many pins (spec/README.md).
-_MAX_PINS = 256
-_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
-_PLACE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 # A chain of nodes that runs to its end and then goes back to the node that started it: the
 # node and its execution output. The chain of the entry node has no such node.
@@ -58,42 +54,8 @@ _ROOT: _Region = ("", "")
 def exec_outputs(descriptor: Mapping[str, Any], config: Mapping[str, Any]) -> list[str]:
     """The execution outputs of a node: those its descriptor lists, then those its rules of
     dynamic pins give for this config (spec/README.md, "Node descriptors")."""
-    found: list[str] = list((descriptor.get("exec") or {}).get("outputs", []))
-    for rule in descriptor.get("dynamic_pins", []):
-        if rule["as"] != "exec_outputs" or "id" not in rule:
-            continue
-        value = config.get(rule.get("config", ""))
-        if isinstance(value, float) and value.is_integer():
-            value = int(value)
-        items: list[Any]
-        first = 0
-        if (
-            rule["from"] == "config_count"
-            and isinstance(value, int)
-            and not isinstance(value, bool)
-        ):
-            items = [None] * min(max(value, 0), _MAX_PINS)
-        elif rule["from"] == "config_items" and isinstance(value, list):
-            first = rule.get("skip", 0)
-            items = value[first : first + _MAX_PINS]
-        else:
-            continue
-        for index, item in enumerate(items, first):
-            pin = _fill(rule["id"], index, item)
-            if _IDENTIFIER.fullmatch(pin) and pin not in found:
-                found.append(pin)
-    return found
-
-
-def _fill(text: str, index: int, item: object) -> str:
-    def place(match: re.Match[str]) -> str:
-        name = match[1]
-        if name == "index":
-            return str(index)
-        value = item if name == "item" else item.get(name) if isinstance(item, dict) else None
-        return value if isinstance(value, str) else ""
-
-    return _PLACE.sub(place, text)
+    pins = pins_of({"config": config}, descriptor)
+    return [pin.id for pin in pins if pin.side == "exec_output"]
 
 
 def postdominators(

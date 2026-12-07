@@ -19,7 +19,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 _TYPE = re.compile(r"list<(?P<item>[a-z]+)>|map<string,(?P<value>[a-z]+)>|(?P<scalar>[a-z]+)")
-_PLACE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+# A place of a template: `${name}` with an identifier inside.
+TEMPLATE_NAME = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 
 class Secret:
@@ -167,5 +168,5 @@ def render(template: str, lookup: Callable[[str], object]) -> str | Secret:
             return value.reveal()
         return to_text(value)
 
-    text = _PLACE.sub(fill, template)
+    text = TEMPLATE_NAME.sub(fill, template)
     return Secret(text) if secret else text
