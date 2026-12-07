@@ -1,11 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The validation of the graphs of a test case: what the schema of the file cannot say.
+"""The validation of a test case: the schema of `testcase.json`, then what the schema cannot
+say about its graphs.
 
-`validate` takes a `testcase.json` document that already follows its schema, and the node
-descriptors. It gives every problem it finds, each with a stable code, the place and a
-message for the user. It never raises for a problem of the document.
+`check` is the full validation of a document. `validate` is its second part: it takes a
+document that already follows its schema, and the node descriptors. Both give every problem
+they find, each with a stable code, the place and a message for the user. They never raise
+for a problem of the document.
 
 What is checked: node types and versions, the config of each node against the schema of its
 descriptor, pins, edges (ends, kind, one edge for an execution output, one source for a data
@@ -19,10 +21,11 @@ document alone does not hold the file).
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from jsonschema import Draft202012Validator
 
+from alyvix import spec
 from alyvix.flow.pins import (
     SCALAR_TYPES,
     NodePin,
@@ -51,6 +54,24 @@ class Issue:
     graph: str | None = None
     node: str | None = None
     pin: str | None = None
+
+
+def check(document: object) -> list[Issue]:
+    """Every problem of a `testcase.json` document: those of its schema, or, when it follows
+    the schema, those of its graphs."""
+    places = dict.fromkeys(
+        "/".join(str(step) for step in error.absolute_path) or "the whole document"
+        for error in spec.validator_for("testcase.schema.json").iter_errors(document)
+    )
+    if places:
+        return [
+            Issue(
+                "schema_invalid", f"The test case is not written as its format asks, at: {place}."
+            )
+            for place in places
+        ]
+    # The schema says that the document is an object.
+    return validate(cast("Mapping[str, Any]", document), spec.descriptors())
 
 
 def validate(

@@ -143,7 +143,7 @@ flowchart TB
         INTERPRETER["interpreter.py: Interpreter, NodeContext, Observer"]
         VALUES["values.py: convert, to_text, render, Secret"]
         POSTDOM["postdominators.py: postdominators, exec_outputs"]
-        VALIDATION["validation.py: validate, capabilities, Issue"]
+        VALIDATION["validation.py: check, validate, capabilities, Issue"]
         PINS["pins.py: pins_of, parse_type"]
         ERRORS["errors.py: NodeFailure, NodeTimeout, ProgramError, signals"]
     end
@@ -157,7 +157,7 @@ flowchart TB
         PERFNODES["perf.py: custom measures, get measure, assert"]
     end
     OBSERVER["Observer of the caller: measures, debugger, log"]
-    CALLER -->|"validate, before the test case is compiled"| VALIDATION
+    CALLER -->|"check, before the test case is compiled"| VALIDATION
     CALLER -->|"compile_testcase"| PROGRAM
     CALLER -->|"builtin"| BUILTIN
     CALLER -->|"Interpreter.run, request_stop, request_break"| INTERPRETER
@@ -197,9 +197,10 @@ execution of that node. The interpreter knows nothing about measures or debuggin
 when a node ends becomes outputs of the node: this is how a measured node gets its `measure`
 output.*
 
-*Before a test case runs, `validate` checks what the schema of the file cannot say: node types
-and versions, the config of each node against the schema of its descriptor, pins, edges and
-their types, required inputs, literals, names of variables and parameters, recursion. Every
+*Before a test case runs, `check` validates `testcase.json` against its schema and then calls
+`validate`, which checks what the schema cannot say: node types and versions, the config of
+each node against the schema of its descriptor, pins, edges and their types, required inputs,
+literals, names of variables and parameters, recursion. Every
 problem is an `Issue` with a stable code, its place (graph, node, pin) and a message for the
 user. `pins.py` lists the pins of a node from its descriptor and the rules of dynamic pins;
 the editor has the same rules, and both are tested against `alyvix/spec/fixtures/pins`.*
@@ -455,7 +456,12 @@ another-venv/Scripts/python -m pip install dist/alyvix_alpha-*.whl
 alyvix --version
 python -m alyvix --version      # the same command
 alyvix browsers install         # the browser binaries: chromium, or the names that follow
+alyvix validate login.alyvix    # the problems of a test case file, and what it needs to run
 ```
+
+`alyvix validate` ends with the code 0 when the test case can run, 1 when it has problems (one
+line for each: the graph, the node and the pin, the message, the code of the problem) and 2
+when the file cannot be used.
 
 Test case files from Python:
 
@@ -482,7 +488,7 @@ steps, is not written yet):
 from alyvix import flow, nodes, spec
 
 descriptors = spec.descriptors()  # the node descriptors of alyvix/spec/nodes, by node type id
-for issue in flow.validate(case.logic, descriptors):  # an empty list when it can run
+for issue in flow.check(case.logic):  # the schema, then the graphs; empty when it can run
     print(issue.code, issue.graph, issue.node, issue.pin, issue.message)
 print(flow.capabilities(case.logic, descriptors))  # ["browser"]: what the machine needs
 program = flow.compile_testcase(case.logic)  # flow.ProgramError when it cannot be run
@@ -556,7 +562,8 @@ alyvix/                    Python package
   __init__.py              public names and version
   __main__.py              python -m alyvix
   _native.pyi              types of the extension module
-  cli/                     the alyvix command: --version, browsers install
+  cli/                     the alyvix command: --version; a module for each command
+                           (browsers.py, validate.py)
   testcase/                load and save test case files; migrations.py: older formats and nodes
   flow/                    program.py, values.py, interpreter.py, postdominators.py, errors.py:
                            running the graphs; pins.py, validation.py: checking them before

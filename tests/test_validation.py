@@ -1,14 +1,17 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The validation of the graphs of a test case: every problem has its code and its place."""
+"""The validation of a test case: every problem has its code and its place."""
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 from specs import FIXTURES, load_json, node_descriptors
 
-from alyvix.flow.validation import Issue, capabilities, validate
+from alyvix import testcase
+from alyvix.cli import main
+from alyvix.flow.validation import Issue, capabilities, check, validate
 
 DESCRIPTORS = node_descriptors()
 
@@ -391,3 +394,72 @@ def test_the_message_names_the_types_a_limited_type_variable_may_take() -> None:
         "A value of type string cannot go into an input of type integer or float or duration.",
         "The value of this input is not of its type, integer or float or duration.",
     ]
+
+
+def minimal() -> dict[str, Any]:
+    document: dict[str, Any] = load_json(FIXTURES / "testcases" / "minimal" / "testcase.json")
+    return document
+
+
+def test_the_full_check_reports_a_document_that_breaks_its_schema_once_for_each_place() -> None:
+    document = minimal()
+    document["variables"] = [{"name": "1st", "type": "integer"}, {"name": "ok"}]
+    del document["graphs"]["exit"]
+    assert [(issue.code, issue.message) for issue in check(document)] == [
+        (
+            "schema_invalid",
+            "The test case is not written as its format asks, at: variables/0/name.",
+        ),
+        ("schema_invalid", "The test case is not written as its format asks, at: variables/1."),
+        ("schema_invalid", "The test case is not written as its format asks, at: graphs."),
+    ]
+    assert [issue.code for issue in check([])] == ["schema_invalid"]
+
+
+def test_the_full_check_goes_on_to_the_graphs_of_a_document_that_follows_its_schema() -> None:
+    document = minimal()
+    assert check(document) == []
+    document["graphs"]["main"]["nodes"].append({"id": "a", "type": "util.log"})
+    assert [(issue.code, issue.node, issue.pin) for issue in check(document)] == [
+        ("input_missing", "a", "message")
+    ]
+
+
+def test_the_validate_command_says_that_a_test_case_can_run(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["validate", str(FIXTURES / "archives" / "minimal.alyvix")]) == 0
+    assert capsys.readouterr().out == "The test case is valid.\n"
+    assert main(["validate", str(FIXTURES / "archives" / "portal_login.alyvix")]) == 0
+    assert capsys.readouterr().out == "The test case is valid. It needs: browser.\n"
+
+
+def test_the_validate_command_lists_the_problems(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    document = minimal()
+    document["graphs"]["main"]["nodes"].append({"id": "a", "type": "util.log"})
+    document["graphs"]["fail"]["nodes"].append({"id": "b", "type": "nope.nothing"})
+    path = tmp_path / "broken.alyvix"
+    testcase.save(testcase.new(document), path)
+    assert main(["validate", str(path)]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "main / a / message: This input needs a value or an edge. [input_missing]",
+        "fail / b: This program does not know the node type 'nope.nothing'. [node_type_unknown]",
+        "Problems found: 2.",
+    ]
+
+
+def test_the_validate_command_refuses_a_file_it_cannot_use(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["validate", str(tmp_path / "missing.alyvix")]) == 2
+    assert capsys.readouterr().err == "The file does not exist.\n"
+    assert main(["validate", str(tmp_path)]) == 2
+    assert capsys.readouterr().err == "The file could not be read.\n"
+    report = FIXTURES / "archives" / "portal_login_timeout.report.alyvix"
+    assert main(["validate", str(report)]) == 2
+    assert capsys.readouterr() == (
+        "",
+        "The file cannot be used: this file is a report, not a test case.\n",
+    )

@@ -14,7 +14,7 @@ from alyvix.flow.interpreter import (
     RunResult,
 )
 from alyvix.flow.program import Graph, Pin, Program, compile_testcase
-from alyvix.flow.validation import Issue, capabilities, validate
+from alyvix.flow.validation import Issue, capabilities, check, validate
 from alyvix.flow.values import Secret, TypeMismatch, convert, render, to_text
 
 __all__ = [
@@ -35,6 +35,7 @@ __all__ = [
     "Secret",
     "TypeMismatch",
     "capabilities",
+    "check",
     "compile_testcase",
     "convert",
     "render",
