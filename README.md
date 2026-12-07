@@ -332,6 +332,7 @@ flowchart LR
     CALLER["Caller: writes the report files"]
     HOST["Host of the run: editor or server, while the run goes on"]
     INTERPRETER -->|"start and end of the run, of a graph, of a node; not_executed, variable_changed, log"| RECORDER
+    INTERPRETER -->|"what a node says of itself: node_timed, node_attribute, node_detail"| RECORDER
     RECORDER -->|"the measure of a node that ended, as its measure output"| INTERPRETER
     PERFNODES -->|"end_scope, measure_of, note_status"| RECORDER
     UTILNODES -->|"set_output"| RECORDER
@@ -380,15 +381,19 @@ flowchart TB
   spans directly inside it (`sum_of_children`).*
 - *A node reported as not executed is a span without times. A group or a call that was not
   reached is `not_executed` too and holds the spans of its nodes.*
+- *A `detail` span is a named measure inside a node, for now a watched request. It has only the
+  limits it was given, and its status counts for the node as the status of any span inside.*
 - *The status of the run span is the exit of the run: `ok`, `warning`, `critical` or `failed`.*
 
 ```mermaid
 flowchart TB
     NODES["nodes/web.py: the web nodes"]
+    WATCH["nodes/perf.py: perf.watch_request"]
     subgraph web ["alyvix.web"]
         ACTIONS["actions.py: one function for each web node"]
         LOCATORS["locators.py: resolve, describe"]
         SESSION["session.py: WebSession, BrowserSettings, Timing"]
+        DETAILS["details.py: page, network, watched, Watch"]
         SCRIPT["timing.js: the script added to every page"]
         ERRORS["errors.py: WebFailure, WebTimeout"]
         BROWSERS["browsers.py: data_dir, browsers_dir, install"]
@@ -400,6 +405,10 @@ flowchart TB
     ACTIONS -->|"timed: run on the current page and measure"| SESSION
     ACTIONS -->|"resolve: the locator of the test case, in the current page"| LOCATORS
     ACTIONS -->|"requests: the HTTP client of web.request"| SESSION
+    WATCH -->|"watch_request: a name, a URL pattern, a method, limits"| ACTIONS
+    ACTIONS -->|"watch: kept for the rest of the run"| SESSION
+    SESSION -->|"what end() and the request events gave, by detail level"| DETAILS
+    LIBRARY -->|"requestfinished events"| SESSION
     LOCATORS -->|"get_by_role, get_by_text, locator, filter, nth, content_frame"| LIBRARY
     SESSION -->|"add_init_script, for every page and frame"| SCRIPT
     SESSION -->|"launch, new_context, page calls"| LIBRARY
@@ -414,9 +423,11 @@ flowchart TB
 one `WebSession`: one browser and one context, started when a step first needs a page; a page
 that opens (a new tab, a pop-up) becomes the current page. Each web node calls one function of
 `actions.py`, which finds its elements with `locators.resolve` (the locator JSON of the test
-case: strategies, filters, frames) inside `WebSession.timed`. `web.request` uses an HTTP client
-of the session, apart from the browser and its cookies; `web.emulate` changes the settings of
-the context, so it works only before the browser starts. The browser starts with its sandbox,
+case: strategies, filters, frames) inside `WebSession.timed`. `timed` also gives the details of
+the detail level of the node (`details.py`, from the answer of `timing.js` and from the request
+events of the library) and the requests that a `perf.watch_request` named. `web.request` uses
+an HTTP client of the session, apart from the browser and its cookies; `web.emulate` changes the
+settings of the context, so it works only before the browser starts. The browser starts with its sandbox,
 and without it only where the sandbox cannot start, which the log of the run says. The browser
 binaries are in the data folder of the user (`alyvix-alpha/browsers` under the application data
 folder of the platform, or under `ALYVIX_DATA_DIR`), so every environment on the machine shares
@@ -428,14 +439,15 @@ sequenceDiagram
     participant S as WebSession.timed
     participant P as Page with timing.js
     participant R as SpanRecorder
-    N->>S: action, the event the navigation waits for
-    S->>P: start(): keep the time of now, give the time origin of the document
+    N->>S: action, the event the navigation waits for, the detail_level of the node
+    S->>P: start(): keep the time of now, empty the buffer, give the time origin of the document
     S->>P: the action (goto, click, ...) with the timeout of the node
     alt the action ends in time
-        S->>P: end(origin, until)
-        P-->>S: time since start(), or the navigation timing of the new document
-        S-->>N: Timing: wall_ms, browser_ms, navigated
-        N->>R: NodeContext.timed(browser_ms), through the observer
+        S->>P: end(origin, until, level)
+        P-->>S: time since start(), or the navigation timing of the new document, and the details of the level
+        S->>S: the requests that ended: counts and sizes by type, watched requests
+        S-->>N: Timing: wall_ms, browser_ms, navigated, details, watched
+        N->>R: NodeContext.timed, attribute for each detail, detail for each watched request
     else the library reports a timeout or an error
         S-->>N: WebTimeout or WebFailure, details only in the log of the program
     end
@@ -449,6 +461,22 @@ waited for (`domContentLoadedEventEnd` or `loadEventEnd`), or up to now for anot
 recorder uses this measure when `settings.measures.timing_source` is `browser`; the time on the
 clock of the program (`wall_us`) is always stored too. A page cannot replace the timing object,
 and an answer that is not a sane number is dropped: the span then has the wall time.*
+
+The detail level of a web node is the `detail` of its measure, else
+`settings.measures.default_detail` of the test case (`none` when its measure is switched off).
+Each level adds small named numbers to the `attributes` of the span of the node; times are in
+milliseconds, from the start of the new document or, for a step in one document, of the step:
+
+| Level | Attributes |
+| --- | --- |
+| `none`, `basic` | Nothing more than the measure. |
+| `web_vitals` | After a navigation: `ttfb_ms`, `fcp_ms`, `lcp_ms`, `dom_content_loaded_ms`, `load_ms` (each when it happened before the step ended). Always: `cls` (layout shifts without a recent input), `inp_ms` (the longest interaction, when there was one). |
+| `network` | After a navigation: `dns_ms`, `connect_ms`, `tls_ms`, `request_ms`, `response_ms` of the document. Always: `requests`, `transfer_bytes`, and `requests.<type>`, `transfer_bytes.<type>` for each resource type of the requests that ended. |
+| `full` | `mark.<name>` (when the page made the mark) and `measure.<name>` (its duration) for at most 50 user timing marks and 50 measures of the page, `long_tasks`, `long_tasks_ms`, `long_animation_frames`, `long_animation_frames_ms`, `js_heap_bytes` (Chromium). |
+
+A request named with `perf.watch_request` (a URL pattern where `*` is any text, and a method) is
+a `detail` span with that name and its limits, inside the node during which the request ended,
+whatever the detail level. The list of all the requests is never stored in spans.
 
 ```mermaid
 flowchart LR
@@ -698,8 +726,8 @@ print(found.run["exit"], [span["name"] for span in found.spans])
 ```
 
 Today the node types of `alyvix/spec/nodes/flow.json`, `data.json`, `util.json`, `perf.json` and
-`web.json` have an implementation, except `perf.watch_request`; a node of another type (vision,
-code) fails with `node_not_supported` when the flow reaches it. The implementation of a node type
+`web.json` have an implementation; a node of another type (vision, code) fails with
+`node_not_supported` when the flow reaches it. The implementation of a node type
 is a function that takes a `flow.NodeContext`:
 
 ```python
@@ -724,7 +752,7 @@ alyvix/                    Python package
                            text.py, util.py, perf.py, web.py
   perf/                    recorder.py: the spans, values and log lines of a run
   web/                     session.py, actions.py, locators.py, errors.py, browsers.py,
-                           timing.js: the browser
+                           details.py, timing.js: the browser
   session/                 runner.py: one run of a test case; protocol.py, server.py: the
                            protocol of a host program
   spec/                    the file formats, see alyvix/spec/README.md; inside the package

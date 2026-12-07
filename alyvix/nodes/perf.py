@@ -1,15 +1,17 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Measure nodes: custom measures, reading a measure, comparing it with limits.
+"""Measure nodes: custom measures, reading a measure, comparing it with limits, watching
+requests of the browser.
 
-They work with the recorder of the run (`alyvix.perf.SpanRecorder`): a run without one cannot
-use them.
+They work with the recorder of the run (`alyvix.perf.SpanRecorder`), and `perf.watch_request`
+with its browser: a run without them cannot use them.
 """
 
 from alyvix.flow import NodeContext, NodeFailure
 from alyvix.nodes.registry import Registry
 from alyvix.perf import SpanRecorder
+from alyvix.web import WebSession, actions
 
 NODES = Registry()
 
@@ -73,3 +75,25 @@ def assert_(ctx: NodeContext) -> str:
         ctx.service(SpanRecorder).note_status(ctx.position, status)
     ctx.set_output("status", status)
     return "then"
+
+
+@NODES.node("perf.watch_request")
+def watch_request(ctx: NodeContext) -> str:
+    # The watch is kept by the browser of the run; the browser does not start for it.
+    actions.watch_request(
+        ctx.service(WebSession),
+        ctx.typed("name", str),
+        ctx.typed("url_pattern", str),
+        method=ctx.typed("method", str),
+        warning_ms=_milliseconds(ctx, "warning_ms"),
+        critical_ms=_milliseconds(ctx, "critical_ms"),
+    )
+    return "then"
+
+
+def _milliseconds(ctx: NodeContext, pin: str) -> float | None:
+    """An optional limit; the type of the pin makes it a float."""
+    value = ctx.input(pin, None)
+    if value is not None and not isinstance(value, float):
+        raise NodeFailure("type_mismatch", f"The input '{pin}' has a value of the wrong type.")
+    return value

@@ -28,12 +28,28 @@ def _timeout_ms(ctx: NodeContext) -> float:
 
 
 def _measured(ctx: NodeContext, timing: Timing | None) -> None:
-    if timing is not None and timing.browser_ms is not None:
+    """Report the measure of the step, the details of its level and its watched requests."""
+    if timing is None:
+        return
+    if timing.browser_ms is not None:
         ctx.timed(timing.browser_ms)
+    for name, value in timing.details.items():
+        ctx.attribute(name, value)
+    for request in timing.watched:
+        ctx.detail(
+            request.name,
+            request.started_at,
+            request.duration_ms,
+            warning_ms=request.warning_ms,
+            critical_ms=request.critical_ms,
+        )
 
 
 def _session(ctx: NodeContext) -> WebSession:
-    return ctx.service(WebSession)
+    """The browser of the run, set to the detail level of this node."""
+    session = ctx.service(WebSession)
+    session.detail_level = ctx.detail_level
+    return session
 
 
 def _locator(ctx: NodeContext, pin: str = "locator") -> dict[str, Any]:

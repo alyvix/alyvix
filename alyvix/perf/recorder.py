@@ -11,6 +11,8 @@ The tree of spans:
 - a `node` span for a node whose type is measurable, unless its measure is switched off; for
   `flow.call_function` the span has the kind `function_call` and holds the spans of the
   function;
+- a `detail` span inside a node span for a named measure that the node took inside itself
+  (a watched request);
 - a node that the interpreter reports as not executed gets a span without times.
 
 The status of a span that holds others is `failed` when something inside failed and the
@@ -294,6 +296,47 @@ class SpanRecorder(Observer):
         span = self._nodes.get((position.call_stack, position.node))
         if span is not None:
             span.record.setdefault("attributes", {})[name] = value
+
+    def node_detail(
+        self,
+        position: Position,
+        name: str,
+        started_at: datetime,
+        duration_ms: float,
+        warning_ms: float | None,
+        critical_ms: float | None,
+    ) -> None:
+        """A `detail` span inside the span of the node, with only the limits it was given.
+        Its status counts for the node as the status of any span inside."""
+        node = self._nodes.get((position.call_stack, position.node))
+        if node is None or not math.isfinite(duration_ms):
+            return
+        offset = (started_at - self.started_at).total_seconds() * 1_000_000
+        duration = max(0, round(duration_ms * 1000))
+        record: Record = {
+            "span_id": self._next_id,
+            "parent_span_id": node.record["span_id"],
+            "kind": "detail",
+            "ref": {**node.record["ref"], "detail": name},
+            "name": name,
+            "iteration": list(node.record["iteration"]),
+            "start_offset_us": max(0, round(offset)),
+        }
+        self._next_id += 1
+        self._send("span.started", dict(record))
+        status = "ok"
+        if critical_ms is not None and duration_ms > critical_ms:
+            status = "critical"
+        elif warning_ms is not None and duration_ms > warning_ms:
+            status = "warning"
+        record.update(
+            wall_us=duration, duration_us=duration, timing_source="browser", status=status
+        )
+        for limit, value in (("warning_ms", warning_ms), ("critical_ms", critical_ms)):
+            if value is not None:
+                record[limit] = value
+        self._publish(record)
+        node.worst = max(node.worst, _STATUSES.index(status))
 
     def runtime_log(self, level: str, message: str) -> None:
         """A line of the run log that the program writes, not a node of the user."""

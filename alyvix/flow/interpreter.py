@@ -18,6 +18,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Final, Literal
 
 from alyvix.flow.errors import (
@@ -115,6 +116,18 @@ class Observer:
     def node_attribute(self, position: Position, name: str, value: str | float | bool) -> None:
         """The node that runs says something small about itself: the URL it opens, the text
         it read."""
+
+    def node_detail(
+        self,
+        position: Position,
+        name: str,
+        started_at: datetime,
+        duration_ms: float,
+        warning_ms: float | None,
+        critical_ms: float | None,
+    ) -> None:
+        """The node that runs took a named measure inside itself, on the clock of the
+        browser (a watched request), with limits of its own."""
 
 
 @dataclass(frozen=True)
@@ -772,6 +785,31 @@ class NodeContext:
     def attribute(self, name: str, value: str | float | bool) -> None:
         """Say something small about this node, for the report of the run."""
         self._run._observer.node_attribute(self.position, name, value)
+
+    def detail(
+        self,
+        name: str,
+        started_at: datetime,
+        duration_ms: float,
+        *,
+        warning_ms: float | None = None,
+        critical_ms: float | None = None,
+    ) -> None:
+        """Say that a named measure was taken inside this node, for the report of the run."""
+        self._run._observer.node_detail(
+            self.position, name, started_at, duration_ms, warning_ms, critical_ms
+        )
+
+    @property
+    def detail_level(self) -> str:
+        """How much this node collects about itself: the detail level of its measure, else
+        the default of the test case. `none` when its measure is switched off."""
+        measure = self._node.measure or {}
+        if measure.get("enabled") is False:
+            return "none"
+        return str(
+            measure.get("detail", self._run._program.measures.get("default_detail", "basic"))
+        )
 
 
 def _interruption(kind: str) -> NodeFailure:

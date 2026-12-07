@@ -13,6 +13,7 @@ import binascii
 import hashlib
 import hmac
 import logging
+import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -23,6 +24,7 @@ from playwright.sync_api import Dialog, Error, Locator, Page, expect
 from playwright.sync_api import TimeoutError as LibraryTimeout
 
 from alyvix.flow import Secret
+from alyvix.web.details import Watch
 from alyvix.web.errors import WebFailure, WebTimeout
 from alyvix.web.locators import resolve
 from alyvix.web.session import Timing, WebSession
@@ -182,16 +184,19 @@ def _url_key(url: str) -> str:
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, parts.query, ""))
 
 
+def _url_pattern(pattern: str) -> Callable[[str], bool]:
+    """True for the URLs that a pattern takes. A `*` stands for any text; the hash and a
+    final slash are not compared."""
+    wanted = re.compile(".*".join(re.escape(part) for part in _url_key(pattern).split("*")))
+    return lambda url: wanted.fullmatch(_url_key(url)) is not None
+
+
 def expect_url(session: WebSession, url: str, *, timeout_ms: float) -> Timing:
     """Wait until the current page is at a URL. In `url`, a `*` stands for any text; the
     hash and a final slash are not compared."""
     if not url:
         raise WebFailure("url_empty", "The step has no address to wait for.")
-    wanted = re.compile(".*".join(re.escape(part) for part in _url_key(url).split("*")))
-
-    def reached(current: str) -> bool:
-        return wanted.fullmatch(_url_key(current)) is not None
-
+    reached = _url_pattern(url)
     try:
         _, timing = session.timed(
             lambda page: page.wait_for_url(
@@ -773,6 +778,32 @@ def dialog(
             _LOG.info("a dialog could not be answered: %s", error.message)
 
     session.timed(lambda page: page.once("dialog", answer))
+
+
+def watch_request(
+    session: WebSession,
+    name: str,
+    url_pattern: str,
+    *,
+    method: str = "any",
+    warning_ms: float | None = None,
+    critical_ms: float | None = None,
+) -> None:
+    """From now on, the requests of the browser whose URL matches `url_pattern` (as in
+    `expect_url`) and whose method is `method` are a detail named `name` of the step during
+    which they end, with these limits."""
+    if not name:
+        raise WebFailure("name_empty", "The watched request has no name.")
+    if not url_pattern:
+        raise WebFailure("url_empty", "The watched request has no URL pattern.")
+    if method != "any" and method not in _METHODS:
+        raise WebFailure(
+            "method_invalid", f"The method must be any or one of {', '.join(_METHODS)}."
+        )
+    for limit in (warning_ms, critical_ms):
+        if limit is not None and not (math.isfinite(limit) and limit >= 0):
+            raise WebFailure("limit_invalid", "A limit must be a number of zero or more.")
+    session.watch(Watch(name, _url_pattern(url_pattern), method, warning_ms, critical_ms))
 
 
 # HTTP and codes ----------------------------------------------------------------------------
