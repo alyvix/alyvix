@@ -16,6 +16,8 @@ from alyvix import flow, perf
 from alyvix.flow.code import CodeInvalid, Declared, measures_in, parse, signature
 
 ORDER = """
+import time
+
 from alyvix import node, perf
 
 @node
@@ -23,7 +25,8 @@ def run(ctx, order_id: str, retries: int = 2) -> {"total": float, "currency": st
     ctx.log(f"order {order_id}, {retries} retries")
     with perf.measure("search order", warning_ms=0):
         with perf.measure("open order"):
-            pass
+            # Longer than one tick of the clock, so the limit of 0 is passed on every system.
+            time.sleep(0.05)
     return {"total": 12, "currency": "EUR"}
 """
 ORDER_PINS: dict[str, Any] = {
