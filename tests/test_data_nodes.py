@@ -559,6 +559,8 @@ def test_every_node_type_that_runs_has_an_implementation() -> None:
         for descriptor in load_json(NODES / name)["nodes"]
         if not descriptor.get("editor_only", False)
     } - {"perf.watch_request"}
+    # The first web node shows the way from a node to the browser; the others are not written.
+    expected.add("web.goto")
     implemented = set(builtin())
     assert sorted(expected - implemented) == []
     # And nothing is implemented that the editor never puts in a test case.

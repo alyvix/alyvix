@@ -22,6 +22,7 @@ flowchart TB
         FLOW["alyvix.flow: program, values, interpreter"]
         NODES["alyvix.nodes: implementations of the node types"]
         PERF["alyvix.perf: span recorder"]
+        WEB["alyvix.web: browser session, actions, browser binaries"]
         NATIVE["alyvix._native: extension module"]
     end
     subgraph rust ["Cargo workspace: native/"]
@@ -30,7 +31,12 @@ flowchart TB
         IMGSTORE["alyvix-imgstore: screenshot store codec"]
     end
     SERVER["Alyvix server (other repository)"]
+    LIBRARY["Browser library (Playwright) and its browsers"]
     CLI -->|"reads the version"| INIT
+    CLI -->|"browsers.install"| WEB
+    NODES -->|"WebSession, actions"| WEB
+    WEB -->|"NodeFailure, NodeTimeout"| FLOW
+    WEB -->|"starts the browser, runs the actions"| LIBRARY
     INIT -->|"imports"| NATIVE
     TESTCASE -->|"Archive: read, seal, to_bytes"| NATIVE
     FLOW -->|"JSON types of testcase.json"| TESTCASE
@@ -322,6 +328,66 @@ flowchart TB
 - *The status of the run span is the exit of the run: `ok`, `warning`, `critical` or `failed`.*
 
 ```mermaid
+flowchart TB
+    NODES["nodes/web.py: the web nodes"]
+    subgraph web ["alyvix.web"]
+        ACTIONS["actions.py: goto"]
+        SESSION["session.py: WebSession, BrowserSettings, Timing"]
+        SCRIPT["timing.js: the script added to every page"]
+        ERRORS["errors.py: WebFailure, WebTimeout"]
+        BROWSERS["browsers.py: data_dir, browsers_dir, install"]
+    end
+    CLI["cli: alyvix browsers install"]
+    LIBRARY["Browser library (Playwright)"]
+    FOLDER[("Data folder of the user: browsers/")]
+    NODES -->|"an action, with the time that is left to the node"| ACTIONS
+    ACTIONS -->|"timed: run on the current page and measure"| SESSION
+    SESSION -->|"add_init_script, for every page and frame"| SCRIPT
+    SESSION -->|"launch, new_context, page calls"| LIBRARY
+    SESSION -->|"raises, with a message for the user"| ERRORS
+    SESSION -->|"use_browsers_dir, before the library starts"| BROWSERS
+    CLI -->|"install"| BROWSERS
+    BROWSERS -->|"runs the installer of the library with this Python"| LIBRARY
+    LIBRARY -->|"reads and writes the browser binaries"| FOLDER
+```
+
+*The web layer. `alyvix.web` is the only package that imports the browser library. A run has
+one `WebSession`: one browser and one context, started when a step first needs a page; a page
+that opens (a new tab, a pop-up) becomes the current page. The browser starts with its sandbox,
+and without it only where the sandbox cannot start, which the log of the run says. The browser
+binaries are in the data folder of the user (`alyvix-alpha/browsers` under the application data
+folder of the platform, or under `ALYVIX_DATA_DIR`), so every environment on the machine shares
+them.*
+
+```mermaid
+sequenceDiagram
+    participant N as Node web.goto
+    participant S as WebSession.timed
+    participant P as Page with timing.js
+    participant R as SpanRecorder
+    N->>S: action, the event the navigation waits for
+    S->>P: start(): keep the time of now, give the time origin of the document
+    S->>P: the action (goto, click, ...) with the timeout of the node
+    alt the action ends in time
+        S->>P: end(origin, until)
+        P-->>S: time since start(), or the navigation timing of the new document
+        S-->>N: Timing: wall_ms, browser_ms, navigated
+        N->>R: NodeContext.timed(browser_ms), through the observer
+    else the library reports a timeout or an error
+        S-->>N: WebTimeout or WebFailure, details only in the log of the program
+    end
+    R->>R: the span of the node ends: duration on the clock of the browser, or on the wall clock
+```
+
+*How a step in the browser is measured. When the action stays in one document, the measure is
+the time between `start()` and `end()` on the clock of the page. When it ends in a new
+document, the measure is the navigation timing of that document, up to the event the action
+waited for (`domContentLoadedEventEnd` or `loadEventEnd`), or up to now for another wait. The
+recorder uses this measure when `settings.measures.timing_source` is `browser`; the time on the
+clock of the program (`wall_us`) is always stored too. A page cannot replace the timing object,
+and an answer that is not a sane number is dropped: the span then has the wall time.*
+
+```mermaid
 flowchart LR
     SRC["Sources: alyvix/ and native/"]
     MATURIN["maturin (build backend)"]
@@ -347,6 +413,9 @@ extension module uses the stable ABI.*
 - A C compiler (the build tools of Visual Studio on Windows, `gcc` or `clang` elsewhere): the
   WebP encoder, libwebp, is compiled from the sources that its crate brings
 - pip 25.1 or newer (for dependency groups)
+- For the web steps and their tests: the browser binaries, installed once for each user with
+  `alyvix browsers install` (on Linux `alyvix browsers install --with-deps` also installs the
+  system packages that the browser needs)
 
 ### Installation for development
 
@@ -372,6 +441,7 @@ another-venv/Scripts/python -m pip install dist/alyvix_alpha-*.whl
 ```sh
 alyvix --version
 python -m alyvix --version      # the same command
+alyvix browsers install         # the browser binaries: chromium, or the names that follow
 ```
 
 Test case files from Python:
@@ -429,9 +499,32 @@ for span in recorder.spans:  # the lines of spans.jsonl
     print(span["kind"], span["name"], span["status"], span.get("duration_us"))
 ```
 
+With a browser (the web nodes need the session; `headless=False` opens a window):
+
+```python
+from alyvix import web
+
+session = web.WebSession(
+    web.BrowserSettings.of_testcase(case.logic["settings"]["browser"], headless=True),
+    log=recorder.runtime_log,
+)
+run = flow.Interpreter(
+    program,
+    descriptors,
+    nodes.builtin(),
+    observer=recorder,
+    services={perf.SpanRecorder: recorder, web.WebSession: session},
+)
+try:
+    run.run()
+finally:
+    session.close()
+print(session.info())  # None when no step needed the browser
+```
+
 Today the node types of `spec/nodes/flow.json`, `data.json`, `util.json` and `perf.json` have
-an implementation, except `perf.watch_request`; a node of another type (web, vision, code) fails
-with `node_not_supported` when the flow reaches it. The implementation of a node type is a
+an implementation, except `perf.watch_request`, and of the web nodes only `web.goto`; a node of
+another type (web, vision, code) fails with `node_not_supported` when the flow reaches it. The implementation of a node type is a
 function that takes a `flow.NodeContext`:
 
 ```python
@@ -446,13 +539,14 @@ alyvix/                    Python package
   __init__.py              public names and version
   __main__.py              python -m alyvix
   _native.pyi              types of the extension module
-  cli/                     the alyvix command
+  cli/                     the alyvix command: --version, browsers install
   testcase/                load and save test case files; migrations.py: older formats and nodes
   flow/                    program.py, values.py, interpreter.py, postdominators.py, errors.py:
                            running the graphs
   nodes/                   implementations of the node types: flow.py, data.py, numbers.py,
-                           text.py, util.py, perf.py
+                           text.py, util.py, perf.py, web.py
   perf/                    recorder.py: the spans, values and log lines of a run
+  web/                     session.py, actions.py, errors.py, browsers.py, timing.js: the browser
 native/                    Cargo workspace
   crates/alyvix-format     test case and report archives (also used by the server)
   crates/alyvix-imgstore   screenshot store codec (also used by the server)
@@ -483,8 +577,12 @@ All commands run from the repository root, inside the development environment.
 | Rust tests | `cargo test --manifest-path native/Cargo.toml --locked` |
 | Rust licenses and advisories | `cargo deny --manifest-path native/Cargo.toml check` |
 
-The continuous integration runs the same commands on Windows and Linux. It also builds a wheel,
-installs it alone in a new virtual environment and starts the command line from there.
+The web tests (`tests/test_web_session.py`) start a real headless browser against a small
+server on the same machine; they fail when the browser binaries are not installed.
+
+The continuous integration runs the same commands on Windows and Linux, after it installed the
+browser with `alyvix browsers install`. It also builds a wheel, installs it alone in a new
+virtual environment and starts the command line from there.
 
 ## License
 

@@ -108,6 +108,14 @@ class Observer:
     def log(self, position: Position, level: str, message: str) -> None:
         """A line of the run log, written by a node."""
 
+    def node_timed(self, position: Position, duration_ms: float) -> None:
+        """The node that runs measured itself on a clock of its own (the clock of the
+        browser)."""
+
+    def node_attribute(self, position: Position, name: str, value: str | float | bool) -> None:
+        """The node that runs says something small about itself: the URL it opens, the text
+        it read."""
+
 
 @dataclass(frozen=True)
 class RunResult:
@@ -755,6 +763,15 @@ class NodeContext:
 
     def log(self, level: str, message: str) -> None:
         self._run._observer.log(self.position, level, message)
+
+    def timed(self, duration_ms: float) -> None:
+        """Say how long this node took on a clock of its own. A recorder of measures may
+        use it in place of the time it took itself."""
+        self._run._observer.node_timed(self.position, duration_ms)
+
+    def attribute(self, name: str, value: str | float | bool) -> None:
+        """Say something small about this node, for the report of the run."""
+        self._run._observer.node_attribute(self.position, name, value)
 
 
 def _interruption(kind: str) -> NodeFailure:

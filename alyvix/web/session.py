@@ -1,0 +1,295 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""The browser of a run: one browser, one context, the pages of the context.
+
+The browser starts when a step first needs it. Every page gets the timing script before its
+own scripts run, and `WebSession.timed` measures an action on the clock of the browser.
+"""
+
+import logging
+import math
+import re
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from importlib import resources
+from typing import Any, Final, Literal, Protocol
+
+from playwright.sync_api import (
+    Browser,
+    BrowserContext,
+    BrowserType,
+    Error,
+    Page,
+    Playwright,
+    sync_playwright,
+)
+from playwright.sync_api import TimeoutError as LibraryTimeout
+
+from alyvix.flow import NodeFailure
+from alyvix.web.browsers import ENGINES, use_browsers_dir
+from alyvix.web.errors import WebFailure, WebTimeout
+
+_LOG = logging.getLogger(__name__)
+
+# The wait of a step that has no timeout of its own.
+DEFAULT_TIMEOUT_MS: Final = 30_000
+_START: Final = "window.__alyvix_timing.start()"
+_END: Final = "([origin, until]) => window.__alyvix_timing.end(origin, until)"
+# What the browser library says when the binaries are not on the machine.
+_NOT_INSTALLED: Final = "Executable doesn't exist"
+_NETWORK_ERROR: Final = re.compile(r"net::(ERR_[A-Z0-9_]+)")
+
+type Log = Callable[[str, str], None]
+
+
+class _Launcher(Protocol):
+    """The part of `BrowserType` that starts a browser."""
+
+    def launch(self, *, headless: bool, chromium_sandbox: bool | None = None) -> Browser: ...
+
+
+@dataclass(frozen=True)
+class BrowserSettings:
+    """How the browser of a run is started."""
+
+    engine: str = "chromium"
+    width: int = 1280
+    height: int = 720
+    device_scale_factor: float = 1.0
+    locale: str = "en-US"
+    timezone: str | None = None
+    color_scheme: Literal["light", "dark"] | None = None
+    headless: bool = True
+
+    @classmethod
+    def of_testcase(cls, browser: Mapping[str, Any], *, headless: bool = True) -> "BrowserSettings":
+        """From `settings.browser` of a test case that follows its schema."""
+        return cls(
+            engine=browser["engine"],
+            width=browser["viewport"]["width"],
+            height=browser["viewport"]["height"],
+            device_scale_factor=float(browser["device_scale_factor"]),
+            locale=browser["locale"],
+            timezone=browser.get("timezone"),
+            color_scheme=browser.get("color_scheme"),
+            headless=headless,
+        )
+
+
+@dataclass(frozen=True)
+class Timing:
+    """How long an action took."""
+
+    # On the clock of the program, around the action.
+    wall_ms: float
+    # On the clock of the browser. None when the page could not say it.
+    browser_ms: float | None
+    # True when the action ended in a new document: the measure is then the navigation
+    # timing of that document.
+    navigated: bool
+
+
+class WebSession:
+    """Use it from one thread only: the thread that runs the test case."""
+
+    def __init__(self, settings: BrowserSettings, *, log: Log | None = None) -> None:
+        """`log` gets the lines for the log of the run, as (level, message)."""
+        if settings.engine not in ENGINES:
+            raise ValueError(f"unknown browser: {settings.engine}")
+        self._settings = settings
+        self._log = log
+        self._library: Playwright | None = None
+        self._browser: Browser | None = None
+        self._context: BrowserContext | None = None
+        self._active: Page | None = None
+        self._sandbox = True
+
+    @property
+    def started(self) -> bool:
+        return self._context is not None
+
+    def start(self) -> BrowserContext:
+        """Start the browser, when it is not running yet."""
+        if self._context is not None:
+            return self._context
+        settings = self._settings
+        use_browsers_dir()
+        try:
+            self._library = sync_playwright().start()
+            launcher: BrowserType = getattr(self._library, settings.engine)
+            self._browser = self._launch(launcher)
+            context = self._browser.new_context(
+                viewport={"width": settings.width, "height": settings.height},
+                device_scale_factor=settings.device_scale_factor,
+                locale=settings.locale,
+                timezone_id=settings.timezone,
+                color_scheme=settings.color_scheme,
+            )
+            context.add_init_script(_timing_script())
+            context.on("page", self._opened)
+        except Error as error:
+            self.close()
+            raise _start_failure(error) from None
+        self._context = context
+        mode = "headless" if settings.headless else "with a window"
+        self._tell("info", f"Browser started: {settings.engine} {self._browser.version}, {mode}.")
+        return context
+
+    def _launch(self, launcher: _Launcher) -> Browser:
+        headless = self._settings.headless
+        if self._settings.engine != "chromium":
+            return launcher.launch(headless=headless)
+        try:
+            return launcher.launch(headless=headless, chromium_sandbox=True)
+        except Error as error:
+            if _NOT_INSTALLED in error.message:
+                raise
+            # Some places do not let the sandbox start: a container with the default system
+            # call filter, a root user.
+            _LOG.warning("the browser did not start with its sandbox: %s", error.message)
+        browser = launcher.launch(headless=headless, chromium_sandbox=False)
+        self._sandbox = False
+        self._tell("warning", "The browser was started without its sandbox.")
+        return browser
+
+    def info(self) -> dict[str, Any] | None:
+        """The browser of the run as `run.json` stores it; None when it never started."""
+        if self._browser is None:
+            return None
+        settings = self._settings
+        return {
+            "engine": settings.engine,
+            "version": self._browser.version,
+            "headless": settings.headless,
+            "viewport": {"width": settings.width, "height": settings.height},
+            "device_scale_factor": settings.device_scale_factor,
+        }
+
+    @property
+    def sandboxed(self) -> bool:
+        """False when the browser had to start without its sandbox."""
+        return self._sandbox
+
+    # Pages -----------------------------------------------------------------------------------
+
+    @property
+    def page(self) -> Page:
+        """The current page. The browser starts when it is not running; a page is opened
+        when there is none."""
+        context = self.start()
+        try:
+            if self._active is None or self._active.is_closed():
+                live = [page for page in context.pages if not page.is_closed()]
+                self._active = live[-1] if live else context.new_page()
+        except Error as error:
+            raise _failure(error) from None
+        return self._active
+
+    def pages(self) -> list[Page]:
+        """The open pages, in the order they were opened."""
+        return [page for page in self.start().pages if not page.is_closed()]
+
+    def activate(self, page: Page) -> None:
+        """Make an open page the current one."""
+        self._active = page
+
+    def _opened(self, page: Page) -> None:
+        # A new tab or window, also one that the page opened: the flow goes on there.
+        self._active = page
+
+    # Timing ----------------------------------------------------------------------------------
+
+    def timed[T](self, action: Callable[[Page], T], *, until: str = "") -> tuple[T, Timing]:
+        """Run an action on the current page and measure it.
+
+        `until` is the event a navigation of the action waits for (`domcontentloaded`,
+        `load`): when the action ends in a new document, the measure is the time of that
+        document until this event. Without it, or for another event, the measure ends when
+        the action is over.
+
+        Raises `WebTimeout` or `WebFailure`.
+        """
+        page = self.page
+        origin = _evaluate(page, _START, None)
+        started = time.monotonic()
+        try:
+            result = action(page)
+        except LibraryTimeout as error:
+            _LOG.info("a step in the browser timed out: %s", error.message)
+            raise WebTimeout(
+                "web_timeout", "The browser did not finish this step in its time."
+            ) from None
+        except Error as error:
+            raise _failure(error) from None
+        wall_ms = (time.monotonic() - started) * 1000
+        # Without the answer of start() nothing says which document the action began in.
+        measure = None if origin is None else _evaluate(page, _END, [origin, until])
+        if isinstance(measure, dict):
+            duration = measure.get("duration_ms")
+            # The answer comes from the page: only a sane number is a measure.
+            if (
+                isinstance(duration, int | float)
+                and not isinstance(duration, bool)
+                and math.isfinite(duration)
+                and duration >= 0
+            ):
+                return result, Timing(wall_ms, float(duration), measure.get("navigated") is True)
+        return result, Timing(wall_ms, None, False)
+
+    # End -------------------------------------------------------------------------------------
+
+    def close(self) -> None:
+        """Close the browser. Safe to call twice, and when the browser never started."""
+        steps: list[Callable[[], None]] = []
+        if self._context is not None:
+            steps.append(self._context.close)
+        if self._browser is not None:
+            steps.append(self._browser.close)
+        if self._library is not None:
+            steps.append(self._library.stop)
+        self._context, self._browser, self._library, self._active = None, None, None, None
+        for step in steps:
+            try:
+                step()
+            except Error as error:
+                # Already gone: there is nothing left to close.
+                _LOG.info("closing the browser: %s", error.message)
+
+    def _tell(self, level: str, message: str) -> None:
+        if self._log is not None:
+            self._log(level, message)
+
+
+def _timing_script() -> str:
+    return resources.files("alyvix.web").joinpath("timing.js").read_text(encoding="utf-8")
+
+
+def _evaluate(page: Page, expression: str, argument: object) -> Any:
+    """What the page answers; None when it cannot answer (closed, or without the script)."""
+    try:
+        return page.evaluate(expression, argument)
+    except Error:
+        return None
+
+
+def _failure(error: Error) -> NodeFailure:
+    """The failure of a step, with a message that says nothing of the browser library."""
+    _LOG.info("a step in the browser failed: %s", error.message)
+    network = _NETWORK_ERROR.search(error.message)
+    if network is not None:
+        return WebFailure("navigation_failed", f"The page could not be opened ({network[1]}).")
+    if "has been closed" in error.message:
+        return WebFailure("browser_closed", "The page or the browser was closed.")
+    return WebFailure("web_error", "The browser could not do this step.")
+
+
+def _start_failure(error: Error) -> NodeFailure:
+    _LOG.error("the browser did not start: %s", error.message)
+    if _NOT_INSTALLED in error.message:
+        return WebFailure(
+            "browser_not_installed",
+            "The browser is not installed. Install it with: alyvix browsers install",
+        )
+    return WebFailure("browser_start_failed", "The browser could not be started.")

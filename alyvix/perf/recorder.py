@@ -59,6 +59,8 @@ class _Open:
     children_browser: bool = True
     # When the last thing inside ended, in microseconds from the start of the run.
     last_end: int | None = None
+    # The measure that the node took on the clock of the browser.
+    browser_us: int | None = None
 
 
 @dataclass
@@ -282,6 +284,27 @@ class SpanRecorder(Observer):
         self.logs.append(record)
         self._send("log", record)
 
+    def node_timed(self, position: Position, duration_ms: float) -> None:
+        span = self._nodes.get((position.call_stack, position.node))
+        if span is not None:
+            span.browser_us = max(0, round(duration_ms * 1000))
+
+    def node_attribute(self, position: Position, name: str, value: str | float | bool) -> None:
+        span = self._nodes.get((position.call_stack, position.node))
+        if span is not None:
+            span.record.setdefault("attributes", {})[name] = value
+
+    def runtime_log(self, level: str, message: str) -> None:
+        """A line of the run log that the program writes, not a node of the user."""
+        record = {
+            "offset_us": self._now(),
+            "source": "runtime",
+            "level": level if level in _LOG_LEVELS else "info",
+            "message": message,
+        }
+        self.logs.append(record)
+        self._send("log", record)
+
     # What the nodes ask ----------------------------------------------------------------------
 
     def set_output(self, position: Position, name: str, value: object) -> None:
@@ -358,6 +381,8 @@ class SpanRecorder(Observer):
         summed = span.settings.get("rollup") == "sum_of_children" and span.children > 0
         record["duration_us"] = span.children_us if summed else record["wall_us"]
         record["timing_source"] = "browser" if summed and span.children_browser else "wall"
+        if span.browser_us is not None and self._program.measures["timing_source"] == "browser":
+            record["duration_us"], record["timing_source"] = span.browser_us, "browser"
         milliseconds = record["duration_us"] / 1000
         if failure is not None:
             status = "timed_out" if failure.timed_out else "failed"
@@ -379,7 +404,7 @@ class SpanRecorder(Observer):
             record["error_code"] = failure.code
             record["error_message"] = failure.message
             if handled:
-                record["attributes"] = {"handled": True}
+                record.setdefault("attributes", {})["handled"] = True
         self._publish(record)
         parent = span.parent
         if parent is not None:
