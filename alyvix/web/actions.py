@@ -344,7 +344,7 @@ def _navigate(
     return timing
 
 
-def _url_key(url: str) -> str:
+def url_key(url: str) -> str:
     """A URL without its hash and without a final slash on its path, as Alyvix 4 compares
     them. The scheme and the host do not depend on the case of their letters."""
     parts = urlsplit(url.strip())
@@ -355,8 +355,8 @@ def _url_key(url: str) -> str:
 def _url_pattern(pattern: str) -> Callable[[str], bool]:
     """True for the URLs that a pattern takes. A `*` stands for any text; the hash and a
     final slash are not compared."""
-    wanted = re.compile(".*".join(re.escape(part) for part in _url_key(pattern).split("*")))
-    return lambda url: wanted.fullmatch(_url_key(url)) is not None
+    wanted = re.compile(".*".join(re.escape(part) for part in url_key(pattern).split("*")))
+    return lambda url: wanted.fullmatch(url_key(url)) is not None
 
 
 def expect_url(session: WebSession, url: str, *, timeout_ms: float) -> Timing:
@@ -456,9 +456,9 @@ def _click_and_follow(target: Locator, options: Mapping[str, Any], timeout_ms: f
 
     page = target.page
     href = target.evaluate(_HREF, timeout=timeout_ms)
-    here = _url_key(page.url)
+    here = url_key(page.url)
     # The answer comes from the page, whose scripts may have changed `URL`.
-    if not isinstance(href, str) or not href or _url_key(href) == here:
+    if not isinstance(href, str) or not href or url_key(href) == here:
         target.click(timeout=left(), **options)
         return
     moved: list[object] = []
@@ -470,7 +470,7 @@ def _click_and_follow(target: Locator, options: Mapping[str, Any], timeout_ms: f
     def navigated(frame: Frame) -> None:
         # A new URL in the same document, as a single page application does it; a change of
         # the hash alone may be the menu.
-        if frame == page.main_frame and _url_key(frame.url) != here:
+        if frame == page.main_frame and url_key(frame.url) != here:
             moved.append(frame)
 
     def opened(popup: Page) -> None:

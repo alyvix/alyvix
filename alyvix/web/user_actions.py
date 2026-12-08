@@ -1,0 +1,722 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""What a user does in the pages of a browser session, for the recorder of test cases.
+
+The actions come from the recorder of the browser library, on its event stream: no window of
+the library opens, and no page script of the library is kept in this repository. This is an
+internal part of the library: its version is pinned, and `tests/test_user_actions.py` fails
+when the function or the shape of its events changes.
+
+The library tells the action and its selector, some of them half a second late, and nothing
+about a navigation that an action caused. A small page script of our own (`user_actions.js`)
+tells the rest: where the element was, whether it hides its text, and that the user ended the
+recording. The navigations come from the events of the pages.
+"""
+
+import json
+import logging
+import sys
+import time
+from collections import deque
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from importlib import resources
+from itertools import pairwise
+from typing import Any, Final
+
+from playwright.sync_api import BrowserContext, Error, Frame, Page
+
+from alyvix.web.actions import url_key
+from alyvix.web.session import WebSession
+
+_LOG = logging.getLogger(__name__)
+
+_BINDING: Final = "__alyvix_recorder"
+_SHOW_BAR: Final = "label => window.__alyvix_recorder_bar && window.__alyvix_recorder_bar(label)"
+# A picture never shows the bar that ends the recording. The library hides its own toolbar.
+_NO_BAR: Final = "x-alyvix-recorder { display: none !important; }"
+# The corner of the document of a frame in the viewport of the frame above it.
+_FRAME_CORNER: Final = """element => {
+    const box = element.getBoundingClientRect();
+    return [box.x + element.clientLeft, box.y + element.clientTop];
+}"""
+# The library keeps a click of the left button and a navigation of the address bar for this
+# time before it tells them, to see whether more clicks or redirects follow.
+_HELD_S: Final = 0.5
+# A navigation is told this long after its last redirect: an action that the library held
+# comes out first when it caused the navigation.
+_NAVIGATION_SETTLE_S: Final = 0.8
+_START_TIMEOUT_MS: Final = 15_000
+_PICTURE_TIMEOUT_MS: Final = 5_000
+# How many targets and page events are remembered: an action is matched within a few events.
+_KEPT: Final = 64
+_NO_PAGE: Final = frozenset({"", "about:blank"})
+_POINTER_EVENTS: Final = frozenset({"click", "auxclick", "contextmenu"})
+# The names of the library for what Alyvix records, and the Alyvix names.
+_NAMES: Final = {
+    "click": "click",
+    "fill": "fill",
+    "press": "press",
+    "check": "check",
+    "uncheck": "uncheck",
+    "select": "select",
+    "navigate": "goto",
+    "openPage": "new_page",
+    "closePage": "close_page",
+    "assertVisible": "assert_visible",
+    "assertText": "assert_text",
+    "assertValue": "assert_value",
+    "assertChecked": "assert_checked",
+    "assertSnapshot": "assert_snapshot",
+}
+# The bits of the key modifiers in an action of the library.
+_MODIFIERS: Final = ((1, "Alt"), (2, "Control"), (4, "Meta"), (8, "Shift"))
+_TEXT_KINDS: Final = frozenset({"text", "label", "placeholder", "alt", "title"})
+_ROLE_OPTIONS: Final = {
+    "checked": "checked",
+    "disabled": "disabled",
+    "selected": "selected",
+    "expanded": "expanded",
+    "pressed": "pressed",
+    "includeHidden": "include_hidden",
+    "level": "level",
+}
+_SYSTEMS: Final = {"win32": "windows", "darwin": "macos"}
+_FONT_RENDERING: Final = {"windows": "directwrite", "linux": "freetype", "macos": "coretext"}
+
+
+@dataclass(frozen=True)
+class Shot:
+    """The page as it was just before an action."""
+
+    png: bytes
+    # The element of the action in the picture, in device pixels: x, y, width, height. None
+    # when the page could not say where it was.
+    rect: tuple[int, int, int, int] | None = None
+
+
+@dataclass(frozen=True)
+class UserAction:
+    """One thing that the user did, or that happened to a page.
+
+    `name` is one of: `click`, `fill`, `press`, `check`, `uncheck`, `select`, `goto` (an
+    address typed by the user), `reached` (a page arrived at an address), `new_page`,
+    `close_page`, `assert_visible`, `assert_text`, `assert_value`, `assert_checked`,
+    `assert_snapshot`.
+    """
+
+    name: str
+    # The element, as a locator of a test case (`common.schema.json#/$defs/locator`).
+    locator: Mapping[str, Any] | None = None
+    # What else the action has: `url`, `text`, `key`, `options`, `button`, `click_count`,
+    # `modifiers`, `position`, `checked`, `substring`.
+    values: Mapping[str, Any] = field(default_factory=dict)
+    # True: the action takes the place of the one before it (more text in the same field).
+    updates: bool = False
+    # True: the text went into a field that hides it. `values` does not have the text.
+    hidden: bool = False
+    shot: Shot | None = None
+
+
+@dataclass
+class _Target:
+    """An element that the page script announced, and the picture taken then."""
+
+    # False while the picture is being taken.
+    ready: bool = False
+    shot: Shot | None = None
+
+
+@dataclass(frozen=True)
+class _PageEvent:
+    """A DOM event that the page script saw before the library made an action of it."""
+
+    # When the message of the page came in: within a few milliseconds of the event.
+    at: float
+    page: Page
+    type: str
+    target: str
+    detail: int
+    key: str
+    hidden: bool
+
+
+@dataclass(frozen=True)
+class _Told:
+    """An event of the recorder of the library, and when it came in."""
+
+    at: float
+    page: Page | None
+    updates: bool
+    data: Mapping[str, Any]
+
+    @property
+    def typed(self) -> bool:
+        """True for an address that the user opened."""
+        return self.data.get("name") == "navigate"
+
+
+@dataclass(frozen=True)
+class _Navigation:
+    """A page that went to an address at the moment `at`, and that has not been told yet."""
+
+    page: Page
+    url: str
+    at: float
+
+
+class _UnknownLocator(Exception):
+    """A locator of the library that the rules below do not know."""
+
+
+class _Wait:
+    """The picture of an action is still being taken."""
+
+
+_WAIT: Final = _Wait()
+
+
+class UserActions:
+    """Watches the pages of a session and tells what the user does, in the order it happened.
+
+    Use it on the thread of the session. The browser library gives events only while the
+    thread waits in it: call `wait` in a loop, and `stop` at the end. An object can start
+    again after a stop, on the same browser.
+    """
+
+    def __init__(
+        self,
+        session: WebSession,
+        tell: Callable[[UserAction], None],
+        *,
+        pictures: bool = True,
+        end_label: str = "Finish recording",
+    ) -> None:
+        self._session = session
+        self._tell = tell
+        self._pictures = pictures
+        self._end_label = end_label
+        self._installed = False
+        self._recording = False
+        self._left = False
+        self._context: BrowserContext | None = None
+        self._watched: set[Page] = set()
+        self._targets: dict[str, _Target] = {}
+        self._events: deque[_PageEvent] = deque(maxlen=_KEPT)
+        self._told: deque[_Told] = deque()
+        self._navigations: list[_Navigation] = []
+        # The address that each page was last told to be at, as a key (`url_key`).
+        self._at: dict[Page, str] = {}
+
+    @property
+    def left(self) -> bool:
+        """True when the user ended the recording in the page, or closed the browser."""
+        return self._left
+
+    def start(self, url: str | None = None) -> None:
+        """Start to watch. With `url`, the current page goes there first, and that is told
+        as a `goto`. A page that does not load does not stop the recording.
+
+        Raises `WebFailure` when the browser cannot start, and the errors of the browser
+        library when the recorder cannot."""
+        context = self._session.start()
+        self._context = context
+        if not self._installed:
+            context.expose_binding(_BINDING, self._from_page)
+            context.add_init_script(_script())
+            context.on("page", self._watch)
+            self._installed = True
+        page = self._session.page
+        self._left = False
+        self._recording = True
+        for open_page in self._session.pages():
+            self._watch(open_page)
+        if url is not None:
+            try:
+                page.goto(url, wait_until="domcontentloaded", timeout=_START_TIMEOUT_MS)
+            except Error as error:
+                _LOG.info("the first page of a recording did not load: %s", error.message)
+            self._tell(UserAction("goto", values={"url": url}, shot=self._picture(page, None)))
+        context._sync(context._impl_obj._start_recording({"language": "jsonl"}, self))
+        self._show_bar(self._end_label)
+
+    def wait(self, milliseconds: float) -> bool:
+        """Let the events of the next `milliseconds` come in and tell what is complete.
+        False when the recording is over: the user left it, or no page is open any more."""
+        page = self._live_page()
+        if page is None:
+            self._left = True
+            return False
+        try:
+            page.wait_for_timeout(milliseconds)
+        except Error as error:
+            # The page closed during the wait; the next call looks for another one.
+            _LOG.debug("a wait of the recording ended early: %s", error.message)
+        self._process(final=False)
+        return not self._left
+
+    def stop(self) -> None:
+        """Stop to watch, and tell what was still held back."""
+        if not self._recording:
+            return
+        context = self._context
+        if context is not None and self._live_page() is not None:
+            try:
+                context._sync(context._impl_obj._stop_recording())
+                self._show_bar(None)
+            except Error as error:
+                _LOG.info("the recorder of a browser did not stop: %s", error.message)
+        self._process(final=True)
+        self._recording = False
+        self._targets.clear()
+        self._events.clear()
+
+    # The sink of the recorder of the library. Its method names are fixed by the library, and
+    # it calls them where no call of the library is allowed: they only take notes.
+
+    def action_added(self, page: Any, data: Any, code: str) -> None:
+        self._note(data, page, code, updates=False)
+
+    def action_updated(self, page: Any, data: Any, code: str) -> None:
+        self._note(data, page, code, updates=True)
+
+    def _note(self, raw: Any, page: Any, code: str, *, updates: bool) -> None:
+        try:
+            data = json.loads(code)
+        except ValueError:
+            _LOG.warning("an action of the recorder could not be read")
+            return
+        if isinstance(data, dict):
+            if isinstance(raw, dict) and data.get("name") == "assertSnapshot":
+                # The line of code leaves the snapshot out.
+                data["ariaSnapshot"] = raw.get("ariaSnapshot")
+            self._told.append(_Told(time.monotonic(), self._page_of(page), updates, data))
+
+    def _page_of(self, impl: Any) -> Page | None:
+        return next((page for page in self._watched if page._impl_obj is impl), None)
+
+    # Pages -----------------------------------------------------------------------------------
+
+    def _watch(self, page: Page) -> None:
+        if page in self._watched:
+            return
+        self._watched.add(page)
+        page.on("framenavigated", lambda frame: self._navigated(page, frame))
+        page.on("close", lambda closed: self._watched.discard(closed))
+        if self._recording:
+            for frame in page.frames:
+                try:
+                    frame.evaluate(_script())
+                except Error as error:
+                    _LOG.debug("a frame did not take the page script: %s", error.message)
+
+    def _navigated(self, page: Page, frame: Frame) -> None:
+        if not self._recording or frame != page.main_frame or frame.url in _NO_PAGE:
+            return
+        self._navigations.append(_Navigation(page, frame.url, time.monotonic()))
+
+    def _live_page(self) -> Page | None:
+        context = self._context
+        if context is None:
+            return None
+        try:
+            return next((page for page in context.pages if not page.is_closed()), None)
+        except Error:
+            return None
+
+    def _show_bar(self, label: str | None) -> None:
+        for page in list(self._watched):
+            try:
+                page.evaluate(_SHOW_BAR, label)
+            except Error as error:
+                _LOG.debug("a page did not change its recording bar: %s", error.message)
+
+    # Messages of the page script -------------------------------------------------------------
+
+    def _from_page(self, source: Mapping[str, Any], message: object) -> str | None:
+        if not self._recording or not isinstance(message, dict):
+            return None
+        kind = message.get("kind")
+        if kind == "hello":
+            return self._end_label
+        if kind == "leave":
+            self._left = True
+        elif kind == "target" and isinstance(message.get("id"), str):
+            self._aim(source["page"], source["frame"], message["id"], message.get("rect"))
+        elif kind == "event" and isinstance(message.get("target"), str):
+            self._events.append(
+                _PageEvent(
+                    time.monotonic(),
+                    source["page"],
+                    str(message.get("event", "")),
+                    message["target"],
+                    int(message.get("detail", 0)),
+                    str(message.get("key", "")),
+                    message.get("hidden") is True,
+                )
+            )
+        return None
+
+    def _aim(self, page: Page, frame: Frame, target_id: str, rect: object) -> None:
+        target = _Target()
+        self._targets[target_id] = target
+        while len(self._targets) > _KEPT:
+            del self._targets[next(iter(self._targets))]
+        if self._pictures:
+            target.shot = self._picture(page, _in_picture(self._session, frame, rect))
+        target.ready = True
+
+    def _picture(self, page: Page, rect: tuple[int, int, int, int] | None) -> Shot | None:
+        if not self._pictures:
+            return None
+        try:
+            return Shot(page.screenshot(style=_NO_BAR, timeout=_PICTURE_TIMEOUT_MS), rect)
+        except Error as error:
+            _LOG.info("a picture of a recorded action could not be taken: %s", error.message)
+            return None
+
+    # From the notes to the actions -----------------------------------------------------------
+
+    def _process(self, *, final: bool) -> None:
+        """Tell the actions and the navigations that are complete, oldest first. `final`:
+        nothing is held back any more."""
+        while self._told:
+            told = self._told[0]
+            event = self._event_of(told.page, told.data)
+            # A page that went away before the action is told first, but not the page whose
+            # address the user typed: that navigation is the action itself.
+            self._arrive(self._happened(told, event), skip=told.page if told.typed else None)
+            action = self._action(told, event, final=final)
+            if isinstance(action, _Wait):
+                return
+            self._told.popleft()
+            if action is None:
+                continue
+            self._tell(action)
+            if told.typed and told.page is not None:
+                # The page that arrives at the typed address is told next, also when it was
+                # at that address before.
+                self._at.pop(told.page, None)
+                self._arrive(time.monotonic(), only=told.page)
+        settled = time.monotonic() - (0.0 if final else _NAVIGATION_SETTLE_S)
+        self._arrive(settled, settled=True)
+
+    @staticmethod
+    def _happened(told: _Told, event: _PageEvent | None) -> float:
+        """When the user did an action. The page says it for the actions it saw; of the
+        others, the library holds some back."""
+        if event is not None:
+            return event.at
+        held = told.typed or (
+            told.data.get("name") == "click" and told.data.get("button") == "left"
+        )
+        return told.at - _HELD_S if held else told.at
+
+    def _arrive(
+        self,
+        moment: float,
+        *,
+        skip: Page | None = None,
+        only: Page | None = None,
+        settled: bool = False,
+    ) -> None:
+        """Tell where the pages arrived with the navigations up to `moment`. The navigations
+        of one page are one arrival, at the last address: no action was between them.
+        `settled`: a page that navigated after `moment` too is still on its way."""
+        moving = {step.page for step in self._navigations if settled and step.at > moment}
+        arrived: dict[Page, str] = {}
+        kept: list[_Navigation] = []
+        for step in self._navigations:
+            takes = step.page is not skip and (only is None or step.page is only)
+            if takes and step.at <= moment and step.page not in moving:
+                arrived[step.page] = step.url
+            else:
+                kept.append(step)
+        self._navigations = kept
+        for page, url in arrived.items():
+            self._reached(page, url)
+
+    def _reached(self, page: Page, url: str) -> None:
+        """Tell that a page arrived at an address."""
+        key = url_key(url)
+        if self._at.get(page) == key:
+            # Only the hash changed, or the page loaded the same address again.
+            return
+        self._at[page] = key
+        shot = None if page.is_closed() else self._picture(page, None)
+        self._tell(UserAction("reached", values={"url": url}, shot=shot))
+
+    def _action(
+        self, told: _Told, event: _PageEvent | None, *, final: bool
+    ) -> UserAction | _Wait | None:
+        data = told.data
+        name = _NAMES.get(str(data.get("name")))
+        if name is None:
+            _LOG.debug("an action of the recorder is not recorded: %s", data.get("name"))
+            return None
+        if name == "close_page" and self._live_page() is None:
+            # The user closed the browser: that ends the recording, it is not a step.
+            self._left = True
+            return None
+        if name in ("goto", "new_page", "close_page"):
+            url = data.get("url")
+            shown = isinstance(url, str) and url not in _NO_PAGE
+            return UserAction(name, values={"url": url} if shown else {})
+        selector = data.get("selector")
+        tree = data.get("locator")
+        if not isinstance(selector, str) or not isinstance(tree, dict):
+            return None
+        target = self._targets.get(event.target) if event is not None else self._last_target()
+        if target is not None and not target.ready and not final:
+            return _WAIT
+        if event is not None:
+            self._consume(event)
+        # A text whose field is not known is taken for a hidden one: it is never written.
+        hidden = name == "fill" and (event is None or event.hidden)
+        return UserAction(
+            name,
+            to_locator(tree, selector),
+            _values(name, data, hidden),
+            updates=told.updates,
+            hidden=hidden,
+            shot=None if target is None else target.shot,
+        )
+
+    def _event_of(self, page: Page | None, data: Mapping[str, Any]) -> _PageEvent | None:
+        """The DOM event that the library made this action of: the oldest one of the page
+        that fits. The events come in the order of the actions."""
+        name = data.get("name")
+        for event in self._events:
+            if event.page is not page:
+                continue
+            pointer = event.type in _POINTER_EVENTS
+            if name == "click":
+                fits = pointer and (
+                    event.type == "contextmenu" or event.detail == data.get("clickCount")
+                )
+            elif name in ("check", "uncheck"):
+                fits = pointer or (event.type == "keydown" and event.key == " ")
+            elif name in ("fill", "select"):
+                fits = event.type == "input"
+            elif name == "press":
+                fits = event.type == "keydown" and event.key == data.get("key")
+            else:
+                fits = False
+            if fits:
+                return event
+        return None
+
+    def _consume(self, event: _PageEvent) -> None:
+        """Forget `event` and the older events of its page: no later action is one of them."""
+        kept: list[_PageEvent] = []
+        found = False
+        for other in self._events:
+            if other is event:
+                found = True
+            elif found or other.page is not event.page:
+                kept.append(other)
+        self._events.clear()
+        self._events.extend(kept)
+
+    def _last_target(self) -> _Target | None:
+        """The newest target: what an assertion of the toolbar is about."""
+        return next(reversed(self._targets.values()), None)
+
+
+def capture_context(session: WebSession) -> dict[str, Any]:
+    """How the pictures of a session are taken, as a definition screenshot stores it
+    (`screenshots-index.schema.json#/$defs/captureContext`)."""
+    settings = session.settings
+    system = _SYSTEMS.get(sys.platform, "linux")
+    context: dict[str, Any] = {
+        "viewport": {"width": settings.width, "height": settings.height},
+        "device_scale_factor": settings.device_scale_factor,
+        "browser_engine": settings.engine,
+        # A browser without a colour scheme of the test case is light.
+        "color_scheme": settings.color_scheme or "light",
+        "locale": settings.locale,
+        "operating_system": system,
+        "font_rendering": _FONT_RENDERING[system],
+    }
+    info = session.info()
+    if info is not None:
+        context["browser_version"] = info["version"]
+    return context
+
+
+def to_locator(tree: Mapping[str, Any], selector: str) -> dict[str, Any]:
+    """A locator of the library, as its `jsonl` language writes it, as a locator of a test
+    case. A locator that the rules do not know becomes a `css` locator with the selector of
+    the library, which the library reads as it is."""
+    try:
+        return _chain(tree)
+    except _UnknownLocator:
+        return {"strategy": "css", "value": selector}
+
+
+def _chain(tree: object) -> dict[str, Any]:
+    """The steps of a locator of the library, joined as child locators."""
+    locators: list[dict[str, Any]] = []
+    step = tree
+    while step is not None:
+        if not isinstance(step, dict):
+            raise _UnknownLocator
+        _add_step(locators, step.get("kind"), step.get("body"), step.get("options") or {})
+        step = step.get("next")
+    if not locators or locators[-1]["strategy"] == "frame":
+        raise _UnknownLocator
+    for parent, child in pairwise(locators):
+        parent["locator"] = child
+    return locators[0]
+
+
+def _add_step(
+    locators: list[dict[str, Any]], kind: object, body: object, options: Mapping[str, Any]
+) -> None:
+    exact = {"exact": True} if options.get("exact") is True else {}
+    if kind == "default":
+        value = _text(body)
+        xpath = value.startswith(("xpath=", "//", "(//", ".."))
+        locator: dict[str, Any] = {"strategy": "xpath" if xpath else "css", "value": value}
+        for option, name in (("hasText", "has_text"), ("hasNotText", "has_not_text")):
+            if option in options:
+                locator[name] = _text(options[option])
+        locators.append(locator)
+    elif kind == "frame-locator":
+        locators.append({"strategy": "frame", "value": _text(body)})
+    elif kind == "role":
+        locator = {"strategy": "role", "role": _text(body)}
+        for option in ("name", "description"):
+            if option in options:
+                locator[option] = _text(options[option])
+        if "name" in locator or "description" in locator:
+            locator.update(exact)
+        for attribute in options.get("attrs", []):
+            role_option = _ROLE_OPTIONS.get(attribute.get("name"))
+            if role_option is None:
+                raise _UnknownLocator
+            locator[role_option] = attribute["value"]
+        locators.append(locator)
+    elif kind in _TEXT_KINDS:
+        locators.append({"strategy": kind, "name": _text(body), **exact})
+    elif kind == "test-id":
+        locators.append({"strategy": "test_id", "value": _text(body)})
+    elif kind == "chain":
+        locators.append(_chain(_inner(body)))
+    else:
+        _refine(_last(locators), kind, body)
+
+
+def _refine(locator: dict[str, Any], kind: object, body: object) -> None:
+    """A step of the library that narrows the locator before it."""
+    if kind == "frame":
+        # The element is a frame, and the next step is searched inside it.
+        if set(locator) == {"strategy", "value"} and locator["strategy"] == "css":
+            locator["strategy"] = "frame"
+        else:
+            _set(locator, "frame", True)
+    elif kind == "first":
+        _set(locator, "nth", 0)
+    elif kind == "last":
+        _set(locator, "nth", -1)
+    elif kind == "nth":
+        try:
+            _set(locator, "nth", int(str(body)))
+        except ValueError:
+            raise _UnknownLocator from None
+    elif kind == "visible":
+        _set(locator, "visible", True)
+    elif kind == "filter-visible":
+        _set(locator, "visible", body == "true")
+    elif kind in ("has-text", "has-not-text"):
+        _set(locator, str(kind).replace("-", "_"), _text(body))
+    elif kind in ("has", "hasNot", "and", "or"):
+        _set(locator, {"hasNot": "has_not"}.get(str(kind), str(kind)), _chain(_inner(body)))
+    else:
+        raise _UnknownLocator
+
+
+def _last(locators: list[dict[str, Any]]) -> dict[str, Any]:
+    # A step that follows a frame is a locator of its own, never a change of the frame.
+    if not locators or locators[-1]["strategy"] == "frame" or "frame" in locators[-1]:
+        raise _UnknownLocator
+    return locators[-1]
+
+
+def _set(locator: dict[str, Any], name: str, value: object) -> None:
+    # The order of two filters of one kind, or of a filter after an index, is not kept by a
+    # locator of a test case.
+    if name in locator or ("nth" in locator and name != "frame"):
+        raise _UnknownLocator
+    locator[name] = value
+
+
+def _text(value: object) -> str:
+    # A regular expression arrives as an empty object: the recorder does not make one.
+    if not isinstance(value, str) or not value:
+        raise _UnknownLocator
+    return value
+
+
+def _inner(body: object) -> object:
+    try:
+        return json.loads(_text(body))
+    except ValueError:
+        raise _UnknownLocator from None
+
+
+def _values(name: str, data: Mapping[str, Any], hidden: bool) -> dict[str, Any]:
+    """What an action has beside its element, with the names of `UserAction.values`."""
+    values: dict[str, Any] = {}
+    modifiers = [key for bit, key in _MODIFIERS if int(data.get("modifiers") or 0) & bit]
+    if name == "click":
+        values["button"] = data.get("button", "left")
+        values["click_count"] = int(data.get("clickCount") or 1)
+        values["modifiers"] = modifiers
+        position = data.get("position")
+        if isinstance(position, dict):
+            values["position"] = {"x": position.get("x", 0), "y": position.get("y", 0)}
+    elif name == "fill":
+        if not hidden:
+            values["text"] = str(data.get("text", ""))
+    elif name == "press":
+        values["key"] = "+".join([*modifiers, str(data.get("key", ""))])
+    elif name == "select":
+        values["options"] = [str(option) for option in data.get("options", [])]
+    elif name == "assert_text":
+        values["text"] = str(data.get("text", ""))
+        values["substring"] = data.get("substring") is True
+    elif name == "assert_value":
+        values["text"] = str(data.get("value", ""))
+    elif name == "assert_checked":
+        values["checked"] = data.get("checked") is not False
+    elif name == "assert_snapshot":
+        values["text"] = str(data.get("ariaSnapshot") or "")
+    return values
+
+
+def _in_picture(
+    session: WebSession, frame: Frame, rect: object
+) -> tuple[int, int, int, int] | None:
+    """A rectangle of the viewport of a frame, in CSS pixels, as a rectangle of a picture of
+    the page, in device pixels. None when the frame does not say where it is."""
+    if not (
+        isinstance(rect, list) and len(rect) == 4 and all(type(n) in (int, float) for n in rect)
+    ):
+        return None
+    x, y, width, height = (float(number) for number in rect)
+    try:
+        while frame.parent_frame is not None:
+            corner = frame.frame_element().evaluate(_FRAME_CORNER)
+            x, y = x + corner[0], y + corner[1]
+            frame = frame.parent_frame
+    except Error as error:
+        _LOG.debug("a frame did not say where it is: %s", error.message)
+        return None
+    scale = session.settings.device_scale_factor
+    return (round(x * scale), round(y * scale), round(width * scale), round(height * scale))
+
+
+def _script() -> str:
+    return resources.files("alyvix.web").joinpath("user_actions.js").read_text(encoding="utf-8")

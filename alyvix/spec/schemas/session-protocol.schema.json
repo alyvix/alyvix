@@ -414,6 +414,14 @@
         "url": {
           "description": "Start URL of a new recording.",
           "type": "string"
+        },
+        "headed": {
+          "description": "False: the browser has no window. Only a program can record then. Missing means true.",
+          "type": "boolean"
+        },
+        "screenshots": {
+          "description": "False: no picture is taken for the recorded actions. Missing means true.",
+          "type": "boolean"
         }
       },
       "additionalProperties": false
@@ -580,12 +588,20 @@
       "additionalProperties": false
     },
     "event:record.action": {
-      "description": "One recorded action as a node. replaces: the node updates the previous one (several fills of one field).",
+      "description": "One recorded action as a node. The id of the node is unique in the recording only: the host gives the node an id of its own when it puts it into a graph.",
       "type": "object",
       "properties": {
         "node": { "$ref": "testcase.schema.json#/$defs/node" },
-        "replaces": { "$ref": "common.schema.json#/$defs/identifier" },
+        "replaces": {
+          "description": "The node takes the place of the recorded node with this id: more text in the same field, or the last address of a chain of redirects.",
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "parameter": {
+          "description": "A parameter that an input of the node reads, for the host to add when the test case has none with this name. A text typed into a field that hides it is never recorded: the node reads a secret parameter instead.",
+          "$ref": "testcase.schema.json#/$defs/parameter"
+        },
         "screenshot": {
+          "description": "The page just before the action, as a PNG file in a folder of the recording, which the runtime removes when the next recording starts and when the session ends.",
           "type": "object",
           "properties": {
             "path": { "type": "string" },
@@ -599,6 +615,19 @@
         }
       },
       "required": ["node"],
+      "additionalProperties": false
+    },
+    "event:record.finished": {
+      "description": "The recording is over; always the last event of a recording. The browser of a new recording is closed by then.",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "description": "stopped: record.stop or shutdown. left: the user ended it in the page, or closed the browser. failed: the browser could not start or broke; error_message says it.",
+          "enum": ["stopped", "left", "failed"]
+        },
+        "error_message": { "description": "Safe to show to a user.", "type": "string" }
+      },
+      "required": ["reason"],
       "additionalProperties": false
     },
     "event:inspect.candidates": {

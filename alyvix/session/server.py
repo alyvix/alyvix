@@ -11,7 +11,9 @@ which sends the events; the browser of a run lives on that thread only.
 import json
 import logging
 import re
+import shutil
 import sys
+import tempfile
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -19,15 +21,16 @@ from typing import IO, Any, Final, cast
 
 from jsonschema.exceptions import best_match
 
-from alyvix import __version__, flow, report, spec, testcase
+from alyvix import __version__, flow, report, spec, testcase, web
 from alyvix._native import Archive
 from alyvix.session import protocol
+from alyvix.session.record import Recording
 from alyvix.session.runner import CAPABILITIES, Run, RunOptions, RunRefused, new_run_id
 
 _LOG: Final = logging.getLogger(__name__)
 _SCHEMA: Final = "session-protocol.schema.json#/$defs/"
-# The commands of the protocol that this version does not have yet: debugging, recording,
-# inspecting and vision come with later versions.
+# The commands of the protocol that this version does not have yet: debugging, inspecting
+# and vision come with later versions.
 _LATER: Final = frozenset(
     {
         "debug",
@@ -40,8 +43,6 @@ _LATER: Final = frozenset(
         "get_variables",
         "set_variable",
         "evaluate_pin",
-        "record.start",
-        "record.stop",
         "inspect.start",
         "inspect.stop",
         "inspect.pick",
@@ -54,12 +55,15 @@ _LATER: Final = frozenset(
 _ALLOWED: Final[Mapping[str, frozenset[str]]] = {
     "initialize": frozenset({"created"}),
     "load": frozenset({"idle"}),
-    "save": frozenset({"idle"}),
-    "validate": frozenset({"idle", "running"}),
+    # The editor saves its work also while the user records.
+    "save": frozenset({"idle", "recording"}),
+    "validate": frozenset({"idle", "running", "recording"}),
     "run": frozenset({"idle"}),
     "stop": frozenset({"running"}),
     "break": frozenset({"running"}),
-    "shutdown": frozenset({"created", "idle", "running"}),
+    "record.start": frozenset({"idle"}),
+    "record.stop": frozenset({"recording"}),
+    "shutdown": frozenset({"created", "idle", "running", "recording"}),
 }
 _CODE_FILE: Final = re.compile(r"code/(lib/)?[A-Za-z0-9_]+\.py")
 _MANIFEST: Final = "manifest.json"
@@ -105,8 +109,12 @@ class Server:
         self._state_lock = threading.Lock()
         self._state = "created"
         self._run: Run | None = None
+        self._recording: Recording | None = None
         self._thread: threading.Thread | None = None
         self._case: testcase.Testcase | None = None
+        # The folder of the pictures of the last recording; removed with the next one and at
+        # the end of the session.
+        self._recorded: Path | None = None
         # What a command asks to do after its answer was sent.
         self._after: Callable[[], None] | None = None
         self._commands: Mapping[str, Callable[[_Json], _Json]] = {
@@ -117,12 +125,20 @@ class Server:
             "run": self._start_run,
             "stop": self._stop,
             "break": self._break,
+            "record.start": self._start_recording,
+            "record.stop": self._stop_recording,
             "shutdown": self._shutdown,
         }
 
     def serve(self) -> int:
         """Answer the commands until `shutdown`, or until the host closes its side. The exit
         code of the process."""
+        try:
+            return self._serve()
+        finally:
+            self._forget_recorded()
+
+    def _serve(self) -> int:
         while True:
             try:
                 body = protocol.read_message(self._reader)
@@ -341,6 +357,50 @@ class Server:
             run.request_break()
         return {}
 
+    def _start_recording(self, params: _Json) -> _Json:
+        if "after" in params:
+            raise _Refusal(
+                None,
+                "This version of Alyvix cannot record after a node yet.",
+                code=protocol.INVALID_PARAMS,
+            )
+        headless = not params.get("headed", True)
+        # The browser of the loaded test case; without one, the browser of a new test case.
+        settings = web.BrowserSettings(headless=headless)
+        if self._case is not None:
+            of_case: Any = self._case.logic["settings"]
+            settings = web.BrowserSettings.of_testcase(of_case["browser"], headless=headless)
+        self._forget_recorded()
+        try:
+            folder = Path(tempfile.mkdtemp(prefix="alyvix-recording-"))
+        except OSError:
+            raise _Refusal(
+                "file_not_readable", "The folder of the recording could not be made."
+            ) from None
+        self._recorded = folder
+        recording = Recording(
+            settings,
+            self._event,
+            folder,
+            url=params.get("url"),
+            screenshots=params.get("screenshots", True),
+        )
+        thread = threading.Thread(
+            target=self._record, args=(recording,), name="alyvix-recording", daemon=True
+        )
+        with self._state_lock:
+            self._state, self._recording, self._thread = "recording", recording, thread
+        # The answer goes out before the first event of the recording.
+        self._after = thread.start
+        return {}
+
+    def _stop_recording(self, _params: _Json) -> _Json:
+        with self._state_lock:
+            recording = self._recording
+        if recording is not None:
+            recording.request_stop()
+        return {}
+
     def _shutdown(self, _params: _Json) -> _Json:
         self._end_run()
         return {}
@@ -379,15 +439,38 @@ class Server:
             self._state, self._run = "idle", None
         self._event("run.finished", finished)
 
-    def _end_run(self) -> None:
-        """Ask the run to stop, and wait for its end for a limited time. The thread of a run
-        that does not end in that time ends with the process."""
+    def _record(self, recording: Recording) -> None:
+        """The thread of a recording."""
+        finished: _Json
+        try:
+            finished = {"reason": recording.execute()}
+        except web.WebFailure as failure:
+            finished = {"reason": "failed", "error_message": failure.message}
+        except Exception:
+            # The last safety net of the thread: the host must always get `record.finished`.
+            _LOG.exception("the recording ended with an error of the program")
+            finished = {"reason": "failed", "error_message": _INTERNAL}
         with self._state_lock:
-            run, thread = self._run, self._thread
+            self._state, self._recording = "idle", None
+        self._event("record.finished", finished)
+
+    def _end_run(self) -> None:
+        """Ask the run or the recording to stop, and wait for its end for a limited time. A
+        thread that does not end in that time ends with the process."""
+        with self._state_lock:
+            run, recording, thread = self._run, self._recording, self._thread
         if run is not None:
             run.request_stop()
+        if recording is not None:
+            recording.request_stop()
         if thread is not None and thread.is_alive():
             thread.join(_SHUTDOWN_WAIT_S)
+
+    def _forget_recorded(self) -> None:
+        """Remove the pictures of the last recording."""
+        folder, self._recorded = self._recorded, None
+        if folder is not None:
+            shutil.rmtree(folder, ignore_errors=True)
 
     def _loaded(self) -> testcase.Testcase:
         if self._case is None:

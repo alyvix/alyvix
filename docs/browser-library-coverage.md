@@ -91,6 +91,23 @@ the browser. The other settings of the context change at any time.
 - `web.route_from_har` reads only a network log of the assets, and refuses a log whose answers
   name files outside of it. A route answers only with texts of the test case.
 
+## Internal parts of the library that Alyvix uses
+
+The public interface of the library has no recorder. A recording (`record.start` of the session
+protocol) uses parts of the client of the library that are not public, so an upgrade of the
+library must look at them. `tests/test_user_actions.py` fails when they move or change.
+
+| Part | Used for |
+| --- | --- |
+| `BrowserContext._start_recording(params, event_sink)`, `_stop_recording()` | The event stream of the recorder of the library, without its window |
+| The sink methods `action_added` and `action_updated`, called with the page, the action and a line of code | One call for each action; with the language `jsonl` the line of code is the action as JSON, with the locator as a tree of steps |
+| The names of the actions (`click`, `fill`, `press`, `check`, `uncheck`, `select`, `navigate`, `openPage`, `closePage`, `assertVisible`, `assertText`, `assertValue`, `assertChecked`, `assertSnapshot`) and of the steps of a locator | The rules of `alyvix/web/user_actions.py`. An unknown action is not recorded; an unknown locator is kept as the selector of the library |
+| `SyncBase._sync` | Calls the two functions above from the synchronous interface |
+
+What the code relies on beside the shape of the events: the library tells a click of the left
+button and a typed address about half a second late, and its page script listens on the
+document, after the listeners that `user_actions.js` puts on the window.
+
 ## What is missing
 
 Nothing: every group of the library above is reached by a node and by a function of

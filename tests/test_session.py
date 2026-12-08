@@ -745,6 +745,108 @@ def test_a_run_with_a_browser_works_on_the_thread_of_the_run(host: Host, tmp_pat
         server.server_close()
 
 
+@pytest.fixture
+def home() -> Iterator[str]:
+    """The address of a page on this machine."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}/"
+    server.shutdown()
+    server.server_close()
+
+
+def recorded(host: Host, count: int) -> list[Message]:
+    """The first `count` recorded actions, as soon as the server told them."""
+    while True:
+        told = [event["params"] for event in host.events if event["method"] == "record.action"]
+        if len(told) >= count:
+            return told[:count]
+        host.events.append(host.receive())
+
+
+def test_a_recording_tells_its_nodes_until_the_host_stops_it(host: Host, home: str) -> None:
+    host.initialize()
+    assert host.refused("record.stop")[1] == "wrong_state"
+    assert host.call("record.start", {"url": home, "headed": False}) == {}
+    opened, reached = recorded(host, 2)
+    assert opened["node"] == {
+        "id": "rec_1",
+        "type": "web.goto",
+        "inputs": {"url": {"value": home}},
+    }
+    assert (reached["node"]["type"], reached["node"]["inputs"]) == (
+        "web.expect_url",
+        {"url": {"value": home}},
+    )
+    # The pictures are files that the host reads: the page as the browser of a new test case
+    # shows it.
+    picture = reached["screenshot"]
+    assert (picture["width"], picture["height"]) == (1280, 720)
+    assert Path(picture["path"]).read_bytes()[1:4] == b"PNG"
+
+    # While the user records, the test case is saved and checked, and nothing else starts.
+    assert host.refused("run", RUN)[1] == "wrong_state"
+    assert host.refused("record.start", {})[1] == "wrong_state"
+    assert host.call("validate", {"testcase": hello()})["problems"] == []
+
+    assert host.call("record.stop") == {}
+    assert host.until("record.finished") == {"reason": "stopped"}
+    assert names(host.events)[-1] == "record.finished"
+    # The pictures stay until the next recording, and go away with the session at the latest.
+    assert Path(picture["path"]).exists()
+    host.events.clear()
+    host.call("record.start", {"headed": False, "screenshots": False})
+    assert not Path(picture["path"]).exists()
+    host.call("record.stop")
+    assert host.until("record.finished") == {"reason": "stopped"}
+    assert "record.action" not in names(host.events)
+    host.call("shutdown")
+    assert host.ended() == 0
+
+
+def test_a_recording_uses_the_browser_of_the_loaded_test_case(
+    host: Host, home: str, tmp_path: Path
+) -> None:
+    logic = hello()
+    logic["settings"]["browser"]["viewport"] = {"width": 400, "height": 200}
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, logic))})
+    host.call("record.start", {"url": home, "headed": False})
+    picture = recorded(host, 1)[0]["screenshot"]
+    assert (picture["width"], picture["height"]) == (400, 200)
+    assert picture["context"]["viewport"] == {"width": 400, "height": 200}
+    folder = Path(picture["path"]).parent
+    # A shutdown ends the recording first, and the pictures go away with the session.
+    assert host.call("shutdown") == {}
+    assert names(host.events)[-1] == "record.finished"
+    assert host.ended() == 0
+    assert not folder.exists()
+
+
+def test_a_recording_after_a_node_is_not_there_yet(host: Host) -> None:
+    host.initialize()
+    code, name, message = host.refused("record.start", {"after": {"graph": "main", "node": "n1"}})
+    assert (code, name) == (-32602, None)
+    assert message == "This version of Alyvix cannot record after a node yet."
+
+
+def test_a_browser_that_cannot_start_ends_the_recording_with_its_reason(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_browser(_session: web.WebSession) -> None:
+        raise web.WebFailure("browser_missing", "The browser is not installed.")
+
+    monkeypatch.setattr(web.WebSession, "start", no_browser)
+    host.initialize()
+    host.call("record.start", {"headed": False})
+    assert host.until("record.finished") == {
+        "reason": "failed",
+        "error_message": "The browser is not installed.",
+    }
+    # The session goes on.
+    assert host.call("validate", {"testcase": hello()})["problems"] == []
+
+
 def test_the_session_command_talks_on_the_standard_streams() -> None:
     process = subprocess.Popen(
         [sys.executable, "-m", "alyvix", "session", "--stdio"],

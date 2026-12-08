@@ -641,8 +641,47 @@ file when the host gave a folder for it. A report that cannot be written does no
 of the run: the run log says so. `load` also opens a report file: it gives the test case that ran,
 only to look at, and the test case that the session keeps stays the same. `Run` is also what the
 `alyvix run` command uses, without a host. This version serves `initialize`, `load`, `save`,
-`validate`, `run`, `stop`, `break` and `shutdown`; the commands of debugging, recording,
-inspecting and vision get the answer "method not found" until their versions come.*
+`validate`, `run`, `stop`, `break`, `record.start`, `record.stop` and `shutdown`; the commands of
+debugging, inspecting and vision get the answer "method not found" until their versions come.*
+
+```mermaid
+flowchart LR
+    USER["User, in the window of the browser"]
+    subgraph page ["Page"]
+        LIBRARY["Recorder of the browser library: its toolbar and its listeners on the document"]
+        SCRIPT["web/user_actions.js: listeners on the window, the bar that ends the recording"]
+    end
+    subgraph runtime ["Runtime process: the thread of the recording"]
+        ACTIONS["web/user_actions.py: UserActions"]
+        NODES["session/record.py: RecordedNodes"]
+        RECORDING["session/record.py: Recording"]
+    end
+    SERVER["session/server.py: Server"]
+    HOST["Host"]
+    USER -->|"mouse and keys: the same DOM events, first for the window"| SCRIPT
+    USER -->|"mouse and keys"| LIBRARY
+    SCRIPT -->|"binding: target (rectangle), event (kind, hides its text), leave"| ACTIONS
+    LIBRARY -->|"event stream: action, selector, locator as JSON"| ACTIONS
+    ACTIONS -->|"UserAction: name, locator, values, Shot (picture, rectangle)"| NODES
+    NODES -->|"record.action: node, replaces, parameter, screenshot"| SERVER
+    RECORDING -->|"start, wait in slices of 50 ms, stop"| ACTIONS
+    SERVER -->|"record.start: a thread calls Recording.execute; record.stop: request_stop"| RECORDING
+    SERVER -->|"record.action events, then record.finished"| HOST
+```
+
+*A recording (`record.start`). The actions come from the recorder of the browser library, on its
+event stream: no window of the library opens, and no page script of the library is kept here.
+That is an internal part of the library, so its version is pinned and a test fails when the
+function moves. The library does not say where an element was, whether a field hides its text,
+or when exactly the user acted, and it tells a click half a second late; the page script
+`user_actions.js` sees the same DOM events first and tells the rest. For each new element the
+runtime takes the picture of the page at once, before the page reacts. `UserActions` puts the
+actions and the navigations of the pages in the order they happened: a click that leads to
+another address comes before the arrival, and redirects are one arrival. `RecordedNodes` makes
+one node of each action (the rules are in the protocol document) and writes the pictures into a
+folder of the recording. A text typed into a field that hides it never leaves the web layer: the
+node reads a secret parameter. `record.finished` is always the last event, also when the user
+ends the recording in the page or closes the browser.*
 
 ```mermaid
 flowchart LR
@@ -1217,9 +1256,11 @@ alyvix/                    Python package
                            code of the user
   web/                     session.py, actions.py, locators.py, errors.py, browsers.py,
                            details.py, timing.js: the browser; facade.py: alyvix.web for the
-                           code
-  session/                 runner.py: one run of a test case; protocol.py, server.py: the
-                           protocol of a host program
+                           code; user_actions.py, user_actions.js: what a user does in the
+                           pages, for a recording
+  session/                 runner.py: one run of a test case; record.py: one recording, and
+                           the nodes of its actions; protocol.py, server.py: the protocol of
+                           a host program
   cv/                      search.py: searches, objects, text rules on page pictures; page.py:
                            watch the page; errors.py; facade.py: alyvix.cv for the code
   ocr/                     the text logic of Alyvix 4 (patterns, numbers, dates, maps);

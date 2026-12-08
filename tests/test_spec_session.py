@@ -19,7 +19,7 @@ COMMANDS = (
 ).split()
 EVENTS = (
     "run.started span.started span.finished value.changed log paused resumed screenshot.captured "
-    "record.action inspect.candidates debug.attach code.changed run.finished"
+    "record.action record.finished inspect.candidates debug.attach code.changed run.finished"
 ).split()
 ENVELOPES = {"request": "request", "response": "response", "event": "notification"}
 

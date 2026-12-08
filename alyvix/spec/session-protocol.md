@@ -69,8 +69,8 @@ stateDiagram-v2
     Paused --> Running: resume, step_over, step_into, step_out
     Paused --> Recording: record.start
     Idle --> Recording: record.start
-    Recording --> Paused: record.stop (after a run)
-    Recording --> Idle: record.stop (new recording)
+    Recording --> Paused: record.finished (after a run)
+    Recording --> Idle: record.finished (new recording)
     Running --> Idle: run.finished
     Paused --> Idle: stop or break, then run.finished
     Idle --> [*]: shutdown
@@ -87,6 +87,9 @@ whenever a browser is open: in `Paused` and in `Recording`._
   `exit`. Both are answered at once; the run is over when `run.finished` arrives.
 - `debug` is `run` with breakpoints. With `until`, the run pauses before that node: this is how
   "record from here" brings the browser to the right place before `record.start`.
+- A recording ends with the event `record.finished`: after `record.stop`, when the user ends it
+  in the page or closes the browser, or when the browser cannot start. `record.stop` is
+  answered at once, as `stop` is.
 - `shutdown` in any state stops what is running, closes the browser and ends the process. A host
   that gets no answer within its own time limit kills the process tree.
 
@@ -96,7 +99,7 @@ whenever a browser is open: in `Paused` and in `Recording`._
 | --- | --- | --- |
 | `initialize` | Created | Agrees on the protocol version; returns versions and capabilities |
 | `load` | Idle | Opens a test case or a report file and returns its content as JSON |
-| `save` | Idle, Paused | Writes the test case file from the JSON the host sends |
+| `save` | Idle, Paused, Recording | Writes the test case file from the JSON the host sends |
 | `validate` | any | Full validation of the loaded test case, or of the one sent; lists problems, required capabilities and the measures declared in code |
 | `run` | Idle | Starts a run |
 | `debug` | Idle | Starts a run that stops at breakpoints |
@@ -136,6 +139,59 @@ the page; the network log follows the test case. A server sets it from its globa
 written. A report that could not be written does not change the exit of the run: a `log` event of
 the runtime, with the level `error`, says so before `run.finished`.
 
+## Recording
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant R as Runtime process
+    participant B as Browser
+    H->>R: record.start (url)
+    R-->>H: result
+    R->>B: open the url, start to watch
+    R--)H: event record.action (web.goto)
+    R--)H: event record.action (web.expect_url)
+    loop for each thing the user does
+        B--)R: action, where the element is
+        R--)H: event record.action (node, screenshot)
+    end
+    H->>R: record.stop
+    R-->>H: result
+    R->>B: close
+    R--)H: event record.finished (reason)
+```
+
+_A new recording. The user works in the browser; every action arrives as one node. The user can
+also end the recording in the page, or close the browser: `record.finished` then comes without
+a `record.stop`._
+
+- `record.start` opens a browser with the settings of the loaded test case (the settings of a
+  new test case when none is loaded) and a window, and goes to `url`. Without `url` the browser
+  starts on an empty page. `after` (recording on the browser of a run) is not served yet.
+- A `record.action` event carries one node whose inputs are literals. The host puts the node at
+  the end of what was recorded, or in the place of the node named by `replaces`. The id of a
+  node is unique in the recording only (`rec_1`, `rec_2`, ...): the host gives the node an id
+  of its own.
+- The rules that make nodes of actions:
+
+  | The user | Node |
+  | --- | --- |
+  | Opens the start address, or types an address | `web.goto`, then `web.expect_url` with the address that was reached |
+  | Does something that leads to another address | The node of the action, then `web.expect_url`. A chain of redirects is one node with the last address |
+  | Clicks, clicks twice | `web.click`, `web.dblclick`; the button, the key modifiers and the position only when they are not the defaults |
+  | Types into a field | One `web.fill` with the whole text: every key sends the node again with `replaces` |
+  | Types into a field that hides its text | `web.fill` whose value reads a secret parameter; the event names it in `parameter`. The text is never in an event |
+  | Presses a key that is not text | `web.press`, with its modifiers (`Control+A`) |
+  | Ticks or clears a checkbox, chooses in a list | `web.check`, `web.uncheck`, `web.select` |
+  | Uses an assertion of the toolbar | `web.assert_visible`, `web.assert_text`, `web.assert_value`, `web.assert_checked`, `web.assert_snapshot` |
+  | Opens or closes a tab | `web.new_page`, `web.close_page`. Closing the last one ends the recording |
+
+- `screenshot` is the page just before the action, with the rectangle of the element in device
+  pixels of the picture. The pictures are PNG files in a folder of the recording, which the
+  runtime removes when the next recording starts and when the session ends: a host that keeps
+  a picture copies it first. `screenshots: false` records without pictures.
+- Not recorded yet: a file given to a page, a download, a dialog of the page.
+
 ## Events
 
 | Event | When |
@@ -150,6 +206,7 @@ the runtime, with the level `error`, says so before `run.finished`.
 | `debug.attach` | A breakpoint in a code file was reached: the host opens the file in the IDE of the user and attaches it to the given port |
 | `code.changed` | A code file was edited outside, in the workspace folder |
 | `record.action` | One recorded action, as a node |
+| `record.finished` | The recording is over; always the last event of a recording |
 | `inspect.candidates` | The user picked an element in the page |
 | `run.finished` | The run is over; always the last event of a run |
 

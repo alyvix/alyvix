@@ -1,0 +1,459 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""What the recorder sees of a user: the tests are the user, with the mouse and the keyboard
+of the browser library, whose events the pages take for real ones."""
+
+import inspect
+import json
+from collections.abc import Callable, Iterator
+from typing import Any
+
+import pytest
+from playwright._impl.browser_context import BrowserContext
+from playwright.sync_api import Locator, Page
+from specs import validator_for
+
+from alyvix.web import BrowserSettings, WebSession
+from alyvix.web.user_actions import UserAction, UserActions, capture_context, to_locator
+
+PASSWORD = "not-a-real-password"  # noqa: S105
+FORM = """
+<h1>Sign in</h1>
+<label>User <input name="user"></label>
+<label>Password <input name="password" type="password"></label>
+<label><input type="checkbox" name="agree"> I agree</label>
+<label>Color <select name="color"><option>red</option><option>green</option></select></label>
+<button type="button">Save</button>
+<a href="/next">Next page</a>
+<iframe srcdoc="<button>Inner</button>" title="inner"></iframe>
+"""
+PAGES = {
+    "/form": FORM,
+    "/next": "<h1>Next</h1><button type='button'>Done</button>",
+    "/moved": "<script>location.replace('/next')</script>",
+}
+LOCATOR = validator_for("common.schema.json#/$defs/locator")
+CONTEXT = validator_for("screenshots-index.schema.json#/$defs/captureContext")
+# Longer than the time the recorder holds back a click and a navigation.
+SETTLED_MS = 1500
+
+
+class Watch:
+    """A recording on a headless browser, and what it told."""
+
+    def __init__(self, session: WebSession, *, pictures: bool = True) -> None:
+        self.told: list[UserAction] = []
+        self.session = session
+        self.actions = UserActions(session, self.told.append, pictures=pictures)
+
+    @property
+    def page(self) -> Page:
+        return self.session.page
+
+    def settle(self, milliseconds: float = SETTLED_MS) -> bool:
+        """Let the recorder work for a while. False when the recording is over."""
+        going = True
+        for _ in range(round(milliseconds / 50)):
+            going = self.actions.wait(50)
+        return going
+
+    def click(self, element: Locator) -> None:
+        """A click of the mouse on the middle of an element, as a user does it."""
+        box = element.bounding_box()
+        assert box is not None
+        self.page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+    def nodes(self) -> list[UserAction]:
+        """What was told, with more text in a field as one action."""
+        merged: list[UserAction] = []
+        for action in self.told:
+            if action.updates:
+                merged[-1] = action
+            else:
+                merged.append(action)
+        return merged
+
+    def names(self) -> list[str]:
+        return [action.name for action in self.nodes()]
+
+
+@pytest.fixture
+def watch() -> Iterator[Callable[..., Watch]]:
+    sessions: list[WebSession] = []
+
+    def make(*, pictures: bool = True, scale: float = 1.0) -> Watch:
+        session = WebSession(BrowserSettings(device_scale_factor=scale))
+        sessions.append(session)
+        return Watch(session, pictures=pictures)
+
+    yield make
+    for session in sessions:
+        session.close()
+
+
+def test_the_recorder_of_the_library_is_where_alyvix_uses_it() -> None:
+    # An internal part of the browser library: an upgrade that moves it must fail here.
+    start = inspect.signature(BrowserContext._start_recording)
+    assert list(start.parameters) == ["self", "params", "event_sink"]
+    assert list(inspect.signature(BrowserContext._stop_recording).parameters) == ["self"]
+
+
+def test_the_actions_of_a_user_are_told_in_their_order(
+    watch: Callable[..., Watch], site: str
+) -> None:
+    made = watch()
+    made.actions.start(site + "/form")
+    page = made.page
+    made.click(page.get_by_label("User"))
+    page.keyboard.type("guest")
+    page.keyboard.press("Tab")
+    page.keyboard.type(PASSWORD)
+    made.click(page.get_by_label("I agree"))
+    page.get_by_label("Color").select_option("green")
+    made.click(page.frame_locator("iframe").get_by_role("button", name="Inner"))
+    page.get_by_role("button", name="Save").dblclick()
+    made.click(page.get_by_role("link", name="Next page"))
+    page.wait_for_url("**/next")
+    assert made.settle()
+    made.actions.stop()
+
+    nodes = made.nodes()
+    assert made.names() == [
+        "goto",
+        "reached",
+        "click",
+        "fill",
+        "press",
+        "fill",
+        "check",
+        "select",
+        "click",
+        "click",
+        "click",
+        "reached",
+    ]
+    for action in nodes:
+        if action.locator is not None:
+            LOCATOR.validate(action.locator)
+    assert nodes[0].values == {"url": site + "/form"}
+    assert nodes[1].values == {"url": site + "/form"}
+    user = {"strategy": "role", "role": "textbox", "name": "User"}
+    assert (nodes[2].locator, nodes[2].values["click_count"]) == (user, 1)
+    assert (nodes[3].locator, nodes[3].values, nodes[3].hidden) == (user, {"text": "guest"}, False)
+    assert nodes[4].values == {"key": "Tab"}
+    assert nodes[6].locator == {"strategy": "role", "role": "checkbox", "name": "I agree"}
+    assert nodes[7].values == {"options": ["green"]}
+    # An element of a frame: the frame, then the element inside it.
+    assert nodes[8].locator == {
+        "strategy": "frame",
+        "value": 'iframe[title="inner"]',
+        "locator": {"strategy": "role", "role": "button", "name": "Inner"},
+    }
+    assert nodes[9].values["click_count"] == 2
+    # The click that leads to another page stays before the page that was reached.
+    assert nodes[10].locator == {"strategy": "role", "role": "link", "name": "Next page"}
+    assert nodes[11].values == {"url": site + "/next"}
+
+
+def test_a_text_that_its_field_hides_is_never_told(watch: Callable[..., Watch], site: str) -> None:
+    made = watch()
+    made.actions.start(site + "/form")
+    made.click(made.page.get_by_label("Password"))
+    made.page.keyboard.type(PASSWORD)
+    made.settle()
+    made.actions.stop()
+
+    typed = [action for action in made.told if action.name == "fill"]
+    assert typed and all(action.hidden and action.values == {} for action in typed)
+    assert PASSWORD not in repr(made.told)
+
+
+def test_an_action_has_the_picture_of_the_page_and_the_place_of_its_element(
+    watch: Callable[..., Watch], site: str
+) -> None:
+    made = watch(scale=2.0)
+    made.actions.start(site + "/form")
+    page = made.page
+    save = page.get_by_role("button", name="Save")
+    inner = page.frame_locator("iframe").get_by_role("button", name="Inner")
+    places = [save.bounding_box(), inner.bounding_box()]
+    made.click(save)
+    made.click(inner)
+    made.settle()
+    made.actions.stop()
+
+    clicks = [action for action in made.nodes() if action.name == "click"]
+    assert len(clicks) == 2
+    for action, place in zip(clicks, places, strict=True):
+        assert action.shot is not None and action.shot.rect is not None and place is not None
+        assert action.shot.png.startswith(b"\x89PNG")
+        # Device pixels: twice the CSS pixels of the page.
+        expected = [place["x"] * 2, place["y"] * 2, place["width"] * 2, place["height"] * 2]
+        assert action.shot.rect == pytest.approx(expected, abs=1)
+    # The pages that were opened and reached have their picture too, without a rectangle.
+    reached = made.nodes()[1]
+    assert reached.shot is not None and reached.shot.rect is None
+    CONTEXT.validate(capture_context(made.session))
+    assert capture_context(made.session)["device_scale_factor"] == 2.0
+
+
+def test_no_picture_is_taken_when_the_recording_wants_none(
+    watch: Callable[..., Watch], site: str
+) -> None:
+    made = watch(pictures=False)
+    made.actions.start(site + "/form")
+    made.click(made.page.get_by_role("button", name="Save"))
+    made.settle()
+    made.actions.stop()
+    assert made.names() == ["goto", "reached", "click"]
+    assert all(action.shot is None for action in made.told)
+
+
+def test_an_address_that_the_user_opens_is_a_goto_and_redirects_are_one_arrival(
+    watch: Callable[..., Watch], site: str
+) -> None:
+    made = watch()
+    made.actions.start(site + "/moved")
+    made.settle()
+    # As the address bar does it: a navigation that no action of the page caused.
+    made.page.goto(site + "/form")
+    made.settle()
+    made.actions.stop()
+    assert [(action.name, action.values["url"]) for action in made.nodes()] == [
+        ("goto", site + "/moved"),
+        ("reached", site + "/next"),
+        ("goto", site + "/form"),
+        ("reached", site + "/form"),
+    ]
+
+
+def test_the_bar_ends_the_recording_and_is_not_an_action(
+    watch: Callable[..., Watch], site: str
+) -> None:
+    made = watch()
+    made.actions.start(site + "/form")
+    made.settle(300)
+    bar = made.page.locator("x-alyvix-recorder button")
+    assert bar.inner_text() == "Finish recording"
+    made.click(bar)
+    assert not made.settle()
+    assert made.actions.left
+    made.actions.stop()
+    assert made.names() == ["goto", "reached"]
+    # No picture shows the bar, and it goes away with the recording.
+    assert made.page.locator("x-alyvix-recorder").count() == 0
+
+
+def test_a_browser_that_the_user_closes_ends_the_recording(
+    watch: Callable[..., Watch], site: str
+) -> None:
+    made = watch()
+    made.actions.start(site + "/form")
+    made.settle(300)
+    made.page.close()
+    assert not made.settle(300)
+    assert made.actions.left
+    made.actions.stop()
+    assert made.names() == ["goto", "reached"]
+
+
+def test_a_recording_starts_again_on_the_same_browser(
+    watch: Callable[..., Watch], site: str
+) -> None:
+    made = watch()
+    made.actions.start(site + "/form")
+    made.click(made.page.get_by_role("button", name="Save"))
+    made.settle()
+    made.actions.stop()
+    # Between two recordings nothing is told.
+    made.click(made.page.get_by_role("button", name="Save"))
+    made.page.wait_for_timeout(700)
+    assert made.names() == ["goto", "reached", "click"]
+
+    made.actions.start()
+    made.click(made.page.get_by_label("I agree"))
+    made.settle()
+    made.actions.stop()
+    assert made.names() == ["goto", "reached", "click", "check"]
+
+
+def test_the_assertions_of_the_toolbar_are_told_with_what_they_expect(
+    watch: Callable[..., Watch], site: str
+) -> None:
+    made = watch()
+    made.actions.start(site + "/form")
+    made.settle()
+    made.told.clear()
+    # The toolbar is drawn by the library inside the page: its events are given here as the
+    # library gives them, with the line of code that leaves the snapshot out.
+    locator = {"kind": "role", "body": "button", "options": {"attrs": [], "name": "Save"}}
+    for raw in (
+        {"name": "assertVisible"},
+        {"name": "assertText", "text": "Save", "substring": True},
+        {"name": "assertValue", "value": "guest"},
+        {"name": "assertChecked", "checked": False},
+        {"name": "assertSnapshot", "ariaSnapshot": "- button"},
+        {"name": "setInputFiles", "files": ["a.txt"]},
+    ):
+        action = {**raw, "selector": "internal:role=button"}
+        line = {key: value for key, value in action.items() if key != "ariaSnapshot"}
+        code = json.dumps({**line, "locator": locator, "signals": []})
+        made.actions.action_added(made.page._impl_obj, action, code)
+    made.settle(200)
+    made.actions.stop()
+    assert [(action.name, action.values) for action in made.told] == [
+        ("assert_visible", {}),
+        ("assert_text", {"text": "Save", "substring": True}),
+        ("assert_value", {"text": "guest"}),
+        ("assert_checked", {"checked": False}),
+        ("assert_snapshot", {"text": "- button"}),
+    ]
+    assert all(
+        action.locator == {"strategy": "role", "role": "button", "name": "Save"}
+        for action in made.told
+    )
+
+
+ROLE: dict[str, Any] = {"kind": "role", "body": "button", "options": {"attrs": [], "name": "Go"}}
+
+
+@pytest.mark.parametrize(
+    ("tree", "expected"),
+    [
+        (ROLE, {"strategy": "role", "role": "button", "name": "Go"}),
+        (
+            {
+                "kind": "role",
+                "body": "heading",
+                "options": {
+                    "attrs": [
+                        {"name": "level", "value": 2},
+                        {"name": "includeHidden", "value": True},
+                    ],
+                    "name": "Go",
+                    "exact": True,
+                },
+            },
+            {
+                "strategy": "role",
+                "role": "heading",
+                "name": "Go",
+                "exact": True,
+                "level": 2,
+                "include_hidden": True,
+            },
+        ),
+        (
+            {"kind": "label", "body": "User", "options": {"exact": True}},
+            {"strategy": "label", "name": "User", "exact": True},
+        ),
+        (
+            {"kind": "test-id", "body": "save", "options": {}},
+            {"strategy": "test_id", "value": "save"},
+        ),
+        (
+            {"kind": "default", "body": "#main", "options": {"hasText": "Hello"}, "next": ROLE},
+            {
+                "strategy": "css",
+                "value": "#main",
+                "has_text": "Hello",
+                "locator": {"strategy": "role", "role": "button", "name": "Go"},
+            },
+        ),
+        (
+            {"kind": "default", "body": "//div[1]", "options": {}},
+            {"strategy": "xpath", "value": "//div[1]"},
+        ),
+        (
+            {
+                "kind": "text",
+                "body": "Row",
+                "options": {},
+                "next": {"kind": "nth", "body": "2", "options": {}},
+            },
+            {"strategy": "text", "name": "Row", "nth": 2},
+        ),
+        (
+            {
+                "kind": "text",
+                "body": "Row",
+                "options": {},
+                "next": {
+                    "kind": "has-text",
+                    "body": "new",
+                    "options": {},
+                    "next": {"kind": "first", "body": "", "options": {}},
+                },
+            },
+            {"strategy": "text", "name": "Row", "has_text": "new", "nth": 0},
+        ),
+        (
+            {
+                "kind": "default",
+                "body": "li",
+                "options": {},
+                "next": {"kind": "has", "body": '{"kind":"alt","body":"Logo","options":{}}'},
+            },
+            {"strategy": "css", "value": "li", "has": {"strategy": "alt", "name": "Logo"}},
+        ),
+        (
+            {"kind": "frame-locator", "body": "#pay", "options": {}, "next": ROLE},
+            {
+                "strategy": "frame",
+                "value": "#pay",
+                "locator": {"strategy": "role", "role": "button", "name": "Go"},
+            },
+        ),
+        (
+            {
+                "kind": "title",
+                "body": "Payment",
+                "options": {},
+                "next": {"kind": "frame", "body": "", "options": {}, "next": ROLE},
+            },
+            {
+                "strategy": "title",
+                "name": "Payment",
+                "frame": True,
+                "locator": {"strategy": "role", "role": "button", "name": "Go"},
+            },
+        ),
+    ],
+)
+def test_a_locator_of_the_library_becomes_a_locator_of_a_test_case(
+    tree: dict[str, Any], expected: dict[str, Any]
+) -> None:
+    locator = to_locator(tree, "the selector")
+    assert locator == expected
+    LOCATOR.validate(locator)
+
+
+@pytest.mark.parametrize(
+    "tree",
+    [
+        {"kind": "something-new", "body": "x", "options": {}},
+        # A regular expression arrives as an empty object.
+        {"kind": "text", "body": {}, "options": {}},
+        # A filter with nothing before it, and two filters of one kind.
+        {"kind": "nth", "body": "1", "options": {}},
+        {
+            "kind": "text",
+            "body": "Row",
+            "options": {},
+            "next": {
+                "kind": "nth",
+                "body": "1",
+                "options": {},
+                "next": {"kind": "has-text", "body": "x", "options": {}},
+            },
+        },
+        {"kind": "frame-locator", "body": "#pay", "options": {}},
+    ],
+)
+def test_a_locator_that_the_rules_do_not_know_keeps_the_selector_of_the_library(
+    tree: dict[str, Any],
+) -> None:
+    locator = to_locator(tree, "internal:role=button")
+    assert locator == {"strategy": "css", "value": "internal:role=button"}
+    LOCATOR.validate(locator)
