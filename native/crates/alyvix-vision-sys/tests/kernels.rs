@@ -9,8 +9,9 @@ use std::ffi::c_int;
 use std::ptr;
 
 use alyvix_vision_sys::{
-    AX_INVALID_ARGUMENT, AX_MESSAGE_SIZE, AX_OK, AxError, AxMatch, AxRectangle, AxScreen,
-    AxTemplate, ax_find_rectangles, ax_match_template, ax_to_gray,
+    AX_INVALID_ARGUMENT, AX_MESSAGE_SIZE, AX_OK, AxContourParameters, AxError, AxMatch,
+    AxRectangle, AxRectangleList, AxScreen, AxTemplate, ax_auto_contour, ax_find_rectangles,
+    ax_match_template, ax_to_gray,
 };
 
 const WIDTH: usize = 120;
@@ -247,4 +248,110 @@ fn a_rectangle_search_without_a_screenshot_or_with_an_empty_area_is_refused() {
         search(&raw const screen, ptr::null(), &raw mut count),
         AX_OK
     );
+}
+
+/// The values every caller of Alyvix 4 gives to `ContouringManager`.
+const CONTOUR_PARAMETERS: AxContourParameters = AxContourParameters {
+    canny_threshold1: 50.0,
+    canny_threshold2: 75.0,
+    canny_aperture_size: 3,
+    hough_threshold: 10,
+    hough_min_line_length: 30.0,
+    hough_max_line_gap: 1.0,
+    line_angle_tolerance: 0.0,
+    ellipse_width: 2,
+    ellipse_height: 2,
+    text_roi_emptiness: 0.45,
+    text_roi_proportion: 1.3,
+    image_roi_emptiness: 0.1,
+    vline_hw_proportion: 2.0,
+    vline_w_maxsize: 10,
+    hline_wh_proportion: 2.0,
+    hline_h_maxsize: 10,
+    rect_w_minsize: 5,
+    rect_h_minsize: 5,
+    rect_w_maxsize_01: 800,
+    rect_h_maxsize_01: 100,
+    rect_w_maxsize_02: 100,
+    rect_h_maxsize_02: 800,
+    rect_hw_proportion: 2.0,
+    rect_hw_w_maxsize: 10,
+    rect_wh_proportion: 2.0,
+    rect_wh_h_maxsize: 10,
+    hrect_proximity: 10,
+    vrect_proximity: 10,
+    vrect_others_proximity: 40,
+    hrect_others_proximity: 80,
+};
+
+/// Contours the picture without room for boxes, and gives the status, the three counts and
+/// the text of the error.
+fn contour_without_room(
+    picture: &Picture,
+    scaling: f64,
+    parameters: Option<&AxContourParameters>,
+) -> (c_int, [usize; 3], String) {
+    let screen = picture.screen();
+    let mut lists = [(); 3].map(|()| AxRectangleList {
+        boxes: ptr::null_mut(),
+        capacity: 0,
+        count: usize::MAX,
+    });
+    let [image, rect, text] = &mut lists;
+    let mut error = AxError {
+        message: [0; AX_MESSAGE_SIZE],
+    };
+    // SAFETY: the screenshot points to buffers of the size it says, the parameters are null
+    // or valid for a read, the lists have no room so nothing is written through `boxes`, and
+    // the lists and `error` are valid for a write.
+    let status = unsafe {
+        ax_auto_contour(
+            &raw const screen,
+            scaling,
+            parameters.map_or(ptr::null(), ptr::from_ref),
+            image,
+            rect,
+            text,
+            &raw mut error,
+        )
+    };
+    let reason = error
+        .message
+        .iter()
+        .take_while(|&&byte| byte != 0)
+        .map(|&byte| byte as u8)
+        .collect();
+    (
+        status,
+        lists.map(|list| list.count),
+        String::from_utf8(reason).expect("the kernels write UTF-8"),
+    )
+}
+
+#[test]
+fn the_contouring_without_room_still_gives_the_number_of_boxes() {
+    let (status, counts, _) = contour_without_room(&Picture::new(), 1.0, Some(&CONTOUR_PARAMETERS));
+
+    assert_eq!(status, AX_OK);
+    // The two marks are full of edges: they are seen as pictures or as text.
+    assert!(counts[0] + counts[2] > 0, "no box in {counts:?}");
+}
+
+#[test]
+fn the_contouring_refuses_missing_settings_and_a_scaling_that_is_not_positive() {
+    let picture = Picture::new();
+
+    let (status, counts, reason) = contour_without_room(&picture, 1.0, None);
+    assert_eq!((status, counts), (AX_INVALID_ARGUMENT, [0; 3]));
+    assert_eq!(reason, "the contour settings are missing");
+
+    for scaling in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let (status, counts, reason) =
+            contour_without_room(&picture, scaling, Some(&CONTOUR_PARAMETERS));
+        assert_eq!((status, counts), (AX_INVALID_ARGUMENT, [0; 3]));
+        assert_eq!(
+            reason,
+            "the scaling factor must be a number larger than zero"
+        );
+    }
 }

@@ -18,8 +18,11 @@ flowchart LR
     GOLDEN["alyvix4_golden.py"]
     ALYVIX4["Alyvix 4: EngineManager.worker"]
     EXPECTED["corpus/expected.json"]
+    CONTOURS["alyvix4_contours.py"]
+    CONTOURING["Alyvix 4: ContouringManager"]
+    EXPECTED_CONTOURS["corpus/expected_contours.json"]
     TEST["alyvix-vision-sys: tests/golden.rs"]
-    KERNELS["Kernels: ax_match_template, ax_find_rectangles"]
+    KERNELS["Kernels: ax_match_template, ax_find_rectangles, ax_auto_contour"]
     PAGES -->|"opened in the headless browser"| BUILD
     BUILD -->|"one screenshot for each page state"| SCREENS
     BUILD -->|"boxes of the marked elements, as Alyvix 4 objects"| DEFINITIONS
@@ -28,13 +31,19 @@ flowchart LR
     GOLDEN -->|"looks for one object in one picture"| ALYVIX4
     ALYVIX4 -->|"found or not, places, texts"| GOLDEN
     GOLDEN -->|"writes the answers"| EXPECTED
+    SCREENS -->|"every screenshot"| CONTOURS
+    DEFINITIONS -->|"the scaling of the corpus"| CONTOURS
+    CONTOURS -->|"contours one picture with one parameter set"| CONTOURING
+    CONTOURING -->|"boxes of pictures, rectangles, text"| CONTOURS
+    CONTOURS -->|"writes the boxes"| EXPECTED_CONTOURS
     SCREENS -->|"pixels"| TEST
     DEFINITIONS -->|"what to look for"| TEST
     EXPECTED -->|"what must be found"| TEST
+    EXPECTED_CONTOURS -->|"parameter sets, boxes that must be seen"| TEST
     TEST -->|"calls"| KERNELS
 ```
 
-*How the corpus is made and used. The two tools on the left run by hand, when the corpus
+*How the corpus is made and used. The three tools on the left run by hand, when the corpus
 changes. The test on the right runs with every build, on every system, and reads only the
 files of `corpus/`.*
 
@@ -46,6 +55,7 @@ files of `corpus/`.*
 | `corpus/screens/` | 6 screenshots, 1280 x 800 at a scaling of 100 %: the four pages, the dashboard with alerts, and the list under a dialog |
 | `corpus/definitions.json` | 67 definitions in the object format of Alyvix 4, each with the name of the screenshot it was drawn on |
 | `corpus/expected.json` | 402 results: every definition on every screenshot, as Alyvix 4 answered, with the versions of its libraries |
+| `corpus/expected_contours.json` | 12 results: the boxes that the contouring of Alyvix 4 sees on every screenshot with each of two parameter sets, with the versions of its libraries |
 
 The definitions:
 
@@ -70,17 +80,31 @@ The score is the only value that Alyvix 4 does not keep: the tool reads it again
 found, with the same OpenCV call. Scores are compared within 0.0001, because Alyvix 4 itself
 does not give the same last digits on two machines.
 
+The contouring of Alyvix 4 (`ContouringManager`) proposes boxes in the editor.
+`expected_contours.json` holds its parameter sets and, for each
+screenshot and set, the boxes of pictures, of rectangles and of text, in the order of Alyvix 4:
+
+| Parameter set | Scaling factor | Where Alyvix 4 uses it |
+| --- | --- | --- |
+| `editor` | The one of the corpus (1) | The editor, on the screenshot it shows |
+| `editor_at_125` | 1.25 | The editor on a screen at 125 %: the picture is made smaller first |
+
+All callers of Alyvix 4 give `ContouringManager` the same values; only the scaling factor
+differs.
+
 ## What checks it
 
 | Check | Reads | Where |
 | --- | --- | --- |
 | Image and rectangle components through the kernels: every main on the whole screenshot, every sub in its region around each main | The whole corpus | `native/crates/alyvix-vision-sys/tests/golden.rs`, with `cargo test` |
+| The boxes of the contouring, through `ax_auto_contour` | `screens/`, `expected_contours.json` | The same file |
 
 The text components and the decision "appeared" are checked when the crates and the nodes
 that produce them exist.
 
 A second corpus, of desktop screenshots, is not published. On a machine that has it, set
-`ALYVIX_GOLDEN_LOCAL_CORPUS` to its folder and the same test also compares it.
+`ALYVIX_GOLDEN_LOCAL_CORPUS` to its folder and the same test also compares it; its contouring
+is compared when the folder has an `expected_contours.json`.
 
 ## Changing the corpus
 
@@ -90,6 +114,7 @@ files in the repository are the corpus: it is not built again by the tests.
 ```sh
 python tools/golden/build_corpus.py tools/golden/corpus
 python -B tools/golden/alyvix4_golden.py <Alyvix 4 source folder> tools/golden/corpus
+python -B tools/golden/alyvix4_contours.py <Alyvix 4 source folder> tools/golden/corpus
 ```
 
 - `build_corpus.py` runs in the development environment of this repository (it uses the
@@ -98,7 +123,10 @@ python -B tools/golden/alyvix4_golden.py <Alyvix 4 source folder> tools/golden/c
 - `alyvix4_golden.py` needs a Python that has the dependencies of Alyvix 4 (OpenCV, NumPy, the
   Tesseract binding) and the source folder of Alyvix 4, which it only reads. The expected
   results in the repository were written with OpenCV 4.13.0 and Tesseract 5.5.2 on Windows.
-- Always run the second tool after the first: an expected result is never written by hand.
+- `alyvix4_contours.py` needs the same Python (OpenCV and NumPy are enough) and writes
+  `expected_contours.json`. It reads the screenshots and the scaling of `definitions.json`.
+- Always run the two Alyvix 4 tools after the first: an expected result is never written by
+  hand.
 
 ## Not in the corpus
 

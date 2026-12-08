@@ -109,6 +109,61 @@ int ax_find_rectangles(const ax_screen *screen, const ax_rectangle *area, int mi
                        int max_width, int min_height, int max_height, double scaling_factor,
                        ax_rectangle *found, size_t capacity, size_t *count, ax_error *error);
 
+// The settings of the contouring: the arguments of `ContouringManager` of Alyvix 4, with the
+// same names. Every caller of Alyvix 4 gives the same values (the editor in
+// alyvix/ide/server/views, the text search in alyvix/core/engine/text.py).
+typedef struct ax_contour_parameters {
+    double canny_threshold1;
+    double canny_threshold2;
+    int canny_aperture_size;
+    int hough_threshold;
+    double hough_min_line_length;
+    double hough_max_line_gap;
+    double line_angle_tolerance;
+    int ellipse_width;
+    int ellipse_height;
+    double text_roi_emptiness;
+    double text_roi_proportion;
+    double image_roi_emptiness;
+    double vline_hw_proportion;
+    int vline_w_maxsize;
+    double hline_wh_proportion;
+    int hline_h_maxsize;
+    int rect_w_minsize;
+    int rect_h_minsize;
+    int rect_w_maxsize_01;
+    int rect_h_maxsize_01;
+    int rect_w_maxsize_02;
+    int rect_h_maxsize_02;
+    double rect_hw_proportion;
+    int rect_hw_w_maxsize;
+    double rect_wh_proportion;
+    int rect_wh_h_maxsize;
+    int hrect_proximity;
+    int vrect_proximity;
+    int vrect_others_proximity;
+    int hrect_others_proximity;
+} ax_contour_parameters;
+
+// A list of rectangles that a kernel fills: it writes at most `capacity` of them into `boxes`
+// and always sets `count` to the number it found.
+typedef struct ax_rectangle_list {
+    ax_rectangle *boxes;
+    size_t capacity;
+    size_t count;
+} ax_rectangle_list;
+
+// Port of `ContouringManager.auto_contouring` (Alyvix 4, alyvix/core/contouring.py) with its
+// readers `getImageBoxes`, `getRectBoxes` and `getTextBoxes`: the boxes of pictures, of
+// rectangles and of text that the contouring sees in the whole screenshot, each kind in the
+// order of Alyvix 4. It reads only `bgr` of the screenshot. The screenshot is first made
+// smaller by `scaling_factor` (1 for 100 %), and the boxes are in the pixels of that smaller
+// picture, as the readers give them to every caller of Alyvix 4.
+int ax_auto_contour(const ax_screen *screen, double scaling_factor,
+                    const ax_contour_parameters *parameters, ax_rectangle_list *image_boxes,
+                    ax_rectangle_list *rect_boxes, ax_rectangle_list *text_boxes,
+                    ax_error *error);
+
 #ifdef __cplusplus
 }
 #endif

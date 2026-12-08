@@ -142,9 +142,11 @@ ALYVIX_NATIVE_OFFLINE=1 cargo build --manifest-path native/Cargo.toml --release
 | `ax_to_gray` | The gray picture of `EngineManager.worker` | The gray form of a screenshot |
 | `ax_match_template` | `ImageManager.find`, `alyvix/core/engine/image.py` | The places where a template matches, with the colour check and the score |
 | `ax_find_rectangles` | `RectangleManager.find`, `alyvix/core/engine/rectangle.py` | The closed outlines of a size inside the limits |
+| `ax_auto_contour` | `ContouringManager.auto_contouring` and its readers, `alyvix/core/contouring.py` | The boxes of pictures, of rectangles and of text that the editor offers, with the settings of `ContouringManager` |
 
 A search writes at most as many results as the caller has room for and always says how many it
-found, so the caller can call again with more room. A kernel is a port line by line: the calls
+found, so the caller can call again with more room. `ax_auto_contour` does the same for each of
+its three lists (`ax_rectangle_list`). A kernel is a port line by line: the calls
 of OpenCV, their arguments and their order are the ones of Alyvix 4, and the golden corpus
 (`tools/golden/README.md`) fails when a result changes.
 
