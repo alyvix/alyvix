@@ -6,8 +6,10 @@
 //! The corpus (`tools/golden/corpus`) holds screenshots, definitions in the object format of
 //! Alyvix 4, and what the Alyvix 4 engine found for every definition on every screenshot.
 //! Here the main component of every group is searched with the kernels on the whole
-//! screenshot, as Alyvix 4 does, and the places must be the same, in the same order. The sub
-//! components need the regions of the safe crate and are checked there.
+//! screenshot, as Alyvix 4 does, and the places must be the same, in the same order. Then
+//! every image and rectangle sub is searched in its region around each main, and its first
+//! place must be the one Alyvix 4 kept. Text subs and the decision "appeared" are checked
+//! where the code that produces them is.
 
 use std::collections::HashMap;
 use std::ffi::c_int;
@@ -140,24 +142,27 @@ fn collect<T: Clone + Default>(search: impl Fn(*mut T, usize, *mut usize) -> c_i
     }
 }
 
-/// What the kernels find for the main component of one group: `(x, y, width, height, score)`.
-/// A rectangle has no score.
+/// A place that was found: `(x, y, width, height)`, and the score of an image.
+type Found = ((i64, i64, i64, i64), Option<f64>);
+
+/// What the kernels find for one component. `template` is the box of an image component on
+/// the screenshot it was drawn on; `area` is the region of a sub component, None for a main.
 fn search(
-    main: &Value,
+    detection: &Value,
+    template: (i64, i64, i64, i64),
     drawn_on: &Screen,
     screen: &Screen,
+    area: Option<AxRectangle>,
     scaling: f64,
-) -> Vec<(i64, i64, i64, i64, Option<f64>)> {
-    let features = &main["detection"]["features"];
+) -> Vec<Found> {
+    let features = &detection["features"];
     let kernel_screen = screen.as_kernel();
-    match main["detection"]["type"].as_str() {
+    let area = area.as_ref().map_or(ptr::null(), ptr::from_ref);
+    match detection["type"].as_str() {
         Some("image") => {
-            let (roi, selection) = (&main["visuals"]["roi"], &main["visuals"]["selection"]);
-            let x = usize::try_from(integer(&roi["screen_x"]) + integer(&selection["roi_dx"]));
-            let y = usize::try_from(integer(&roi["screen_y"]) + integer(&selection["roi_dy"]));
-            let width = usize::try_from(integer(&selection["width"])).expect("a width");
-            let height = usize::try_from(integer(&selection["height"])).expect("a height");
-            let pixels = drawn_on.crop(x.expect("a place"), y.expect("a place"), width, height);
+            let side = |number: i64| usize::try_from(number).expect("a box inside the picture");
+            let (width, height) = (side(template.2), side(template.3));
+            let pixels = drawn_on.crop(side(template.0), side(template.1), width, height);
             let wanted = AxTemplate {
                 bgr: pixels.as_ptr(),
                 width: to_c(width),
@@ -167,12 +172,13 @@ fn search(
             let colours = c_int::from(features["colors"].as_bool().expect("the colour choice"));
             let found: Vec<AxMatch> = collect(|matches, capacity, count| {
                 // SAFETY: the screenshot and the template point to buffers of the sizes they
-                // say, `matches` has room for `capacity` results, and `count` is valid for a
-                // write. No error text is asked.
+                // say, the area is null or valid for a read, `matches` has room for
+                // `capacity` results, and `count` is valid for a write. No error text is
+                // asked.
                 unsafe {
                     ax_match_template(
                         &raw const kernel_screen,
-                        ptr::null(),
+                        area,
                         &raw const wanted,
                         likelihood,
                         colours,
@@ -187,13 +193,8 @@ fn search(
             found
                 .iter()
                 .map(|place| {
-                    (
-                        i64::from(place.x),
-                        i64::from(place.y),
-                        i64::from(place.width),
-                        i64::from(place.height),
-                        Some(place.score),
-                    )
+                    let position = (place.x, place.y, place.width, place.height);
+                    (as_wide(position), Some(place.score))
                 })
                 .collect()
         }
@@ -202,13 +203,13 @@ fn search(
                 c_int::try_from(integer(&features[side][end])).expect("a limit of a size")
             };
             let found: Vec<AxRectangle> = collect(|rectangles, capacity, count| {
-                // SAFETY: the screenshot points to buffers of the size it says, `rectangles`
-                // has room for `capacity` results, and `count` is valid for a write. No error
-                // text is asked.
+                // SAFETY: the screenshot points to buffers of the size it says, the area is
+                // null or valid for a read, `rectangles` has room for `capacity` results, and
+                // `count` is valid for a write. No error text is asked.
                 unsafe {
                     ax_find_rectangles(
                         &raw const kernel_screen,
-                        ptr::null(),
+                        area,
                         limit("width", "min"),
                         limit("width", "max"),
                         limit("height", "min"),
@@ -223,23 +224,63 @@ fn search(
             });
             found
                 .iter()
-                .map(|place| {
-                    (
-                        i64::from(place.x),
-                        i64::from(place.y),
-                        i64::from(place.width),
-                        i64::from(place.height),
-                        None,
-                    )
-                })
+                .map(|place| (as_wide((place.x, place.y, place.width, place.height)), None))
                 .collect()
         }
-        other => panic!("a main component cannot be {other:?}"),
+        other => panic!("a component cannot be {other:?} here"),
     }
 }
 
-/// Compares every main component of a corpus with what Alyvix 4 found, and gives the number
-/// of searches that were compared.
+fn as_wide(place: (c_int, c_int, c_int, c_int)) -> (i64, i64, i64, i64) {
+    (
+        i64::from(place.0),
+        i64::from(place.1),
+        i64::from(place.2),
+        i64::from(place.3),
+    )
+}
+
+/// The part of the screenshot where Alyvix 4 looks for a sub component of a main that was
+/// found at `main`: the region drawn for the sub, moved with the main, without limit on the
+/// sides that say so, and cut to the screenshot. None when nothing is left of it.
+fn region(roi: &Value, main: (i64, i64), screen: &Screen) -> Option<AxRectangle> {
+    let unlimited = |side: &str| roi[format!("unlimited_{side}")].as_bool() == Some(true);
+    let (width, height) = (screen.width as i64, screen.height as i64);
+    let left = main.0 + integer(&roi["main_dx"]);
+    let top = main.1 + integer(&roi["main_dy"]);
+    let right = left + integer(&roi["width"]);
+    let bottom = top + integer(&roi["height"]);
+    let x1 = if unlimited("left") { 0 } else { left }.clamp(0, width);
+    let x2 = if unlimited("right") { width } else { right }.clamp(0, width);
+    let y1 = if unlimited("up") { 0 } else { top }.clamp(0, height);
+    let y2 = if unlimited("down") { height } else { bottom }.clamp(0, height);
+    let side = |number: i64| c_int::try_from(number).expect("a place of a screenshot");
+    (x2 > x1 && y2 > y1).then(|| AxRectangle {
+        x: side(x1),
+        y: side(y1),
+        width: side(x2 - x1),
+        height: side(y2 - y1),
+    })
+}
+
+fn place_of(component: &Value) -> (i64, i64, i64, i64) {
+    (
+        integer(&component["x"]),
+        integer(&component["y"]),
+        integer(&component["width"]),
+        integer(&component["height"]),
+    )
+}
+
+fn is_filled(component: &Value) -> bool {
+    component
+        .as_object()
+        .is_some_and(|fields| !fields.is_empty())
+}
+
+/// Compares the image and rectangle components of a corpus with what Alyvix 4 found: every
+/// main on the whole screenshot, and every sub in its region around each main. Gives the
+/// number of searches that were compared.
 fn check(corpus: &Path) -> usize {
     let read = |name: &str| -> Value {
         let path = corpus.join(name);
@@ -281,6 +322,7 @@ fn check(corpus: &Path) -> usize {
     for result in expected["results"].as_array().expect("the results") {
         let name = result["definition"].as_str().expect("a name");
         let screen_name = result["screen"].as_str().expect("a screenshot name");
+        let screen = &screens[screen_name];
         let definition = definitions[name];
         let drawn_on = &screens[definition["screen"].as_str().expect("a screenshot name")];
         let groups = definition["object"]["components"]["groups"]
@@ -288,38 +330,76 @@ fn check(corpus: &Path) -> usize {
             .expect("the groups");
         for (number, group) in groups.iter().enumerate() {
             let main = &group["main"];
-            if main.as_object().is_none_or(|fields| fields.is_empty()) {
+            if !is_filled(main) {
                 continue;
             }
-            let found = search(main, drawn_on, &screens[screen_name], scaling);
+            let (roi, selection) = (&main["visuals"]["roi"], &main["visuals"]["selection"]);
+            let drawn = (
+                integer(&roi["screen_x"]) + integer(&selection["roi_dx"]),
+                integer(&roi["screen_y"]) + integer(&selection["roi_dy"]),
+                integer(&selection["width"]),
+                integer(&selection["height"]),
+            );
+            let found = search(&main["detection"], drawn, drawn_on, screen, None, scaling);
             let wanted: Vec<&Value> = result["matches"]
                 .as_array()
                 .expect("the matches")
                 .iter()
                 .filter(|found| found["group"].as_u64() == Some(number as u64))
-                .map(|found| &found["main"])
                 .collect();
             compared += 1;
             let same = found.len() == wanted.len()
                 && found.iter().zip(&wanted).all(|(found, wanted)| {
-                    let score_is_near = match (found.4, wanted["score"].as_f64()) {
+                    let score_is_near = match (found.1, wanted["main"]["score"].as_f64()) {
                         (Some(found), Some(wanted)) => (found - wanted).abs() <= SCORE_TOLERANCE,
                         // A rectangle, or a place where the tool could not read the score.
                         _ => true,
                     };
-                    (found.0, found.1, found.2, found.3)
-                        == (
-                            integer(&wanted["x"]),
-                            integer(&wanted["y"]),
-                            integer(&wanted["width"]),
-                            integer(&wanted["height"]),
-                        )
-                        && score_is_near
+                    found.0 == place_of(&wanted["main"]) && score_is_near
                 });
             if !same {
+                let mains: Vec<&Value> = wanted.iter().map(|found| &found["main"]).collect();
                 differences.push(format!(
-                    "{name}, group {number}, on {screen_name}: found {found:?}, Alyvix 4 found {wanted:?}"
+                    "{name}, group {number}, on {screen_name}: found {found:?}, Alyvix 4 found {mains:?}"
                 ));
+                continue;
+            }
+
+            // The subs, around every main that Alyvix 4 found. Alyvix 4 keeps the first
+            // place of each sub.
+            let subs = group["subs"].as_array().expect("the subs");
+            for (wanted, (place, _)) in wanted.iter().zip(&found) {
+                for (index, sub) in subs.iter().enumerate().filter(|(_, sub)| is_filled(sub)) {
+                    let detection = &sub["detection"];
+                    if detection["type"] == "text" {
+                        continue;
+                    }
+                    let (roi, selection) = (&sub["visuals"]["roi"], &sub["visuals"]["selection"]);
+                    let drawn = (
+                        drawn.0 + integer(&roi["main_dx"]) + integer(&selection["roi_dx"]),
+                        drawn.1 + integer(&roi["main_dy"]) + integer(&selection["roi_dy"]),
+                        integer(&selection["width"]),
+                        integer(&selection["height"]),
+                    );
+                    let first = region(roi, (place.0, place.1), screen).and_then(|area| {
+                        search(detection, drawn, drawn_on, screen, Some(area), scaling)
+                            .first()
+                            .map(|found| found.0)
+                    });
+                    let wanted_sub = wanted["subs"]
+                        .as_array()
+                        .expect("the subs that were found")
+                        .iter()
+                        .find(|found| found["index_in_group"].as_u64() == Some(index as u64 + 1))
+                        .map(place_of);
+                    compared += 1;
+                    if first != wanted_sub {
+                        differences.push(format!(
+                            "{name}, group {number}, sub {} of the main at {place:?}, on {screen_name}: found {first:?}, Alyvix 4 found {wanted_sub:?}",
+                            index + 1
+                        ));
+                    }
+                }
             }
         }
     }
@@ -333,19 +413,19 @@ fn check(corpus: &Path) -> usize {
 }
 
 #[test]
-fn the_main_components_of_the_public_corpus_are_found_as_alyvix_4_finds_them() {
+fn the_images_and_rectangles_of_the_public_corpus_are_found_as_alyvix_4_finds_them() {
     let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tools/golden/corpus");
 
     let compared = check(&corpus);
 
-    // 67 definitions on 6 screenshots, two of them with more than one group.
-    assert!(compared >= 402, "only {compared} searches were compared");
+    // 67 definitions on 6 screenshots: 420 searches of a main and 34 of a sub.
+    assert!(compared >= 454, "only {compared} searches were compared");
 }
 
 /// The corpus of desktop screenshots that is not published. It runs where the variable
 /// `ALYVIX_GOLDEN_LOCAL_CORPUS` names its folder.
 #[test]
-fn the_main_components_of_the_local_corpus_are_found_as_alyvix_4_finds_them() {
+fn the_images_and_rectangles_of_the_local_corpus_are_found_as_alyvix_4_finds_them() {
     let Some(corpus) = std::env::var_os("ALYVIX_GOLDEN_LOCAL_CORPUS") else {
         eprintln!("ALYVIX_GOLDEN_LOCAL_CORPUS is not set: the local corpus is not compared");
         return;

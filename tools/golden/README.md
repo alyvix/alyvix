@@ -74,10 +74,10 @@ does not give the same last digits on two machines.
 
 | Check | Reads | Where |
 | --- | --- | --- |
-| Main components of the image and rectangle definitions, through the kernels | The whole corpus | `native/crates/alyvix-vision-sys/tests/golden.rs`, with `cargo test` |
+| Image and rectangle components through the kernels: every main on the whole screenshot, every sub in its region around each main | The whole corpus | `native/crates/alyvix-vision-sys/tests/golden.rs`, with `cargo test` |
 
-The sub components, the text definitions and the decision "appeared" are checked when the
-crates and the nodes that produce them exist.
+The text components and the decision "appeared" are checked when the crates and the nodes
+that produce them exist.
 
 A second corpus, of desktop screenshots, is not published. On a machine that has it, set
 `ALYVIX_GOLDEN_LOCAL_CORPUS` to its folder and the same test also compares it.
