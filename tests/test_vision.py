@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """The bindings of the native vision and the searches of `alyvix.cv` on one picture: the
-contouring, the text settings of the nodes, the failures for the user, and a native search
-that lets the other Python threads run."""
+contouring, the text settings of the nodes, the failures for the user, a native search
+that lets the other Python threads run, and the time of a change of the page from its
+frames."""
 
 import itertools
 import json
@@ -19,6 +20,7 @@ import pytest
 from alyvix import ocr
 from alyvix._native import ImageSearch, Word, auto_contour, read_words
 from alyvix.cv import VisionFailure
+from alyvix.cv.page import _changed_at
 from alyvix.cv.search import (
     Group,
     Sub,
@@ -30,6 +32,7 @@ from alyvix.cv.search import (
     screenshot,
     text_rule,
 )
+from alyvix.web.session import Frame
 
 CORPUS = Path(__file__).resolve().parents[1] / "tools" / "golden" / "corpus"
 REGION = (100, 50, 600, 40)
@@ -188,3 +191,48 @@ def test_a_text_of_a_picture_is_read_in_its_region() -> None:
     screen = screenshot((CORPUS / "screens" / "login.png").read_bytes())
     reading = read_text(screen, Text(text_rule("check", "Sign in"), ocr.language()))
     assert reading.found and reading.extract_text is not None
+
+
+@pytest.mark.parametrize(
+    ("times", "shown_from", "first", "wanted"),
+    [
+        # No frame: the middle between the two pictures, more or less half of the time
+        # between them, as Alyvix 4 has it.
+        ((), 0, False, (150.0, 50.0)),
+        # The newest frame does not show the change, as when a frame differs from a picture.
+        ((110, 120), 9, False, (150.0, 50.0)),
+        # The first frame that shows the change gives its time, within one frame.
+        ((110, 120, 130, 140, 150), 2, False, (130.0, 16.0)),
+        ((110, 120, 130), 0, False, (110.0, 16.0)),
+        # A frame older than the last picture without the change, or newer than the picture
+        # with it, does not count.
+        ((90, 130, 210), 0, False, (130.0, 16.0)),
+        ((90,), 0, False, (150.0, 50.0)),
+        # Before the first picture, what the page showed at the start counts as of the start.
+        ((90, 130), 0, True, (100.0, 16.0)),
+        ((90, 130), 1, True, (130.0, 16.0)),
+    ],
+)
+def test_the_time_of_a_change_comes_from_the_first_frame_that_shows_it(
+    times: tuple[int, ...], shown_from: int, first: bool, wanted: tuple[float, float]
+) -> None:
+    # The pictures without and with the change were taken at 100 and 200.
+    frames = [Frame(float(at), bytes([number])) for number, at in enumerate(times)]
+
+    found = _changed_at(
+        frames, lambda frame: frame.jpeg[0] >= shown_from, 100.0, 200.0, first=first, frame_ms=16.0
+    )
+
+    assert found == wanted
+
+
+def test_few_of_many_frames_are_searched_for_the_time_of_a_change() -> None:
+    frames = [Frame(100.0 + number, bytes([number])) for number in range(100)]
+    looked: list[int] = []
+
+    def shows(frame: Frame) -> bool:
+        looked.append(frame.jpeg[0])
+        return frame.jpeg[0] >= 37
+
+    assert _changed_at(frames, shows, 100.0, 200.0, first=False, frame_ms=16.0) == (137.0, 16.0)
+    assert len(looked) <= 8

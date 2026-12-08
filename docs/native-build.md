@@ -266,7 +266,7 @@ uses them.
 
 | Name in `alyvix._native` | What it is in `alyvix-vision` |
 | --- | --- |
-| `Screenshot(picture)` | `Screenshot`, from a `Picture` (red, green, blue). `crop(area)` gives a `Template` |
+| `Screenshot(picture)`, `Screenshot.from_jpeg(data)` | `Screenshot`, from a `Picture` (red, green, blue) or from a frame of the browser screencast, decoded by the crate `zune-jpeg` in `alyvix-py`. `crop(area)` gives a `Template` |
 | `ImageSearch(template, likelihood, match_colors)`, `RectangleSearch(min_width, max_width, min_height, max_height)` | The searches; `find(screen, area, scaling_factor)` gives every place, and for an image its score |
 | `Language(name, data)` | `Language`: the name and the bytes of the language data |
 | `Region(area, unlimited)` | The region of a sub: `(dx, dy, width, height)` from the main, and the sides without limit |

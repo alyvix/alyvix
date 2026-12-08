@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The vision nodes on pages of a small server, in a real browser, and the checks of a vision
-object before a run."""
+"""The vision nodes on pages of a small server, in a real browser, the time at which a page
+shows what a search looks for, and the checks of a vision object before a run."""
 
 import base64
 import itertools
@@ -10,6 +10,7 @@ import json
 import logging
 import re
 import struct
+import sys
 import time
 import zlib
 from collections.abc import Callable, Iterator
@@ -23,10 +24,13 @@ from specs import FIXTURES, load_json
 from web_cases import goto, lit, run, script, step
 
 from alyvix import testcase
-from alyvix._native import Archive, Picture
+from alyvix._native import Archive, ImageSearch, Picture, Screenshot
+from alyvix.cv import VisionNotFound
+from alyvix.cv import page as cv_page
+from alyvix.cv import search as cv_search
 from alyvix.flow import check
 from alyvix.session import Run, RunOptions, new_run_id
-from alyvix.web import BrowserSettings, WebFailure, WebSession, actions
+from alyvix.web import BrowserSettings, Recording, WebFailure, WebSession, actions
 
 
 def _png(width: int, height: int, pixel: Callable[[int, int], tuple[int, int, int]]) -> bytes:
@@ -63,6 +67,37 @@ PAGES = {
             style="position:absolute;left:100px;top:80px" onclick="document.title = 'clicked'">
         <p style="position:absolute;left:150px;top:74px;margin:0;font-size:28px">
             Order 4521 ready</p>""",
+    # `window.flash(shown, hidden)` shows the logo after `shown` milliseconds and hides it
+    # after `hidden` (0: it stays). `window.times` gets the time of the page, in milliseconds
+    # since the epoch, at the start of the frame after the one that painted each change.
+    "/flash": f"""<title>Flash</title>
+        <style>body {{ margin: 0; background: #fff; }}
+            #dot {{ position: absolute; left: 400px; top: 300px; width: 20px; height: 20px;
+                background: #00f; }}</style>
+        <img id="logo" src="data:image/png;base64,{base64.b64encode(LOGO).decode()}"
+            style="position:absolute;left:100px;top:80px;visibility:hidden">
+        <div id="dot"></div>
+        <script>
+        const now = () => performance.timeOrigin + performance.now();
+        window.times = {{}};
+        const painted = name => requestAnimationFrame(
+            () => requestAnimationFrame(() => {{ window.times[name] = now(); }}));
+        window.flash = (shown, hidden) => {{
+            const logo = document.getElementById('logo');
+            setTimeout(() => {{ logo.style.visibility = 'visible'; painted('shown'); }}, shown);
+            if (hidden) {{
+                setTimeout(
+                    () => {{ logo.style.visibility = 'hidden'; painted('hidden'); }}, hidden);
+            }}
+        }};
+        // Changes the picture of the page at every frame.
+        window.move = () => {{
+            const dot = document.getElementById('dot');
+            let left = 400;
+            setInterval(
+                () => {{ left = 400 + (left - 393) % 300; dot.style.left = left + 'px'; }}, 16);
+        }};
+        </script>""",
     "/button": """<title>Button</title>
         <style>body { margin: 0; }</style>
         <button style="position:absolute;left:200px;top:100px;width:100px;height:40px"
@@ -237,20 +272,311 @@ def test_a_given_picture_is_searched_once(vision_session: WebSession, site: str)
     assert (text, matched) == ("Order 4521 ready", True)
 
 
-@pytest.mark.parametrize("detection", ["disappear", "appear_disappear"])
-def test_the_detections_of_a_later_task_are_refused(
-    vision_session: WebSession, site: str, detection: str
+# The time of a change ----------------------------------------------------------------------
+
+# One frame of the screencast of Chromium, and the step of the clock of the program.
+FRAME_MS = 1000 / 60 + cv_page._CLOCK_MS
+
+
+def _logo_on(session: WebSession) -> Callable[[Screenshot], object]:
+    """The search of the logo of `/flash`, alone."""
+    group = cv_search.object_of(_order()[:1], session.template)
+    return lambda screen: cv_search.find_object(screen, [group]).appeared
+
+
+def _page_time(session: WebSession, name: str) -> float:
+    session.page.wait_for_function(f"window.times.{name}")
+    found: float = session.page.evaluate(f"window.times.{name}")
+    return found
+
+
+@pytest.mark.parametrize("moving", [False, True])
+def test_the_time_of_a_change_is_the_time_of_the_frame_that_shows_it(
+    vision_session: WebSession, site: str, moving: bool
+) -> None:
+    vision_session.page.goto(site + "/flash")
+    if moving:
+        vision_session.page.evaluate("window.move()")
+    vision_session.page.evaluate("window.flash(400, 0)")
+
+    seen = cv_page.watch(
+        vision_session, _logo_on(vision_session), "The logo", limit_ms=10_000, pause=lambda: None
+    )
+
+    # The page notes the time one frame after the paint: the frame of the screencast has
+    # the time of the paint.
+    assert abs(seen.at_ms - _page_time(vision_session, "shown")) < 50
+    # Only a frame gives this accuracy: pictures taken one after the other give half of
+    # the time between two of them.
+    assert seen.accuracy_ms == pytest.approx(FRAME_MS)
+
+
+def test_a_thing_that_is_there_from_the_start_took_no_time(
+    vision_session: WebSession, site: str
+) -> None:
+    vision_session.page.goto(site + "/vision")
+    began_ms = cv_page.now_ms()
+
+    seen = cv_page.watch(
+        vision_session, _logo_on(vision_session), "The logo", limit_ms=10_000, pause=lambda: None
+    )
+
+    assert 0 <= seen.at_ms - began_ms < 50
+
+
+def test_a_page_with_two_pixels_for_each_css_pixel_is_timed_by_its_pictures(site: str) -> None:
+    # The frames of the screencast are then smaller than a picture and cannot be searched.
+    session = WebSession(BrowserSettings(width=640, height=400, device_scale_factor=2.0))
+    try:
+        session.page.goto(site + "/flash")
+        session.page.evaluate("window.flash(0, 0)")
+        _page_time(session, "shown")
+        shown = cv_search.screenshot(actions.page_picture(session, timeout_ms=5000))
+        logo = ImageSearch(shown.crop((200, 160, 64, 64)), 0.9, True)
+        session.page.goto(site + "/flash")
+        session.page.evaluate("window.flash(300, 0)")
+
+        seen = cv_page.watch(
+            session,
+            lambda screen: cv_search.find_image(screen, logo) or None,
+            "The logo",
+            limit_ms=10_000,
+            pause=lambda: None,
+        )
+
+        # The logo is twice as large in the picture as on the page.
+        assert seen.found[0][0][2:] == (64, 64)
+        # Between the last picture without the logo and the first with it.
+        assert abs(seen.at_ms - _page_time(session, "shown")) < 2 * seen.accuracy_ms + 50
+    finally:
+        session.close()
+
+
+def test_a_still_page_is_looked_at_only_now_and_then(
+    vision_session: WebSession, site: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pictures = 0
+    take = WebSession.screenshot
+
+    def count(session: WebSession, *args: Any, **kwargs: Any) -> bytes:
+        nonlocal pictures
+        pictures += 1
+        return take(session, *args, **kwargs)
+
+    monkeypatch.setattr(WebSession, "screenshot", count)
+    vision_session.page.goto(site + "/flash")
+
+    with pytest.raises(VisionNotFound):
+        cv_page.watch(
+            vision_session, _logo_on(vision_session), "The logo", limit_ms=2000, pause=lambda: None
+        )
+
+    # One picture at the start, then one every half second while no frame comes.
+    assert 3 <= pictures <= 8
+
+
+def test_a_frame_is_decoded_with_its_colours(vision_session: WebSession, site: str) -> None:
+    vision_session.page.goto(site + "/vision")
+    frame = Screenshot.from_jpeg(vision_session.page.screenshot(type="jpeg", quality=90))
+
+    assert (frame.width, frame.height) == (1280, 720)
+    # The logo is found only with its colours in the right order.
+    found = _logo_on(vision_session)(frame)
+    assert found is not None
+
+
+def test_the_video_of_the_run_goes_on_after_the_frames(site: str, tmp_path: Path) -> None:
+    def filmed(folder: Path, after_ms: int) -> int:
+        folder.mkdir()
+        session = WebSession(BrowserSettings(width=640, height=400))
+        session.record(Recording(folder, video=True))
+        try:
+            session.page.goto(site + "/flash")
+            with session.frames() as frames:
+                assert frames is not None
+                frames.wait(300)
+                assert frames.taken
+            session.page.evaluate("window.move()")
+            session.page.wait_for_timeout(after_ms)
+        finally:
+            session.close()
+        return sum(file.stat().st_size for file in session.video_files)
+
+    # A video that ended with the frames would not grow with what the page did after them.
+    assert filmed(tmp_path / "long", 2500) > 2 * filmed(tmp_path / "short", 100)
+
+
+# The detections and the measure of vision.object --------------------------------------------
+
+
+def _flash(shown: int, hidden: int) -> dict[str, Any]:
+    return script("flash", f"window.flash({shown}, {hidden})")
+
+
+def test_the_measure_of_an_object_is_the_time_until_the_page_showed_it(
+    vision_session: WebSession, site: str
 ) -> None:
     done = run(
         vision_session,
-        [_object("find", _order(), inputs={"detection": detection})],
+        [goto(site, "/flash"), _flash(600, 0), _object("find", _order()[:1])],
+        ["find.found => found"],
+    )
+
+    assert done.seen == [True]
+    span = done.span("find")
+    # The node starts a moment after the page was told to show the logo in 600 ms.
+    assert 450_000 <= span["duration_us"] <= 680_000
+    assert span["duration_us"] < span["wall_us"]
+    assert span["attributes"]["accuracy_ms"] == pytest.approx(FRAME_MS, abs=0.1)
+
+
+@pytest.mark.parametrize(
+    ("detection", "least_us", "most_us"),
+    [
+        # From the moment the logo appeared (300 ms) until it went away (1000 ms).
+        ("disappear", 600_000, 820_000),
+        # From the start of the node, a moment after the page was told.
+        ("appear_disappear", 850_000, 1_100_000),
+    ],
+)
+def test_a_disappearance_is_measured_from_the_appearance_or_from_the_start(
+    vision_session: WebSession, site: str, detection: str, least_us: int, most_us: int
+) -> None:
+    done = run(
+        vision_session,
+        [
+            goto(site, "/flash"),
+            _flash(300, 1000),
+            _object("find", _order()[:1], inputs={"detection": detection}),
+        ],
+        ["find.found => found", "find.main_rect => main"],
+    )
+
+    assert done.result.error_code is None, done.ended()
+    # The outputs are those of the object as it appeared.
+    assert done.seen == [True, {"x": 100, "y": 80, "width": 32, "height": 32}]
+    span = done.span("find")
+    assert least_us <= span["duration_us"] <= most_us
+    assert span["attributes"]["accuracy_ms"] < 100
+
+
+def test_an_object_that_stays_fails_a_disappearance_at_the_time_limit(
+    vision_session: WebSession, site: str
+) -> None:
+    done = run(
+        vision_session,
+        [
+            goto(site, "/vision"),
+            _object("find", _order()[:1], inputs={"detection": "disappear"}, timeout_ms=1500),
+        ],
+    )
+
+    status, code, message = done.failure("find")
+    assert (status, code) == ("timed_out", "vision_not_gone")
+    assert re.fullmatch(r"The object was still on the page after 1\.\d seconds\.", message)
+
+
+@pytest.mark.parametrize("detection", ["disappear", "appear_disappear"])
+def test_a_disappearance_cannot_be_seen_on_a_given_picture(
+    vision_session: WebSession, detection: str
+) -> None:
+    done = run(
+        vision_session,
+        [_object("find", _order(), inputs={"detection": detection, "image": lit(LOGO)})],
     )
     assert done.failure("find") == (
         "failed",
-        "detection_not_available",
-        f"The detection '{detection}' is not available yet: use the detection appear.",
+        "detection_needs_page",
+        f"The detection '{detection}' watches the page: it cannot look at a given picture.",
     )
     assert not vision_session.started
+
+
+# The picture an object was drawn on -------------------------------------------------------
+
+_SYSTEM = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+
+
+def _drawn(
+    lines: list[tuple[str, str]], width: int = 1280, height: int = 720, **context: Any
+) -> WebSession:
+    """A browser whose test case has the logo and the definition screenshot `s0`, captured
+    as this browser shows a page but for `context`. `lines` gets the log of the run."""
+    drawing = {
+        "id": "s0",
+        "store": "definition.axs",
+        "frame": 0,
+        "width": width,
+        "height": height,
+        "context": {
+            "viewport": {"width": width, "height": height},
+            "device_scale_factor": 1,
+            "browser_engine": "chromium",
+            "color_scheme": "light",
+            "locale": "en-US",
+            "operating_system": _SYSTEM,
+            "font_rendering": "directwrite",
+        }
+        | context,
+    }
+    return WebSession(
+        BrowserSettings(),
+        log=lambda level, message: lines.append((level, message)),
+        templates=TEMPLATES.get,
+        definitions={"s0": drawing}.get,
+    )
+
+
+def _find_drawn(session: WebSession, site: str) -> Any:
+    try:
+        return run(
+            session,
+            [goto(site, "/vision"), _object("find", _order()[:1], screenshot_id="s0")],
+            ["find.found => found"],
+        )
+    finally:
+        session.close()
+
+
+def test_a_page_of_another_size_than_the_drawing_is_a_failure_of_its_own(site: str) -> None:
+    done = _find_drawn(_drawn([], height=800), site)
+
+    assert done.failure("find") == (
+        "failed",
+        "screenshot_geometry_mismatch",
+        "The picture is 1280 by 720 pixels, but the object was drawn on a picture of 1280 by "
+        "800 pixels. Give the page the viewport and the scale factor of the drawing.",
+    )
+
+
+def test_a_page_of_another_scale_than_the_drawing_is_a_failure_of_its_own(site: str) -> None:
+    done = _find_drawn(_drawn([], device_scale_factor=2), site)
+
+    assert done.failure("find") == (
+        "failed",
+        "screenshot_geometry_mismatch",
+        "The page has the scale factor 1, but the object was drawn at the scale factor 2.",
+    )
+
+
+def test_a_drawing_of_another_browser_is_searched_and_the_log_says_so(site: str) -> None:
+    lines: list[tuple[str, str]] = []
+    done = _find_drawn(_drawn(lines, browser_engine="webkit", locale="it-IT"), site)
+
+    assert done.seen == [True]
+    assert (
+        "warning",
+        "The object was drawn on a page with browser engine webkit, here chromium; locale "
+        "it-IT, here en-US: the page of this run may look different.",
+    ) in lines
+
+
+def test_a_page_as_the_drawing_says_nothing(site: str) -> None:
+    lines: list[tuple[str, str]] = []
+    done = _find_drawn(_drawn(lines), site)
+
+    assert done.seen == [True]
+    assert not [message for level, message in lines if level == "warning"]
 
 
 def test_a_point_of_the_picture_is_a_point_of_the_device(site: str) -> None:

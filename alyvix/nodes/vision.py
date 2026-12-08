@@ -5,32 +5,36 @@
 the pixels of a page picture.
 
 A search with an `image` input looks at that picture once and goes on with what it found. A
-search without one looks at the current page, one lossless picture after the other, until it
-finds what it looks for; when the time of the node ends first, the node fails with
-`vision_not_found`.
+search without one watches the current page until it finds what it looks for; when the time
+of the node ends first, the node fails with `vision_not_found`. The measure of a search on
+the page is the time from the start of the node until the page showed what was found, and
+the attribute `accuracy_ms` says how exact it is (`alyvix.cv.page`).
 
 Rectangles are `{"x", "y", "width", "height"}` and points `{"x", "y"}`, in the pixels of the
 picture: a page picture has `device_scale_factor` pixels for each CSS pixel, and the mouse
 actions turn them into CSS pixels.
 """
 
+import sys
 from collections.abc import Callable, Mapping
 from typing import Any, Final, cast
 
 from alyvix._native import ImageSearch, RectangleSearch, Screenshot
 from alyvix.cv import search as cv
 from alyvix.cv.errors import VisionFailure
-from alyvix.cv.page import watch
+from alyvix.cv.page import now_ms, watch
 from alyvix.flow import NodeContext, NodeFailure, Secret
 from alyvix.nodes.registry import Registry
 from alyvix.nodes.web import _measured, _session, _timeout_ms
 from alyvix.ocr import Reading, Rect
-from alyvix.web import actions
+from alyvix.web import WebSession, actions
 
 NODES = Registry()
 
 _DETECTIONS: Final = ("appear", "disappear", "appear_disappear")
 _NOWHERE: Final[Rect] = (0, 0, 0, 0)
+# The operating systems as a capture context names them.
+_SYSTEMS: Final = {"win32": "windows", "linux": "linux", "darwin": "macos"}
 
 
 def _image(ctx: NodeContext) -> bytes | None:
@@ -97,22 +101,86 @@ def _point_value(rect: Rect, point: Mapping[str, Any] | None = None) -> dict[str
     return {"x": x, "y": y}
 
 
+def _timed(ctx: NodeContext, measure_ms: float, accuracy_ms: float) -> None:
+    """Report the measure of a search on the page, and how exact it is."""
+    # A frame can be a moment older than the start of the node.
+    ctx.timed(max(measure_ms, 0.0))
+    ctx.attribute("accuracy_ms", round(accuracy_ms, 1))
+
+
 def _look[T](
-    ctx: NodeContext, search: Callable[[Screenshot, float], T | None], what: str
+    ctx: NodeContext,
+    began_ms: float,
+    search: Callable[[Screenshot, float], T | None],
+    what: str,
 ) -> T | None:
-    """Search the input `image` once (None: not there), or watch the page until found."""
+    """Search the input `image` once (None: not there), or watch the page until found; the
+    measure is then the time from `began_ms`, the start of the node, until the page showed
+    what was found."""
     session = _session(ctx)
     scale = session.settings.device_scale_factor
     image = _image(ctx)
     if image is not None:
         return search(cv.screenshot(image), scale)
-    return watch(
+    seen = watch(
         session,
         lambda screen: search(screen, scale),
         what,
         limit_ms=_timeout_ms(ctx),
         pause=lambda: ctx.sleep(0),
     )
+    _timed(ctx, seen.at_ms - began_ms, seen.accuracy_ms)
+    return seen.found
+
+
+def _same_size(drawing: Mapping[str, Any] | None, screen: Screenshot) -> None:
+    """A picture of another size than the one an object was drawn on cannot show the
+    object where it was drawn: that is a failure of its own, not "not found"."""
+    if drawing is None:
+        return
+    width, height = drawing["width"], drawing["height"]
+    if (screen.width, screen.height) != (width, height):
+        raise VisionFailure(
+            "screenshot_geometry_mismatch",
+            f"The picture is {screen.width} by {screen.height} pixels, but the object was "
+            f"drawn on a picture of {width} by {height} pixels. Give the page the viewport "
+            "and the scale factor of the drawing.",
+        )
+
+
+def _same_context(drawing: Mapping[str, Any] | None, session: WebSession) -> None:
+    """Compare the page of the run with the capture context of the drawing: another scale
+    factor is a failure, because every pixel differs; another browser engine, operating
+    system, colour scheme or locale may change how the page looks, and the log says so."""
+    if drawing is None:
+        return
+    settings = session.settings
+    context = drawing["context"]
+    drawn_scale = context["device_scale_factor"]
+    if drawn_scale != settings.device_scale_factor:
+        raise VisionFailure(
+            "screenshot_geometry_mismatch",
+            f"The page has the scale factor {settings.device_scale_factor:g}, but the object "
+            f"was drawn at the scale factor {drawn_scale:g}.",
+        )
+    here = {
+        "browser_engine": settings.engine,
+        "operating_system": _SYSTEMS.get(sys.platform, sys.platform),
+        # A browser without a colour scheme of the test case is light.
+        "color_scheme": settings.color_scheme or "light",
+        "locale": settings.locale,
+    }
+    different = [
+        f"{name.replace('_', ' ')} {context[name]}, here {value}"
+        for name, value in here.items()
+        if context[name] != value
+    ]
+    if different:
+        session.tell(
+            "warning",
+            f"The object was drawn on a page with {'; '.join(different)}: the page of this "
+            "run may look different.",
+        )
 
 
 def _text_of(reading: Reading | None, component: Mapping[str, Any]) -> str:
@@ -130,26 +198,36 @@ def _text_of(reading: Reading | None, component: Mapping[str, Any]) -> str:
 
 @NODES.node("vision.object")
 def find_object(ctx: NodeContext) -> str:
+    began_ms = now_ms()
     detection = ctx.typed("detection", str)
     if detection not in _DETECTIONS:
         raise VisionFailure(
             "detection_invalid", "The detection must be appear, disappear or appear_disappear."
         )
-    if detection != "appear":
-        # The timing of a disappearance on the frames of the page comes with its own task.
+    on_page = _image(ctx) is None
+    if detection != "appear" and not on_page:
         raise VisionFailure(
-            "detection_not_available",
-            f"The detection '{detection}' is not available yet: use the detection appear.",
+            "detection_needs_page",
+            f"The detection '{detection}' watches the page: it cannot look at a given picture.",
         )
+    session = _session(ctx)
     # The config follows the schema of the descriptor: the run was validated.
     components = cast("list[dict[str, Any]]", ctx.config["components"])
-    group = cv.object_of(components, _session(ctx).template)
+    group = cv.object_of(components, session.template)
+    name = ctx.screenshot_id
+    drawing = None if name is None else session.definition(name)
+    if on_page:
+        _same_context(drawing, session)
 
     def appeared(screen: Screenshot, scale: float) -> cv.MainFound | None:
+        _same_size(drawing, screen)
         found = cv.find_object(screen, [group], scale).appeared
         return None if found is None else found[0]
 
-    main = _look(ctx, appeared, "The object")
+    if detection == "appear":
+        main = _look(ctx, began_ms, appeared, "The object")
+    else:
+        main = _appear_and_disappear(ctx, began_ms, appeared, from_start=detection != "disappear")
     ctx.set_output("found", main is not None)
     subs = components[1:]
     places = [_NOWHERE] * len(subs) if main is None else [place or _NOWHERE for place in main.subs]
@@ -174,8 +252,48 @@ def find_object(ctx: NodeContext) -> str:
     return "then"
 
 
+def _appear_and_disappear(
+    ctx: NodeContext,
+    began_ms: float,
+    appeared: Callable[[Screenshot, float], cv.MainFound | None],
+    *,
+    from_start: bool,
+) -> cv.MainFound:
+    """Watch the page until the object appears and then until it is gone, as Alyvix 4 does;
+    both waits share the time of the node. The measure ends when the object is gone, and
+    starts at the start of the node (`from_start`, the detection appear_disappear) or when
+    the object appeared (the detection disappear). Gives the object as it appeared."""
+    session = _session(ctx)
+    scale = session.settings.device_scale_factor
+
+    def pause() -> None:
+        ctx.sleep(0)
+
+    shown = watch(
+        session,
+        lambda screen: appeared(screen, scale),
+        "The object",
+        limit_ms=_timeout_ms(ctx),
+        pause=pause,
+    )
+    hidden = watch(
+        session,
+        lambda screen: None if appeared(screen, scale) is not None else True,
+        "The object",
+        limit_ms=_timeout_ms(ctx),
+        pause=pause,
+        gone=True,
+    )
+    if from_start:
+        _timed(ctx, hidden.at_ms - began_ms, hidden.accuracy_ms)
+    else:
+        _timed(ctx, hidden.at_ms - shown.at_ms, hidden.accuracy_ms + shown.accuracy_ms)
+    return shown.found
+
+
 @NODES.node("vision.find_image")
 def find_image(ctx: NodeContext) -> str:
+    began_ms = now_ms()
     template = ctx.typed("template", bytes)
     threshold = ctx.typed("threshold", float)
     if not 0 <= threshold <= 1:
@@ -184,6 +302,7 @@ def find_image(ctx: NodeContext) -> str:
     region = _rect(ctx, "region")
     found = _look(
         ctx,
+        began_ms,
         lambda screen, scale: (
             cv.find_image(screen, search, region=region, scaling_factor=scale) or None
         ),
@@ -198,6 +317,7 @@ def find_image(ctx: NodeContext) -> str:
 
 @NODES.node("vision.find_rectangles")
 def find_rectangles(ctx: NodeContext) -> str:
+    began_ms = now_ms()
     sizes = [ctx.typed(pin, int) for pin in ("min_width", "max_width", "min_height", "max_height")]
     if any(size < 0 for size in sizes) or sizes[0] > sizes[1] or sizes[2] > sizes[3]:
         raise VisionFailure(
@@ -208,6 +328,7 @@ def find_rectangles(ctx: NodeContext) -> str:
     region = _rect(ctx, "region")
     found = _look(
         ctx,
+        began_ms,
         lambda screen, scale: (
             cv.find_rectangles(screen, search, region=region, scaling_factor=scale) or None
         ),
@@ -221,6 +342,7 @@ def find_rectangles(ctx: NodeContext) -> str:
 
 @NODES.node("vision.read_text")
 def read_text(ctx: NodeContext) -> str:
+    began_ms = now_ms()
     pattern = ctx.input("pattern", None)
     extract = ctx.input("extract", None)
     if not isinstance(pattern, str | None) or not isinstance(extract, str | None):
@@ -237,7 +359,7 @@ def read_text(ctx: NodeContext) -> str:
         # On the page, a text that is not found yet is looked for again.
         return found if found.found or not page else None
 
-    found = _look(ctx, reading, "The text")
+    found = _look(ctx, began_ms, reading, "The text")
     ctx.set_output("text", "" if found is None else found.scraped_text)
     ctx.set_output("matched", found is not None and found.found)
     ctx.set_output("value", "" if found is None else found.extract_text or "")

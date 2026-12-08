@@ -9,6 +9,7 @@ format to the current one, in memory.
 """
 
 import json
+import logging
 import os
 import secrets
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import NoReturn
 from uuid import UUID
 
+from alyvix import spec
 from alyvix._native import Archive, ArchiveError
 from alyvix.testcase.migrations import JsonObject, archive_error, migrate
 
@@ -37,6 +39,10 @@ LAYOUT_ENTRY = "layout.json"
 CODE_FOLDER = "code/"
 # The pictures that the vision nodes look for, by file name.
 TEMPLATE_FOLDER = "assets/templates/"
+# Which definition screenshot belongs to which node, and how each was captured.
+SCREENSHOTS_ENTRY = "assets/screenshots/index.json"
+
+_LOG = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -83,6 +89,24 @@ class Testcase:
         """The file names of the templates of the vision nodes (`assets/templates/logo.png`
         is `logo.png`)."""
         return templates_of(self.archive)
+
+    @property
+    def definitions(self) -> dict[str, JsonObject]:
+        """The definition screenshots by their id, as `assets/screenshots/index.json` has
+        them: the size of each and how it was captured. Empty without that file, and for a
+        file that does not follow its schema: a vision object is then not compared with the
+        picture it was drawn on."""
+        data = self.archive.get(SCREENSHOTS_ENTRY)
+        if data is None:
+            return {}
+        try:
+            index = json.loads(data)
+        except ValueError:
+            index = None
+        if not spec.validator_for("screenshots-index.schema.json").is_valid(index):
+            _LOG.warning("%s does not follow its schema and is not used", SCREENSHOTS_ENTRY)
+            return {}
+        return {entry["id"]: entry for entry in index["screenshots"]}
 
 
 def templates_of(archive: Archive, prefix: str = "") -> frozenset[str]:

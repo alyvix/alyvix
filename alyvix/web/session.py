@@ -20,7 +20,8 @@ import shutil
 import tempfile
 import time
 from collections import deque
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from importlib import resources
 from pathlib import Path
@@ -41,6 +42,8 @@ from playwright.sync_api import (
     Request,
     Response,
     Route,
+    ScreencastFrame,
+    ScreencastSize,
     WebError,
     sync_playwright,
 )
@@ -119,6 +122,44 @@ type Log = Callable[[str, str], None]
 # The bytes of a file of the assets of the test case (`assets/files/<name>`), by its name;
 # None when there is no such file.
 type Assets = Callable[[str], bytes | None]
+# The entry of a definition screenshot in `assets/screenshots/index.json`, by its id; None
+# when the test case has no such screenshot.
+type Definitions = Callable[[str], Mapping[str, Any] | None]
+# The quality of the frames of the screencast, from 0 to 100. A frame is only compared with
+# what a lossless picture already showed.
+_FRAME_QUALITY: Final = 90
+
+
+@dataclass(frozen=True)
+class Frame:
+    """A frame of the screencast of a page: the picture of the page changed at `at_ms`
+    (milliseconds since the epoch, on the clock of the browser) and became `jpeg`."""
+
+    at_ms: float
+    jpeg: bytes
+
+
+class Frames:
+    """The frames of the screencast of a page, while a vision step watches it. A frame is
+    not masked as a picture is: it stays in memory and is never stored or shown.
+
+    The browser library gives a frame only while it waits: `wait` lets it."""
+
+    def __init__(self, page: Page) -> None:
+        self._page = page
+        # Oldest first. The owner of the watch drops the ones it needs no more.
+        self.taken: list[Frame] = []
+
+    def take(self, frame: ScreencastFrame) -> None:
+        self.taken.append(Frame(frame["timestamp"], frame["data"]))
+
+    def wait(self, milliseconds: float) -> None:
+        """Let the frames of the next `milliseconds` come in."""
+        try:
+            self._page.wait_for_timeout(milliseconds)
+        except Error as error:
+            # A page that closed gives no frame; the next picture of the watch says so.
+            _LOG.info("the frames of a page could not be waited for: %s", error.message)
 
 
 @dataclass(frozen=True)
@@ -248,17 +289,20 @@ class WebSession:
         private: Iterable[str] = (),
         assets: Assets | None = None,
         templates: Assets | None = None,
+        definitions: Definitions | None = None,
     ) -> None:
         """`log` gets the lines for the log of the run, as (level, message). `private` are
         the texts of the secrets of the run: no picture, video or trace may show them.
         `assets` gives the files of the test case that steps may send to a page, `templates`
-        the pictures that the vision steps look for (`assets/templates/<name>`)."""
+        the pictures that the vision steps look for (`assets/templates/<name>`),
+        `definitions` the definition screenshots that the vision objects were drawn on."""
         if settings.engine not in ENGINES:
             raise ValueError(f"unknown browser: {settings.engine}")
         self._settings = settings
         self._log = log
         self._assets = assets
         self._templates = templates
+        self._definitions = definitions
         self._library: Playwright | None = None
         self._browser: Browser | None = None
         self._context: BrowserContext | None = None
@@ -487,7 +531,7 @@ class WebSession:
         if launched:
             self._version = self._browser.version
             mode = "headless" if settings.headless else "with a window"
-            self._tell("info", f"Browser started: {settings.engine} {self._version}, {mode}.")
+            self.tell("info", f"Browser started: {settings.engine} {self._version}, {mode}.")
             self._tell_unchecked()
         return context
 
@@ -505,7 +549,7 @@ class WebSession:
             _LOG.warning("the browser did not start with its sandbox: %s", error.message)
         browser = launcher.launch(headless=headless, chromium_sandbox=False)
         self._sandbox = False
-        self._tell("warning", "The browser was started without its sandbox.")
+        self.tell("warning", "The browser was started without its sandbox.")
         return browser
 
     def info(self) -> dict[str, Any] | None:
@@ -632,12 +676,12 @@ class WebSession:
         self._page_messages += 1
         if self._page_messages > _PAGE_MESSAGES:
             if self._page_messages == _PAGE_MESSAGES + 1:
-                self._tell("info", "The next messages of the pages are not in the log of the run.")
+                self.tell("info", "The next messages of the pages are not in the log of the run.")
             return
         if len(text) > _PAGE_MESSAGE_CHARACTERS:
             text = text[:_PAGE_MESSAGE_CHARACTERS] + "..."
         what = "A message" if kind == "console" else "An error"
-        self._tell(level, f"{what} of the page: {text}")
+        self.tell(level, f"{what} of the page: {text}")
 
     def seen(self, kind: Literal["request", "response", "console", "error"]) -> list[Seen]:
         """What of this kind happened in the pages since the step before the one that runs now
@@ -731,6 +775,44 @@ class WebSession:
             )
         return data
 
+    def definition(self, screenshot_id: str) -> Mapping[str, Any] | None:
+        """The definition screenshot of a node as `assets/screenshots/index.json` has it:
+        its size and how it was captured. None when the test case has none with this id."""
+        return None if self._definitions is None else self._definitions(screenshot_id)
+
+    # Frames ----------------------------------------------------------------------------------
+
+    @contextmanager
+    def frames(self) -> Iterator[Frames | None]:
+        """The frames of the screencast of the current page, from now until the block ends:
+        they say when the picture of the page changed. None when the browser gives no
+        screencast. A video or a trace that is being recorded goes on."""
+        page = self.page
+        frames = Frames(page)
+        scale = self._settings.device_scale_factor
+        viewport = page.viewport_size or {
+            "width": self._settings.width,
+            "height": self._settings.height,
+        }
+        # The size of a lossless picture. The browser may give smaller frames.
+        size: ScreencastSize = {
+            "width": round(viewport["width"] * scale),
+            "height": round(viewport["height"] * scale),
+        }
+        try:
+            page.screencast.start(on_frame=frames.take, size=size, quality=_FRAME_QUALITY)
+        except Error as error:
+            _LOG.info("the screencast of a page could not start: %s", error.message)
+            yield None
+            return
+        try:
+            yield frames
+        finally:
+            try:
+                page.screencast.stop()
+            except Error as error:
+                _LOG.info("the screencast of a page could not stop: %s", error.message)
+
     # Routes ----------------------------------------------------------------------------------
 
     def route(
@@ -820,7 +902,7 @@ class WebSession:
             return self.screenshot(page, timeout_ms=timeout_ms)
         except Error as error:
             _LOG.warning("a screenshot of the run could not be taken: %s", error.message)
-            self._tell("warning", "A screenshot of the run could not be taken.")
+            self.tell("warning", "A screenshot of the run could not be taken.")
             return None
 
     def watch(self, watch: Watch) -> None:
@@ -978,9 +1060,10 @@ class WebSession:
         """Say once in the log of the run that the certificates are not checked."""
         if self._settings.ignore_certificate_errors and not self._unchecked_told:
             self._unchecked_told = True
-            self._tell("warning", _UNCHECKED)
+            self.tell("warning", _UNCHECKED)
 
-    def _tell(self, level: str, message: str) -> None:
+    def tell(self, level: str, message: str) -> None:
+        """Write a line of the program into the log of the run."""
         if self._log is not None:
             self._log(level, message)
 

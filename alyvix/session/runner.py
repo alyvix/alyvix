@@ -153,6 +153,7 @@ class Run:
             prepare=self._warm_up if self._needs_browser else None,
         )
         archive = case.archive
+        definitions = case.definitions
         self._session = web.WebSession(
             web.BrowserSettings.of_testcase(
                 settings["browser"], headless=not options.headed, secrets=options.secrets
@@ -161,6 +162,7 @@ class Run:
             private=options.secrets.values(),
             assets=lambda name: archive.get(_FILES + name),
             templates=lambda name: archive.get(TEMPLATE_FOLDER + name),
+            definitions=definitions.get,
         )
         try:
             self._interpreter = flow.Interpreter(

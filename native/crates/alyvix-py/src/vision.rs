@@ -14,6 +14,10 @@ use alyvix_vision::{Error, Group, MainComponent, Rectangle, Sub, SubComponent, T
 use pyo3::create_exception;
 use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
+use zune_jpeg::JpegDecoder;
+use zune_jpeg::zune_core::bytestream::ZCursor;
+use zune_jpeg::zune_core::colorspace::ColorSpace;
+use zune_jpeg::zune_core::options::DecoderOptions;
 
 use crate::store::Picture;
 use crate::with_kind;
@@ -80,6 +84,32 @@ impl Screenshot {
             height,
         })
         .map_err(|error| vision_error(py, &error))
+    }
+
+    /// A frame of the browser screencast, which is a JPEG file, as a screenshot. A frame is
+    /// not exact at sharp edges: it is searched only to learn when a picture changed.
+    #[staticmethod]
+    fn from_jpeg(py: Python<'_>, data: &[u8]) -> PyResult<Self> {
+        let decoded = py.detach(|| {
+            let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::BGR);
+            let mut decoder = JpegDecoder::new_with_options(ZCursor::new(data), options);
+            let bgr = decoder.decode().map_err(|error| error.to_string())?;
+            let info = decoder
+                .info()
+                .ok_or_else(|| "the frame has no size".to_owned())?;
+            let (width, height) = (info.width, info.height);
+            alyvix_vision::Screenshot::new(bgr, usize::from(width), usize::from(height))
+                .map(|screen| Self {
+                    screen,
+                    width: u32::from(width),
+                    height: u32::from(height),
+                })
+                .map_err(|error| error.to_string())
+        });
+        decoded.map_err(|reason| {
+            let message = format!("the frame cannot be used: {reason}");
+            with_kind(py, VisionError::new_err(message), "invalid_input")
+        })
     }
 
     #[getter]

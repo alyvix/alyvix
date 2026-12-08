@@ -24,3 +24,5 @@ alyvix-vision = { path = "../alyvix-vision" }
 pyo3.workspace = true
 # v7: the identifier of a new test case or run is a UUID version 7.
 uuid = { version = "1.29.3", features = ["v7"] }
+# Decodes the frames of the browser screencast, which are JPEG.
+zune-jpeg = "0.5.15"

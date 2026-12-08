@@ -549,6 +549,11 @@ class NodeContext:
     def config(self) -> JsonObject:
         return self._node.config
 
+    @property
+    def screenshot_id(self) -> str | None:
+        """The id of the definition screenshot of the node, when it has one."""
+        return self._node.screenshot_id
+
     def service[T](self, kind: type[T]) -> T:
         """The object of this class that the run was started with."""
         found = self._run._services.get(kind)

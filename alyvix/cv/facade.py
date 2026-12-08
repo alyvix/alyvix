@@ -3,11 +3,12 @@
 
 """Vision for the code of a code node (`from alyvix import cv`).
 
-Each function does what its vision node does. Without `image` a search looks at the current
-page of the run, one picture after the other, until it finds what it looks for or the time of
-the code node ends; it is then a span of kind `detail` inside the code node, as an action of
-`alyvix.web` is. With `image` (the PNG bytes of a picture, as `web.screenshot` gives them) it
-looks once. The mouse and keyboard functions work on the pixels of a page picture.
+Each function does what its vision node does. Without `image` a search watches the current
+page of the run until it finds what it looks for or the time of the code node ends; it is
+then a span of kind `detail` inside the code node, as an action of `alyvix.web` is, and its
+measure is the time until the page showed what was found. With `image` (the PNG bytes of a
+picture, as `web.screenshot` gives them) it looks once. The mouse and keyboard functions work
+on the pixels of a page picture.
 
 A failure raises `VisionFailure`, `VisionNotFound`, `WebFailure` or `WebTimeout`, with the
 message the node would give.
@@ -21,7 +22,7 @@ from jsonschema import Draft202012Validator
 from alyvix import spec
 from alyvix._native import ImageSearch, RectangleSearch, Screenshot
 from alyvix.cv.errors import VisionFailure
-from alyvix.cv.page import watch
+from alyvix.cv.page import now_ms, watch
 from alyvix.cv.search import (
     MainFound,
     Text,
@@ -39,7 +40,7 @@ from alyvix.cv.search import read_text as read_text_in
 from alyvix.flow import Secret
 from alyvix.flow.code import running
 from alyvix.ocr import DEFAULT_LANGUAGE, Reading, Rect
-from alyvix.web import WebSession, actions
+from alyvix.web import Timing, WebSession, actions
 from alyvix.web.facade import step
 
 type Point = tuple[float, float]
@@ -64,17 +65,21 @@ def _search[T](
     if image is not None:
         return search(screenshot(image), _scaling())
 
-    def act(session: WebSession, limit: float) -> tuple[T, None]:
+    def act(session: WebSession, limit: float) -> tuple[T, Timing]:
+        began_ms = now_ms()
         scale = session.settings.device_scale_factor
         ctx = running()
-        found = watch(
+        seen = watch(
             session,
             lambda screen: search(screen, scale),
             what,
             limit_ms=limit,
             pause=lambda: ctx.sleep(0),
         )
-        return found, None
+        # The measure of the step: until the page showed what was found.
+        measure_ms = max(seen.at_ms - began_ms, 0.0)
+        details = {"accuracy_ms": round(seen.accuracy_ms, 1)}
+        return seen.found, Timing(measure_ms, measure_ms, navigated=False, details=details)
 
     return step(name, act)
 

@@ -65,6 +65,8 @@ class Node:
     measure: Mapping[str, Any] | None = None
     # The run screenshots of the node where they differ from the settings of the test case.
     screenshots: Mapping[str, bool] | None = None
+    # The definition screenshot of the node: an id of `assets/screenshots/index.json`.
+    screenshot_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -154,6 +156,7 @@ def _graph(graph_id: str, body: Mapping[str, Any], function: Mapping[str, Any] |
             title=item.get("title"),
             measure=item.get("measure"),
             screenshots=item.get("screenshots"),
+            screenshot_id=item.get("screenshot_id"),
         )
         if node.id in nodes:
             raise ProgramError(
