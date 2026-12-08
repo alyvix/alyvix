@@ -129,7 +129,8 @@ def test_the_browser_starts_ahead_of_the_flow_and_is_in_no_measure(
     warm_up = WebSession.warm_up
 
     def slow(session: WebSession) -> None:
-        time.sleep(1.5)
+        # Much longer than the two steps take, also on a loaded machine.
+        time.sleep(4)
         warm_up(session)
 
     monkeypatch.setattr(WebSession, "warm_up", slow)
@@ -142,9 +143,9 @@ def test_the_browser_starts_ahead_of_the_flow_and_is_in_no_measure(
     group = next(span for span in found.spans if span["kind"] == "group")
     # Neither the group that holds the first step in the browser nor the run pays for the
     # start of the browser.
-    assert group["wall_us"] < 1_500_000
-    assert found.run["duration_us"] < 1_500_000
-    assert found.spans[0]["attributes"]["unmeasured_ms"] >= 1500
+    assert group["wall_us"] < 4_000_000
+    assert found.run["duration_us"] < 4_000_000
+    assert found.spans[0]["attributes"]["unmeasured_ms"] >= 4000
 
 
 def test_a_test_case_without_a_step_in_the_browser_starts_no_browser(
