@@ -310,7 +310,12 @@
                       ]
                     },
                     "language": {
-                      "type": "string"
+                      "enum": [
+                        "eng",
+                        "deu",
+                        "fra",
+                        "ita"
+                      ]
                     },
                     "pattern": {
                       "type": "string"
@@ -532,7 +537,15 @@
         {
           "id": "language",
           "type": "string",
-          "default": "eng"
+          "widget": "enum",
+          "values": [
+            "eng",
+            "deu",
+            "fra",
+            "ita"
+          ],
+          "default": "eng",
+          "description": "The language of the text: English, German, French or Italian."
         },
         {
           "id": "pattern",

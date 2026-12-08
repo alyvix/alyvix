@@ -31,6 +31,7 @@ from alyvix._native import Language, Word
 __all__ = [
     "DEFAULT_LANGUAGE",
     "EXTRACTS",
+    "LANGUAGES",
     "MODES",
     "Reading",
     "Rect",
@@ -53,6 +54,9 @@ type Rect = tuple[int, int, int, int]
 type Clock = Callable[[], datetime.datetime]
 
 DEFAULT_LANGUAGE: Final = "eng"
+# The languages the package has data for, by their Tesseract names: English, German, French
+# and Italian, the ones of Alyvix 4.
+LANGUAGES: Final = ("eng", "deu", "fra", "ita")
 # The text settings of the vision nodes: what a text component does with its words, and the
 # value that the mode `extract` takes.
 MODES: Final = ("read", "check", "extract")

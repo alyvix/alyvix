@@ -43,6 +43,9 @@ REQUIRED_ENTRIES = (
     "alyvix/spec/nodes/vision.json",
     "alyvix/spec/schemas/testcase.schema.json",
     "alyvix/ocr/tessdata/eng.traineddata",
+    "alyvix/ocr/tessdata/deu.traineddata",
+    "alyvix/ocr/tessdata/fra.traineddata",
+    "alyvix/ocr/tessdata/ita.traineddata",
 )
 # What `alyvix run` prints for the test case: a line for each measure, the line its log
 # node writes with the number that the vision node read, and the exit of the run.

@@ -187,9 +187,22 @@ def test_a_native_search_lets_the_other_python_threads_run() -> None:
         assert longest < took / 2, (name, took, longest)
 
 
-def test_a_text_of_a_picture_is_read_in_its_region() -> None:
+def test_the_specification_offers_the_languages_of_the_package() -> None:
+    specification = Path(ocr.__file__).parents[1] / "spec" / "nodes" / "vision.json"
+    nodes = json.loads(specification.read_text(encoding="utf-8"))
+    offered = [
+        tuple(data_input["values"])
+        for node in nodes["nodes"]
+        for data_input in node.get("data_inputs", [])
+        if data_input["id"] == "language"
+    ]
+    assert offered == [ocr.LANGUAGES]
+
+
+@pytest.mark.parametrize("name", ocr.LANGUAGES)
+def test_a_text_of_a_picture_is_read_in_its_region_with_each_language(name: str) -> None:
     screen = screenshot((CORPUS / "screens" / "login.png").read_bytes())
-    reading = read_text(screen, Text(text_rule("check", "Sign in"), ocr.language()))
+    reading = read_text(screen, Text(text_rule("check", "Sign in"), ocr.language(name)))
     assert reading.found and reading.extract_text is not None
 
 

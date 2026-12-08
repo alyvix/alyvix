@@ -1223,8 +1223,8 @@ alyvix/                    Python package
   cv/                      search.py: searches, objects, text rules on page pictures; page.py:
                            watch the page; errors.py; facade.py: alyvix.cv for the code
   ocr/                     the text logic of Alyvix 4 (patterns, numbers, dates, maps);
-                           tessdata/: the English language data of Tesseract, the file of
-                           Alyvix 4
+                           tessdata/: the language data of Tesseract for English, German,
+                           French and Italian, the files of Alyvix 4
   spec/                    the file formats, see alyvix/spec/README.md; inside the package
                            because the descriptors and the schemas are needed at run time
     __init__.py            descriptors, schemas, validator_for: reading them
@@ -1308,5 +1308,5 @@ The Rust dependencies have licenses that can be combined with it; `native/deny.t
 and the continuous integration checks them. One dependency brings C sources: the crate
 `libwebp-sys` holds libwebp, which has a BSD 3-Clause license.
 
-The package holds the English language data of Tesseract (`alyvix/ocr/tessdata`), under the
-Apache License 2.0; `COPYING` in that folder is its note.
+The package holds the language data of Tesseract for English, German, French and Italian
+(`alyvix/ocr/tessdata`), under the Apache License 2.0; `COPYING` in that folder is its note.

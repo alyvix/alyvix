@@ -187,8 +187,10 @@ and is not in the kernels: it is in `alyvix.ocr`.
 - **`ax_ocr_words` keeps the words in the engine** and says how much room they need;
   `ax_ocr_copy_words` copies them into buffers of the caller. So a picture is never read twice
   for lack of room.
-- **The language file** is `alyvix/ocr/tessdata/eng.traineddata`, the file of Alyvix 4. Its
-  licence note is `COPYING` in the same folder.
+- **The language files** are `eng`, `deu`, `fra` and `ita` in `alyvix/ocr/tessdata`
+  (`<name>.traineddata`), the files of Alyvix 4. Their licence note is `COPYING` in the same
+  folder. A text component and the node Read text choose one of them by its name; a text is
+  read with one language at a time.
 - **Not ported:** `TextManager._find_main`, which reads text inside the text boxes of the
   contouring. Alyvix 4 never reaches it, because a text is never a main component.
 
