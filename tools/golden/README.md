@@ -22,7 +22,8 @@ flowchart LR
     CONTOURING["Alyvix 4: ContouringManager"]
     EXPECTED_CONTOURS["corpus/expected_contours.json"]
     TEST["alyvix-vision-sys: tests/golden.rs"]
-    KERNELS["Kernels: ax_match_template, ax_find_rectangles, ax_auto_contour"]
+    KERNELS["Kernels: ax_match_template, ax_find_rectangles, ax_ocr_words, ax_auto_contour"]
+    LANGUAGE["alyvix/ocr/tessdata/eng.traineddata"]
     PAGES -->|"opened in the headless browser"| BUILD
     BUILD -->|"one screenshot for each page state"| SCREENS
     BUILD -->|"boxes of the marked elements, as Alyvix 4 objects"| DEFINITIONS
@@ -40,6 +41,7 @@ flowchart LR
     DEFINITIONS -->|"what to look for"| TEST
     EXPECTED -->|"what must be found"| TEST
     EXPECTED_CONTOURS -->|"parameter sets, boxes that must be seen"| TEST
+    LANGUAGE -->|"language data of the OCR engine"| TEST
     TEST -->|"calls"| KERNELS
 ```
 
@@ -53,8 +55,8 @@ files of `corpus/`.*
 | --- | --- |
 | `pages/` | Web pages written for the corpus: a sign-in page, a dashboard, a list, a form. An element that a definition uses carries a `data-g` attribute |
 | `corpus/screens/` | 6 screenshots, 1280 x 800 at a scaling of 100 %: the four pages, the dashboard with alerts, and the list under a dialog |
-| `corpus/definitions.json` | 67 definitions in the object format of Alyvix 4, each with the name of the screenshot it was drawn on |
-| `corpus/expected.json` | 402 results: every definition on every screenshot, as Alyvix 4 answered, with the versions of its libraries |
+| `corpus/definitions.json` | 68 definitions in the object format of Alyvix 4, each with the name of the screenshot it was drawn on |
+| `corpus/expected.json` | 408 results: every definition on every screenshot, as Alyvix 4 answered, with the versions of its libraries |
 | `corpus/expected_contours.json` | 12 results: the boxes that the contouring of Alyvix 4 sees on every screenshot with each of two parameter sets, with the versions of its libraries |
 
 The definitions:
@@ -62,8 +64,9 @@ The definitions:
 - 27 with image components: single pictures, some with a low likelihood or without the colour
   check, some with image or rectangle subs, two with more than one group;
 - 20 with rectangle components: single rectangles of many sizes, some with subs;
-- 20 with a text sub below an image main: regular expressions, numbers, and plain reading,
-  two of them with a region without limit on one side.
+- 21 with a text sub below an image main: regular expressions, numbers, and plain reading,
+  two of them with a region without limit on one side and one that reads the whole
+  screenshot.
 
 Some definitions are there for one rule of Alyvix 4:
 
@@ -73,6 +76,7 @@ Some definitions are there for one rule of Alyvix 4:
 | `image_close_boxes`, `rectangle_close_boxes` | Of results closer than a distance (half the size plus 20 pixels) only the first is kept: 4 of 8 equal boxes |
 | `rectangle_faint_box` | The thresholds of the edge search follow the median of the picture: outlines with little contrast are not seen |
 | `image_three_groups` | An object appears only when every group is found |
+| `text_whole_screen` | Tesseract gets the picture in the colour order and at the resolution of Alyvix 4: on a long text another order or resolution changes the words |
 
 A result of `expected.json` holds, for each group, every main component that was found, with
 its place and, for an image, its score, and the first sub of each kind found for that main.
@@ -97,10 +101,12 @@ differs.
 | Check | Reads | Where |
 | --- | --- | --- |
 | Image and rectangle components through the kernels: every main on the whole screenshot, every sub in its region around each main | The whole corpus | `native/crates/alyvix-vision-sys/tests/golden.rs`, with `cargo test` |
+| Text subs through `ax_ocr_words`: the words of the region are the text Alyvix 4 read, and the place Alyvix 4 kept comes from their rectangles | The whole corpus, with the English language data of the package | The same file |
 | The boxes of the contouring, through `ax_auto_contour` | `screens/`, `expected_contours.json` | The same file |
 
-The text components and the decision "appeared" are checked when the crates and the nodes
-that produce them exist.
+What Alyvix 4 does with the words of a text (which word a regular expression finds, numbers,
+maps) and the decision "appeared" are checked when the crates and the nodes that produce
+them exist.
 
 A second corpus, of desktop screenshots, is not published. On a machine that has it, set
 `ALYVIX_GOLDEN_LOCAL_CORPUS` to its folder and the same test also compares it; its contouring

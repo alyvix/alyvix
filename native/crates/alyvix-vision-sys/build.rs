@@ -28,9 +28,10 @@ use std::process::Command;
 use serde_json::Value;
 
 /// The C++ sources of the kernels, in `native/cpp/alyvix_kernels`.
-const KERNEL_SOURCES: [&str; 4] = [
+const KERNEL_SOURCES: [&str; 5] = [
     "contouring.cpp",
     "image.cpp",
+    "ocr.cpp",
     "rectangle.cpp",
     "versions.cpp",
 ];

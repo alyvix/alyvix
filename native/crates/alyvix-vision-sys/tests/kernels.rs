@@ -1,17 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The rules of the C interface of the search kernels, on a small picture made here: the
-//! room for the results, the search area, and the arguments that are refused. What the
-//! searches find on real screenshots is in `golden.rs`.
+//! The rules of the C interface of the kernels, on a small picture made here: the room for
+//! the results, the search area, and the arguments that are refused. What the kernels find
+//! and read on real screenshots is in `golden.rs`.
 
-use std::ffi::c_int;
+use std::ffi::{CString, c_int};
 use std::ptr;
 
 use alyvix_vision_sys::{
-    AX_INVALID_ARGUMENT, AX_MESSAGE_SIZE, AX_OK, AxContourParameters, AxError, AxMatch,
+    AX_INVALID_ARGUMENT, AX_MESSAGE_SIZE, AX_OK, AxContourParameters, AxError, AxMatch, AxOcr,
     AxRectangle, AxRectangleList, AxScreen, AxTemplate, ax_auto_contour, ax_find_rectangles,
-    ax_match_template, ax_to_gray,
+    ax_match_template, ax_ocr_close, ax_ocr_copy_words, ax_ocr_open, ax_ocr_words, ax_to_gray,
 };
 
 const WIDTH: usize = 120;
@@ -354,4 +354,104 @@ fn the_contouring_refuses_missing_settings_and_a_scaling_that_is_not_positive() 
             "the scaling factor must be a number larger than zero"
         );
     }
+}
+
+fn reason(error: &AxError) -> String {
+    let bytes = error
+        .message
+        .iter()
+        .take_while(|&&byte| byte != 0)
+        .map(|&byte| byte as u8)
+        .collect();
+    String::from_utf8(bytes).expect("the kernels write UTF-8")
+}
+
+#[test]
+fn an_engine_is_not_opened_without_language_data_or_a_language() {
+    let english = CString::new("eng").expect("a name without a zero byte");
+    let no_name = CString::new("").expect("a name without a zero byte");
+    let data = [7u8; 16];
+    for (bytes, size, language, wanted) in [
+        (
+            ptr::null(),
+            data.len(),
+            &english,
+            "the language data is missing or too large",
+        ),
+        (
+            data.as_ptr(),
+            0,
+            &english,
+            "the language data is missing or too large",
+        ),
+        (
+            data.as_ptr(),
+            data.len(),
+            &no_name,
+            "the language is missing",
+        ),
+    ] {
+        // A value that is not null, to see that the kernel writes null on a failure. It is
+        // never read as an engine.
+        let mut engine = ptr::dangling_mut::<AxOcr>();
+        let mut error = AxError {
+            message: [0; AX_MESSAGE_SIZE],
+        };
+        // SAFETY: `bytes` is null or holds `size` bytes, `language` is zero-terminated, and
+        // `engine` and `error` are valid for a write.
+        let status = unsafe {
+            ax_ocr_open(
+                bytes,
+                size,
+                language.as_ptr(),
+                &raw mut engine,
+                &raw mut error,
+            )
+        };
+
+        assert_eq!(status, AX_INVALID_ARGUMENT);
+        assert!(engine.is_null());
+        assert_eq!(reason(&error), wanted);
+    }
+}
+
+#[test]
+fn a_reading_without_an_engine_is_refused_and_closing_nothing_is_accepted() {
+    let picture = Picture::new();
+    let screen = picture.screen();
+    let (mut word_count, mut text_size) = (usize::MAX, usize::MAX);
+    let mut error = AxError {
+        message: [0; AX_MESSAGE_SIZE],
+    };
+    // SAFETY: the kernel accepts a null engine, the screenshot points to buffers of the size
+    // it says, and the sizes and `error` are valid for a write.
+    let status = unsafe {
+        ax_ocr_words(
+            ptr::null_mut(),
+            &raw const screen,
+            ptr::null(),
+            &raw mut word_count,
+            &raw mut text_size,
+            &raw mut error,
+        )
+    };
+    assert_eq!(status, AX_INVALID_ARGUMENT);
+    assert_eq!((word_count, text_size), (0, 0));
+    assert_eq!(reason(&error), "the engine is missing");
+
+    // SAFETY: the kernel accepts a null engine and, without room, null buffers.
+    let status = unsafe {
+        ax_ocr_copy_words(
+            ptr::null(),
+            ptr::null_mut(),
+            0,
+            ptr::null_mut(),
+            0,
+            ptr::null_mut(),
+        )
+    };
+    assert_eq!(status, AX_INVALID_ARGUMENT);
+
+    // SAFETY: the kernel accepts null.
+    unsafe { ax_ocr_close(ptr::null_mut()) };
 }

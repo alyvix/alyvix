@@ -6321,6 +6321,182 @@
    ]
   },
   {
+   "definition": "text_whole_screen",
+   "screen": "dashboard.png",
+   "appeared": true,
+   "matches": [
+    {
+     "group": 0,
+     "main": {
+      "type": "image",
+      "index_in_group": 0,
+      "x": 20,
+      "y": 12,
+      "width": 32,
+      "height": 32,
+      "score": 1.0
+     },
+     "subs": [
+      {
+       "type": "text",
+       "index_in_group": 1,
+       "x": 34,
+       "y": 20,
+       "width": 1221,
+       "height": 735,
+       "scraped_text": "Orchard Monitor Signed in as orchard.admin       P Overview   es Hosts Hosts up Services checked Open alerts Mean response A Ner: 128 2047 0 312 iI} Reports Latest checks Host Service Response State web-frontend-01.orchard.example HTTPS certificate 184 ms db-primary.orchard.example Replication delay 2s mail-gateway.orchard.example Queue length 17 messages backup-02.orchard.example Last backup 26 hours ago Py3 0AO0OO0OOOGU",
+       "extract_text": null,
+       "check": true
+      }
+     ]
+    }
+   ],
+   "text": "Orchard Monitor Signed in as orchard.admin       P Overview   es Hosts Hosts up Services checked Open alerts Mean response A Ner: 128 2047 0 312 iI} Reports Latest checks Host Service Response State web-frontend-01.orchard.example HTTPS certificate 184 ms db-primary.orchard.example Replication delay 2s mail-gateway.orchard.example Queue length 17 messages backup-02.orchard.example Last backup 26 hours ago Py3 0AO0OO0OOOGU",
+   "extract": "Orchard Monitor Signed in as orchard.admin       P Overview   es Hosts Hosts up Services checked Open alerts Mean response A Ner: 128 2047 0 312 iI} Reports Latest checks Host Service Response State web-frontend-01.orchard.example HTTPS certificate 184 ms db-primary.orchard.example Replication delay 2s mail-gateway.orchard.example Queue length 17 messages backup-02.orchard.example Last backup 26 hours ago Py3 0AO0OO0OOOGU"
+  },
+  {
+   "definition": "text_whole_screen",
+   "screen": "dashboard_alert.png",
+   "appeared": true,
+   "matches": [
+    {
+     "group": 0,
+     "main": {
+      "type": "image",
+      "index_in_group": 0,
+      "x": 20,
+      "y": 12,
+      "width": 32,
+      "height": 32,
+      "score": 1.0
+     },
+     "subs": [
+      {
+       "type": "text",
+       "index_in_group": 1,
+       "x": 34,
+       "y": 20,
+       "width": 1221,
+       "height": 735,
+       "scraped_text": "Orchard Monitor Signed in as orchard.admin       Search hosts and services ‘ P Overview   es Hosts Hosts up Services checked Open alerts Mean response A Ner: 128 2047 3 312 iI} Reports Latest checks Host Service Response State web-frontend-01.orchard.example HTTPS certificate 184 ms db-primary.orchard.example Replication delay 2s mail-gateway.orchard.example Queue length 17 messages backup-02.orchard.example Last backup 26 hours ago 0AO0OO0OOOGU",
+       "extract_text": null,
+       "check": true
+      }
+     ]
+    }
+   ],
+   "text": "Orchard Monitor Signed in as orchard.admin       Search hosts and services ‘ P Overview   es Hosts Hosts up Services checked Open alerts Mean response A Ner: 128 2047 3 312 iI} Reports Latest checks Host Service Response State web-frontend-01.orchard.example HTTPS certificate 184 ms db-primary.orchard.example Replication delay 2s mail-gateway.orchard.example Queue length 17 messages backup-02.orchard.example Last backup 26 hours ago 0AO0OO0OOOGU",
+   "extract": "Orchard Monitor Signed in as orchard.admin       Search hosts and services ‘ P Overview   es Hosts Hosts up Services checked Open alerts Mean response A Ner: 128 2047 3 312 iI} Reports Latest checks Host Service Response State web-frontend-01.orchard.example HTTPS certificate 184 ms db-primary.orchard.example Replication delay 2s mail-gateway.orchard.example Queue length 17 messages backup-02.orchard.example Last backup 26 hours ago 0AO0OO0OOOGU"
+  },
+  {
+   "definition": "text_whole_screen",
+   "screen": "form.png",
+   "appeared": true,
+   "matches": [
+    {
+     "group": 0,
+     "main": {
+      "type": "image",
+      "index_in_group": 0,
+      "x": 20,
+      "y": 12,
+      "width": 32,
+      "height": 32,
+      "score": 1.0
+     },
+     "subs": [
+      {
+       "type": "text",
+       "index_in_group": 1,
+       "x": 65,
+       "y": 20,
+       "width": 1190,
+       "height": 685,
+       "scraped_text": "Orchard Monitor Signed in as orchard.admin         Add a host Host name proxy-north.orchard.example Send notifications Address 192.0.2.47 [:] Check from two sites   Check interval in minutes   10   Contact   operations@orchard.example     Notes   Reachable only from the management network.",
+       "extract_text": null,
+       "check": true
+      }
+     ]
+    }
+   ],
+   "text": "Orchard Monitor Signed in as orchard.admin         Add a host Host name proxy-north.orchard.example Send notifications Address 192.0.2.47 [:] Check from two sites   Check interval in minutes   10   Contact   operations@orchard.example     Notes   Reachable only from the management network.",
+   "extract": "Orchard Monitor Signed in as orchard.admin         Add a host Host name proxy-north.orchard.example Send notifications Address 192.0.2.47 [:] Check from two sites   Check interval in minutes   10   Contact   operations@orchard.example     Notes   Reachable only from the management network."
+  },
+  {
+   "definition": "text_whole_screen",
+   "screen": "list.png",
+   "appeared": true,
+   "matches": [
+    {
+     "group": 0,
+     "main": {
+      "type": "image",
+      "index_in_group": 0,
+      "x": 20,
+      "y": 12,
+      "width": 32,
+      "height": 32,
+      "score": 1.0
+     },
+     "subs": [
+      {
+       "type": "text",
+       "index_in_group": 1,
+       "x": 41,
+       "y": 20,
+       "width": 1214,
+       "height": 673,
+       "scraped_text": "Orchard Monitor Signed in as orchard.admin   Monitored hosts web-frontend-01.orchard.example web-frontend-02.orchard.example db-primary.orchard.example db-replica.orchard.example mail-gateway.orchard.example backup-02.orchard.example proxy-east.orchard.example proxy-west.orchard.example Checked every 5 minutes Checked every 10 minutes Checked every 15 minutes Checked every 5 minutes Checked every 10 minutes Checked every 15 minutes Checked every 5 minutes Checked every 10 minutes Add a host 1 1 1 1 1 1 1 1",
+       "extract_text": null,
+       "check": true
+      }
+     ]
+    }
+   ],
+   "text": "Orchard Monitor Signed in as orchard.admin   Monitored hosts web-frontend-01.orchard.example web-frontend-02.orchard.example db-primary.orchard.example db-replica.orchard.example mail-gateway.orchard.example backup-02.orchard.example proxy-east.orchard.example proxy-west.orchard.example Checked every 5 minutes Checked every 10 minutes Checked every 15 minutes Checked every 5 minutes Checked every 10 minutes Checked every 15 minutes Checked every 5 minutes Checked every 10 minutes Add a host 1 1 1 1 1 1 1 1",
+   "extract": "Orchard Monitor Signed in as orchard.admin   Monitored hosts web-frontend-01.orchard.example web-frontend-02.orchard.example db-primary.orchard.example db-replica.orchard.example mail-gateway.orchard.example backup-02.orchard.example proxy-east.orchard.example proxy-west.orchard.example Checked every 5 minutes Checked every 10 minutes Checked every 15 minutes Checked every 5 minutes Checked every 10 minutes Checked every 15 minutes Checked every 5 minutes Checked every 10 minutes Add a host 1 1 1 1 1 1 1 1"
+  },
+  {
+   "definition": "text_whole_screen",
+   "screen": "list_dialog.png",
+   "appeared": false,
+   "matches": []
+  },
+  {
+   "definition": "text_whole_screen",
+   "screen": "login.png",
+   "appeared": true,
+   "matches": [
+    {
+     "group": 0,
+     "main": {
+      "type": "image",
+      "index_in_group": 0,
+      "x": 20,
+      "y": 12,
+      "width": 32,
+      "height": 32,
+      "score": 1.0
+     },
+     "subs": [
+      {
+       "type": "text",
+       "index_in_group": 1,
+       "x": 65,
+       "y": 20,
+       "width": 651,
+       "height": 735,
+       "scraped_text": "Orchard Monitor Sign in to continue Username orchard.admin Password Keep me signed in Forgot your password? Version 4.2.17 build 3051",
+       "extract_text": null,
+       "check": true
+      }
+     ]
+    }
+   ],
+   "text": "Orchard Monitor Sign in to continue Username orchard.admin Password Keep me signed in Forgot your password? Version 4.2.17 build 3051",
+   "extract": "Orchard Monitor Sign in to continue Username orchard.admin Password Keep me signed in Forgot your password? Version 4.2.17 build 3051"
+  },
+  {
    "definition": "text_menu_unlimited",
    "screen": "dashboard.png",
    "appeared": true,

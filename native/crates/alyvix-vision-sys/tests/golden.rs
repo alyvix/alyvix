@@ -1,30 +1,34 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The image, rectangle and contouring kernels against the golden corpus.
+//! The image, rectangle, text and contouring kernels against the golden corpus.
 //!
 //! The corpus (`tools/golden/corpus`) holds screenshots, definitions in the object format of
 //! Alyvix 4, and what the Alyvix 4 engine found for every definition on every screenshot.
 //! Here the main component of every group is searched with the kernels on the whole
 //! screenshot, as Alyvix 4 does, and the places must be the same, in the same order. Then
 //! every image and rectangle sub is searched in its region around each main, and its first
-//! place must be the one Alyvix 4 kept. Text subs and the decision "appeared" are checked
-//! where the code that produces them is.
+//! place must be the one Alyvix 4 kept. The area of every text sub is read with the OCR
+//! kernel: the words must be the text Alyvix 4 read, and its place must come from their
+//! rectangles. The patterns on the words and the decision "appeared" are checked where the
+//! code that produces them is.
 //!
 //! The corpus also holds the boxes that the contouring of Alyvix 4 sees on every screenshot
 //! with each parameter set (`expected_contours.json`): the contouring kernel must give the
 //! same boxes, in the same order.
 
 use std::collections::HashMap;
-use std::ffi::c_int;
+use std::ffi::{CString, c_char, c_int};
 use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::ptr;
 
 use alyvix_vision_sys::{
-    AX_MESSAGE_SIZE, AX_OK, AxContourParameters, AxError, AxMatch, AxRectangle, AxRectangleList,
-    AxScreen, AxTemplate, ax_auto_contour, ax_find_rectangles, ax_match_template, ax_to_gray,
+    AX_INVALID_ARGUMENT, AX_MESSAGE_SIZE, AX_OK, AxContourParameters, AxError, AxMatch, AxOcr,
+    AxRectangle, AxRectangleList, AxScreen, AxTemplate, AxWord, ax_auto_contour,
+    ax_find_rectangles, ax_match_template, ax_ocr_close, ax_ocr_copy_words, ax_ocr_open,
+    ax_ocr_words, ax_to_gray,
 };
 use serde_json::Value;
 
@@ -144,6 +148,189 @@ fn collect<T: Clone + Default>(search: impl Fn(*mut T, usize, *mut usize) -> c_i
         }
         results.resize(count, T::default());
     }
+}
+
+/// A word that the OCR kernel read: its rectangle in the area that was read, from
+/// (`left`, `top`) to (`right`, `bottom`), and its text.
+struct Word {
+    left: i64,
+    top: i64,
+    right: i64,
+    bottom: i64,
+    text: String,
+}
+
+/// An OCR engine with the English language data of the package. One engine reads the whole
+/// corpus, as one engine reads many screenshots in a session; Alyvix 4 opens a new one for
+/// every reading, and the results must be the same.
+struct Ocr(*mut AxOcr);
+
+impl Ocr {
+    fn open() -> Self {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../alyvix/ocr/tessdata/eng.traineddata");
+        let data =
+            fs::read(&path).unwrap_or_else(|problem| panic!("{}: {problem}", path.display()));
+        let language = CString::new("eng").expect("a name without a zero byte");
+        let mut engine = ptr::null_mut();
+        let mut error = no_error();
+        // SAFETY: `data` holds the bytes it says, `language` is zero-terminated, and `engine`
+        // and `error` are valid for a write.
+        let status = unsafe {
+            ax_ocr_open(
+                data.as_ptr(),
+                data.len(),
+                language.as_ptr(),
+                &raw mut engine,
+                &raw mut error,
+            )
+        };
+        assert_eq!(status, AX_OK, "{}", message(&error));
+        Self(engine)
+    }
+
+    /// The words of an area of a screenshot, in the order Tesseract gives them.
+    fn words(&self, screen: &Screen, area: &AxRectangle) -> Vec<Word> {
+        let kernel_screen = screen.as_kernel();
+        let (mut word_count, mut text_size) = (0, 0);
+        let mut error = no_error();
+        // SAFETY: the engine is open and used by this thread only, the screenshot points to
+        // buffers of the size it says, and the other pointers are valid for the call.
+        let status = unsafe {
+            ax_ocr_words(
+                self.0,
+                &raw const kernel_screen,
+                area,
+                &raw mut word_count,
+                &raw mut text_size,
+                &raw mut error,
+            )
+        };
+        assert_eq!(status, AX_OK, "{}", message(&error));
+        let mut words = vec![AxWord::default(); word_count];
+        let mut text = vec![0u8; text_size];
+        if word_count > 0 {
+            // SAFETY: the buffers are valid for the room that is said, one word too little.
+            let status = unsafe {
+                ax_ocr_copy_words(
+                    self.0,
+                    words.as_mut_ptr(),
+                    word_count - 1,
+                    text.as_mut_ptr().cast::<c_char>(),
+                    text.len(),
+                    ptr::null_mut(),
+                )
+            };
+            assert_eq!(status, AX_INVALID_ARGUMENT, "less room than the words need");
+            assert_eq!(
+                words[0],
+                AxWord::default(),
+                "nothing is written without room"
+            );
+        }
+        // SAFETY: `words` and `text` have the room the reading asked for.
+        let status = unsafe {
+            ax_ocr_copy_words(
+                self.0,
+                words.as_mut_ptr(),
+                words.len(),
+                text.as_mut_ptr().cast::<c_char>(),
+                text.len(),
+                &raw mut error,
+            )
+        };
+        assert_eq!(status, AX_OK, "{}", message(&error));
+        words
+            .iter()
+            .map(|word| Word {
+                left: i64::from(word.left),
+                top: i64::from(word.top),
+                right: i64::from(word.right),
+                bottom: i64::from(word.bottom),
+                text: String::from_utf8(
+                    text[word.text_offset..word.text_offset + word.text_size].to_vec(),
+                )
+                .expect("Tesseract gives UTF-8"),
+            })
+            .collect()
+    }
+}
+
+impl Drop for Ocr {
+    fn drop(&mut self) {
+        // SAFETY: the engine was opened by `ax_ocr_open` and is not used after this.
+        unsafe { ax_ocr_close(self.0) };
+    }
+}
+
+/// Why the words of a text sub are not what Alyvix 4 kept for it, or None when they are.
+///
+/// The text is the one of `TextManager._find_sub`: every word after a space, with the long
+/// dash as a minus, without the spaces at the ends. The place is checked as far as it can be
+/// without the patterns of Alyvix 4: for a pattern it is the rectangle of one of the words,
+/// and for a reading without a pattern it is the rectangle around the words, by the rule of
+/// Alyvix 4 that leaves out a word that reaches the corner of the region.
+fn text_difference(
+    detection: &Value,
+    roi: &Value,
+    main: (i64, i64),
+    area: Option<AxRectangle>,
+    words: &[Word],
+    wanted: &Value,
+) -> Option<String> {
+    let text = words
+        .iter()
+        .map(|word| word.text.replace('\u{2014}', "-"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let text = text.trim();
+    if wanted["scraped_text"].as_str() != Some(text) {
+        return Some(format!("read {text:?}"));
+    }
+    let place = place_of(wanted);
+    let Some(area) = area else {
+        return (place != (0, 0, 0, 0)).then(|| "nothing can be read there".to_owned());
+    };
+    let (offset_x, offset_y) = (i64::from(area.x), i64::from(area.y));
+    let features = &detection["features"];
+    if features["type"] == "detect" && features["detection"] == "regex" {
+        let is_a_word = words.iter().any(|word| {
+            place
+                == (
+                    offset_x + word.left,
+                    offset_y + word.top,
+                    word.right - word.left,
+                    word.bottom - word.top,
+                )
+        });
+        return (place != (0, 0, 0, 0) && !is_a_word)
+            .then(|| "its place is not the rectangle of a word".to_owned());
+    }
+    let around = if words.is_empty() {
+        (0, 0, 0, 0)
+    } else {
+        let (roi_x, roi_y) = (
+            main.0 + integer(&roi["main_dx"]),
+            main.1 + integer(&roi["main_dy"]),
+        );
+        let (roi_width, roi_height) = (integer(&roi["width"]), integer(&roi["height"]));
+        let (mut x1, mut y1, mut x2, mut y2) = (999_999_999, 999_999_999, 0, 0);
+        for word in words {
+            if word.right + 5 > roi_width
+                && word.bottom + 5 > roi_height
+                && word.left - 5 < roi_x
+                && word.top - 5 < roi_y
+            {
+                continue;
+            }
+            x1 = x1.min(word.left);
+            y1 = y1.min(word.top);
+            x2 = x2.max(word.right);
+            y2 = y2.max(word.bottom);
+        }
+        (offset_x + x1, offset_y + y1, x2 - x1, y2 - y1)
+    };
+    (place != around).then(|| format!("the rectangle around the words is {around:?}"))
 }
 
 /// A place that was found: `(x, y, width, height)`, and the score of an image.
@@ -303,10 +490,11 @@ fn read_screens(corpus: &Path) -> HashMap<String, Screen> {
     screens
 }
 
-/// Compares the image and rectangle components of a corpus with what Alyvix 4 found: every
-/// main on the whole screenshot, and every sub in its region around each main. Gives the
-/// number of searches that were compared.
-fn check(corpus: &Path) -> usize {
+/// Compares the components of a corpus with what Alyvix 4 found: every main on the whole
+/// screenshot, and every sub in its region around each main. Gives the number of searches
+/// and of readings that were compared.
+fn check(corpus: &Path) -> (usize, usize) {
+    let ocr = Ocr::open();
     let definitions = read_json(&corpus.join("definitions.json"));
     let expected = read_json(&corpus.join("expected.json"));
     // "1280*800@100": the scaling is the percentage after the at sign.
@@ -327,6 +515,7 @@ fn check(corpus: &Path) -> usize {
         .map(|definition| (definition["id"].as_str().expect("a name"), definition))
         .collect();
     let mut compared = 0;
+    let mut read = 0;
     let mut differences = Vec::new();
     for result in expected["results"].as_array().expect("the results") {
         let name = result["definition"].as_str().expect("a name");
@@ -380,10 +569,31 @@ fn check(corpus: &Path) -> usize {
             for (wanted, (place, _)) in wanted.iter().zip(&found) {
                 for (index, sub) in subs.iter().enumerate().filter(|(_, sub)| is_filled(sub)) {
                     let detection = &sub["detection"];
+                    let (roi, selection) = (&sub["visuals"]["roi"], &sub["visuals"]["selection"]);
                     if detection["type"] == "text" {
+                        let kept = wanted["subs"]
+                            .as_array()
+                            .expect("the subs that were found")
+                            .iter()
+                            .find(|found| {
+                                found["index_in_group"].as_u64() == Some(index as u64 + 1)
+                            });
+                        // Alyvix 4 keeps no result for some readings that find no number.
+                        let Some(kept) = kept else { continue };
+                        let area = region(roi, (place.0, place.1), screen);
+                        let words = area.map_or_else(Vec::new, |area| ocr.words(screen, &area));
+                        read += 1;
+                        let main = (place.0, place.1);
+                        if let Some(difference) =
+                            text_difference(detection, roi, main, area, &words, kept)
+                        {
+                            differences.push(format!(
+                                "{name}, group {number}, text sub {} of the main at {place:?}, on {screen_name}: {difference}, Alyvix 4 kept {kept}",
+                                index + 1
+                            ));
+                        }
                         continue;
                     }
-                    let (roi, selection) = (&sub["visuals"]["roi"], &sub["visuals"]["selection"]);
                     let drawn = (
                         drawn.0 + integer(&roi["main_dx"]) + integer(&selection["roi_dx"]),
                         drawn.1 + integer(&roi["main_dy"]) + integer(&selection["roi_dy"]),
@@ -414,33 +624,35 @@ fn check(corpus: &Path) -> usize {
     }
     assert!(
         differences.is_empty(),
-        "{} of {compared} searches differ from Alyvix 4:\n{}",
+        "{} of {compared} searches and {read} readings differ from Alyvix 4:\n{}",
         differences.len(),
         differences.join("\n")
     );
-    compared
+    (compared, read)
 }
 
 #[test]
-fn the_images_and_rectangles_of_the_public_corpus_are_found_as_alyvix_4_finds_them() {
+fn the_components_of_the_public_corpus_are_found_as_alyvix_4_finds_them() {
     let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tools/golden/corpus");
 
-    let compared = check(&corpus);
+    let (compared, read) = check(&corpus);
 
-    // 67 definitions on 6 screenshots: 420 searches of a main and 34 of a sub.
-    assert!(compared >= 454, "only {compared} searches were compared");
+    // 68 definitions on 6 screenshots: 426 searches of a main and 34 of a sub.
+    assert!(compared >= 460, "only {compared} searches were compared");
+    // And the text subs that Alyvix 4 kept a reading of.
+    assert!(read >= 47, "only {read} readings were compared");
 }
 
 /// The corpus of desktop screenshots that is not published. It runs where the variable
 /// `ALYVIX_GOLDEN_LOCAL_CORPUS` names its folder.
 #[test]
-fn the_images_and_rectangles_of_the_local_corpus_are_found_as_alyvix_4_finds_them() {
+fn the_components_of_the_local_corpus_are_found_as_alyvix_4_finds_them() {
     let Some(corpus) = std::env::var_os("ALYVIX_GOLDEN_LOCAL_CORPUS") else {
         eprintln!("ALYVIX_GOLDEN_LOCAL_CORPUS is not set: the local corpus is not compared");
         return;
     };
 
-    let compared = check(Path::new(&corpus));
+    let (compared, _) = check(Path::new(&corpus));
 
     assert!(compared > 0, "the local corpus has no search to compare");
 }

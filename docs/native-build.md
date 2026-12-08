@@ -132,7 +132,8 @@ ALYVIX_NATIVE_OFFLINE=1 cargo build --manifest-path native/Cargo.toml --release
 - A kernel returns `AX_OK` or another value of `ax_status`. No C++ exception leaves a kernel:
   `guarded` in `guard.h` turns it into `AX_LIBRARY_ERROR`.
 - Every buffer and structure belongs to the caller. A kernel gives back nothing that the caller
-  must free.
+  must free. The only exception is an OCR engine, which the caller gives back with
+  `ax_ocr_close`.
 - When a kernel fails it writes a short English text into the `ax_error` of the caller. The
   text is for the technical log, not for the user of a test case.
 
@@ -142,6 +143,8 @@ ALYVIX_NATIVE_OFFLINE=1 cargo build --manifest-path native/Cargo.toml --release
 | `ax_to_gray` | The gray picture of `EngineManager.worker` | The gray form of a screenshot |
 | `ax_match_template` | `ImageManager.find`, `alyvix/core/engine/image.py` | The places where a template matches, with the colour check and the score |
 | `ax_find_rectangles` | `RectangleManager.find`, `alyvix/core/engine/rectangle.py` | The closed outlines of a size inside the limits |
+| `ax_ocr_open`, `ax_ocr_close` | The start of Tesseract in `TextManager._find_sub`, `alyvix/core/engine/text.py` | An OCR engine: Tesseract with the data of one language |
+| `ax_ocr_words`, `ax_ocr_copy_words` | The reading of `TextManager._find_sub` | The words of an area of a screenshot: text, rectangle and confidence |
 | `ax_auto_contour` | `ContouringManager.auto_contouring` and its readers, `alyvix/core/contouring.py` | The boxes of pictures, of rectangles and of text that the editor offers, with the settings of `ContouringManager` |
 
 A search writes at most as many results as the caller has room for and always says how many it
@@ -149,6 +152,46 @@ found, so the caller can call again with more room. `ax_auto_contour` does the s
 its three lists (`ax_rectangle_list`). A kernel is a port line by line: the calls
 of OpenCV, their arguments and their order are the ones of Alyvix 4, and the golden corpus
 (`tools/golden/README.md`) fails when a result changes.
+
+## Reading text
+
+`ocr.cpp` reads the words of an area as Alyvix 4 does: the area is made two times larger with
+cubic interpolation, turned to red, green, blue, and read by Tesseract as one page at 96 dots
+per inch (the resolution of the picture file that the Tesseract wrapper of Alyvix 4 makes).
+What Alyvix 4 then does with the words (regular expressions, numbers, dates) is Python code
+and is not in the kernels.
+
+- **An engine is kept.** `ax_ocr_open` loads the language data, which takes much longer than a
+  reading, so the caller opens an engine once and reads many pictures with it. An engine works
+  for one thread at a time; each thread has its own. Before every reading the engine forgets
+  what it learned from the pictures before, so it reads as the new engine that Alyvix 4 opens
+  each time.
+- **The language data is given as bytes**, not as a folder name: the caller reads the file, so
+  a folder with any character in its name works, and Tesseract itself never opens a file.
+- **`ax_ocr_words` keeps the words in the engine** and says how much room they need;
+  `ax_ocr_copy_words` copies them into buffers of the caller. So a picture is never read twice
+  for lack of room.
+- **The language file** is `alyvix/ocr/tessdata/eng.traineddata`, the file of Alyvix 4. Its
+  licence note is `COPYING` in the same folder.
+- **Not ported:** `TextManager._find_main`, which reads text inside the text boxes of the
+  contouring. Alyvix 4 never reaches it, because a text is never a main component.
+
+### The libraries are silent
+
+Tesseract and Leptonica write messages on the standard error: at the start of an engine, for a
+page without text, for a picture that is too small, for language data they cannot use. That
+stream belongs to the host of the engine, so in version 1 **these messages are dropped**: the
+first `ax_ocr_open` of a process calls `setMsgSeverity(L_SEVERITY_NONE)` of Leptonica and sets
+the Tesseract variable `debug_file` to the null device. Both settings are for the whole
+process. A failure is still reported, by the status of the kernel and its `ax_error`.
+
+`tests/silence.rs` starts a second process that uses the kernels in those ways, and fails when
+that process wrote one byte on the standard output or the standard error.
+
+When an OCR problem needs the messages, the change is: for Leptonica, a function given to
+`leptSetStderrHandler` that hands each message to the Alyvix log, with a severity other than
+`L_SEVERITY_NONE`; for Tesseract, which has no such function, a `debug_file` that the log then
+reads. Neither was tried.
 
 To add a kernel: write its source file in `native/cpp/alyvix_kernels`, add the file name to
 `KERNEL_SOURCES` in `build.rs`, declare the function in `alyvix_kernels.h` and in `src/lib.rs`,

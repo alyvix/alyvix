@@ -6,7 +6,8 @@
 // Rules of every kernel:
 // - It returns AX_OK or another value of `ax_status`. No C++ exception leaves a kernel.
 // - Every buffer and structure belongs to the caller. A kernel gives back nothing that the
-//   caller must free.
+//   caller must free. The only exception is an OCR engine, which the caller gives back
+//   with `ax_ocr_close`.
 // - When it fails and `error` is not NULL, it writes there a short English text for the
 //   technical log. The text is not meant for the user of a test case.
 
@@ -163,6 +164,51 @@ int ax_auto_contour(const ax_screen *screen, double scaling_factor,
                     const ax_contour_parameters *parameters, ax_rectangle_list *image_boxes,
                     ax_rectangle_list *rect_boxes, ax_rectangle_list *text_boxes,
                     ax_error *error);
+
+// An OCR engine: Tesseract with the data of one language in memory. Opening one is slow, so
+// the caller keeps it for many readings. An engine works for one thread at a time; engines
+// of different threads are independent.
+typedef struct ax_ocr ax_ocr;
+
+// A word that an engine read. Its rectangle goes from (`left`, `top`) to (`right`, `bottom`)
+// in the pixels of the area that was read, as Alyvix 4 has it before it adds the place of the
+// area. `confidence` goes from 0 to 100. Its text is `text_size` bytes of UTF-8, without a
+// closing zero, that start at `text_offset` in the text of all the words.
+typedef struct ax_word {
+    int left;
+    int top;
+    int right;
+    int bottom;
+    float confidence;
+    size_t text_offset;
+    size_t text_size;
+} ax_word;
+
+// Opens an engine with the `size` bytes of a Tesseract language file (`eng.traineddata`) and
+// the name of its language ("eng"), and writes it to `ocr`. The bytes are copied. Tesseract
+// and Leptonica write no message of their own, here or later: a failure is told only by the
+// status and by `error`.
+int ax_ocr_open(const uint8_t *language_data, size_t size, const char *language, ax_ocr **ocr,
+                ax_error *error);
+
+// Closes an engine and frees what it holds. NULL is accepted.
+void ax_ocr_close(ax_ocr *ocr);
+
+// Port of the reading of `TextManager._find_sub` (Alyvix 4, alyvix/core/engine/text.py): the
+// words of the area, in the order Tesseract gives them. The area is made two times larger
+// with cubic interpolation and read as one page; the rectangles are divided by two again.
+// It reads only `bgr` of the screenshot. An area without pixels has no words.
+//
+// The words stay in the engine until its next reading. `word_count` gets their number and
+// `text_size` the bytes of all their texts: the room `ax_ocr_copy_words` needs.
+int ax_ocr_words(ax_ocr *ocr, const ax_screen *screen, const ax_rectangle *area,
+                 size_t *word_count, size_t *text_size, ax_error *error);
+
+// Copies the words of the last reading of the engine into `words`, and their texts into
+// `text`. It refuses when there is less room than `ax_ocr_words` said, and then writes
+// nothing.
+int ax_ocr_copy_words(const ax_ocr *ocr, ax_word *words, size_t word_capacity, char *text,
+                      size_t text_capacity, ax_error *error);
 
 #ifdef __cplusplus
 }

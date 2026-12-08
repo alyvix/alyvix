@@ -396,6 +396,18 @@ def definitions(boxes: dict[str, dict[str, Box]]) -> list[tuple[str, str, Groups
             "dashboard",
             text(board["logo"], board["user"], text_regex("Signed in as"), unlimited=("right",)),
         ),
+        # The whole screenshot is read: a long text, on which a picture given to Tesseract in
+        # another way (colour order, resolution) changes the words.
+        (
+            "text_whole_screen",
+            "dashboard",
+            text(
+                board["logo"],
+                board["user"],
+                text_scrape(),
+                unlimited=("left", "up", "right", "down"),
+            ),
+        ),
         (
             "text_menu_unlimited",
             "dashboard",

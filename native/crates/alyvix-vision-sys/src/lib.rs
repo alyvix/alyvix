@@ -9,7 +9,7 @@
 //!
 //! This crate is only the border. The safe interface is the crate `alyvix-vision`.
 
-use std::ffi::{c_char, c_double, c_int};
+use std::ffi::{c_char, c_double, c_float, c_int};
 
 /// Size of the text buffer of [`AxError`], with the closing zero.
 pub const AX_MESSAGE_SIZE: usize = 256;
@@ -124,6 +124,29 @@ pub struct AxRectangleList {
     pub count: usize,
 }
 
+/// An OCR engine: Tesseract with the data of one language in memory. It is made by
+/// [`ax_ocr_open`] and given back with [`ax_ocr_close`]; Rust only holds its address.
+#[repr(C)]
+pub struct AxOcr {
+    _opaque: [u8; 0],
+}
+
+/// A word that an engine read. Its rectangle goes from (`left`, `top`) to (`right`,
+/// `bottom`) in the pixels of the area that was read. `confidence` goes from 0 to 100. Its
+/// text is `text_size` bytes of UTF-8 that start at `text_offset` in the text of all the
+/// words.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AxWord {
+    pub left: c_int,
+    pub top: c_int,
+    pub right: c_int,
+    pub bottom: c_int,
+    pub confidence: c_float,
+    pub text_offset: usize,
+    pub text_size: usize,
+}
+
 // In every function `error` may be null: the kernel then gives no text for a failure.
 unsafe extern "C" {
     /// Fills `versions` by asking each library. Without `versions` the kernel returns
@@ -185,6 +208,46 @@ unsafe extern "C" {
         image_boxes: *mut AxRectangleList,
         rect_boxes: *mut AxRectangleList,
         text_boxes: *mut AxRectangleList,
+        error: *mut AxError,
+    ) -> c_int;
+
+    /// Opens an engine with the `size` bytes of a Tesseract language file at `language_data`
+    /// and the zero-terminated name of its language, and writes it to `ocr`. The bytes are
+    /// copied. On a failure `ocr` gets null.
+    pub fn ax_ocr_open(
+        language_data: *const u8,
+        size: usize,
+        language: *const c_char,
+        ocr: *mut *mut AxOcr,
+        error: *mut AxError,
+    ) -> c_int;
+
+    /// Closes an engine of [`ax_ocr_open`], which must not be used after it. Null is
+    /// accepted.
+    pub fn ax_ocr_close(ocr: *mut AxOcr);
+
+    /// Reads the words of an area of the screenshot (null for the whole of it) as Alyvix 4
+    /// does. It reads only `bgr` of the screenshot. The words stay in the engine;
+    /// `word_count` gets their number and `text_size` the bytes of all their texts. An
+    /// engine must not be used by two threads at the same time.
+    pub fn ax_ocr_words(
+        ocr: *mut AxOcr,
+        screen: *const AxScreen,
+        area: *const AxRectangle,
+        word_count: *mut usize,
+        text_size: *mut usize,
+        error: *mut AxError,
+    ) -> c_int;
+
+    /// Copies the words of the last reading into `words` and their texts into `text`. With
+    /// less room than [`ax_ocr_words`] said it writes nothing and returns
+    /// [`AX_INVALID_ARGUMENT`].
+    pub fn ax_ocr_copy_words(
+        ocr: *const AxOcr,
+        words: *mut AxWord,
+        word_capacity: usize,
+        text: *mut c_char,
+        text_capacity: usize,
         error: *mut AxError,
     ) -> c_int;
 }

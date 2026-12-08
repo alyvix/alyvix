@@ -2,3 +2,4 @@
 *.axs binary
 *.png binary
 *.alyvix binary
+*.traineddata binary

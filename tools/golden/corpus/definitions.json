@@ -5952,6 +5952,127 @@
    }
   },
   {
+   "id": "text_whole_screen",
+   "origin": "drawn on a page of tools/golden/pages",
+   "screen": "dashboard.png",
+   "object": {
+    "components": {
+     "groups": [
+      {
+       "main": {
+        "detection": {
+         "type": "image",
+         "features": {
+          "colors": true,
+          "likelihood": 0.9
+         }
+        },
+        "interactions": {
+         "keyboard": {
+          "delays_ms": 100,
+          "durations_ms": 100,
+          "string": ""
+         },
+         "mouse": {
+          "features": null,
+          "type": "none"
+         }
+        },
+        "visuals": {
+         "roi": {
+          "screen_x": 13,
+          "screen_y": 5,
+          "width": 46,
+          "height": 46,
+          "unlimited_left": false,
+          "unlimited_up": false,
+          "unlimited_right": false,
+          "unlimited_down": false
+         },
+         "selection": {
+          "roi_dx": 7,
+          "roi_dy": 7,
+          "width": 32,
+          "height": 32
+         }
+        }
+       },
+       "subs": [
+        {
+         "detection": {
+          "type": "text",
+          "features": {
+           "type": "map",
+           "map": "None"
+          }
+         },
+         "interactions": {
+          "keyboard": {
+           "delays_ms": 100,
+           "durations_ms": 100,
+           "string": ""
+          },
+          "mouse": {
+           "features": null,
+           "type": "none"
+          }
+         },
+         "visuals": {
+          "roi": {
+           "main_dx": 1062,
+           "main_dy": 2,
+           "width": 178,
+           "height": 28,
+           "unlimited_left": true,
+           "unlimited_up": true,
+           "unlimited_right": true,
+           "unlimited_down": true
+          },
+          "selection": {
+           "roi_dx": 0,
+           "roi_dy": 0,
+           "width": 178,
+           "height": 28
+          }
+         }
+        },
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      },
+      {
+       "main": {},
+       "subs": [
+        {},
+        {},
+        {},
+        {}
+       ]
+      }
+     ]
+    },
+    "detection": {
+     "type": "appear",
+     "timeout_s": 10,
+     "break": true
+    },
+    "measure": {
+     "output": true,
+     "thresholds": {}
+    }
+   }
+  },
+  {
    "id": "text_menu_unlimited",
    "origin": "drawn on a page of tools/golden/pages",
    "screen": "dashboard.png",
