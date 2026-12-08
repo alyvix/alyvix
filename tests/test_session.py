@@ -407,6 +407,24 @@ def test_save_writes_the_test_case_the_host_sends(host: Host, tmp_path: Path) ->
     assert host.call("validate")["problems"] == []
 
 
+def test_save_of_a_fresh_test_case_takes_nothing_from_the_loaded_one(
+    host: Host, tmp_path: Path
+) -> None:
+    host.initialize()
+    loaded = host.call("load", {"path": str(ARCHIVES / "portal_login.alyvix")})
+    path = tmp_path / "new.alyvix"
+    layout = {"format": 1, "graphs": {}, "functions": {}}
+    result = host.call(
+        "save",
+        {"path": str(path), "testcase": hello(), "layout": layout, "code": {}, "fresh": True},
+    )
+    written = testcase.load(path)
+    written.archive.verify()
+    assert written.logic == hello()
+    assert not [entry for entry in written.archive.paths() if entry.startswith("assets/")]
+    assert result["manifest"]["testcase_id"] != loaded["manifest"]["testcase_id"]
+
+
 def test_save_without_a_loaded_test_case_makes_a_new_file(host: Host, tmp_path: Path) -> None:
     host.initialize()
     path = tmp_path / "new.alyvix"

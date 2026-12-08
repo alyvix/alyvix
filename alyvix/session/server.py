@@ -249,10 +249,12 @@ class Server:
 
     def _save(self, params: _Json) -> _Json:
         kept = self._case
-        if kept is None or params.get("new_identity", False):
-            # A new archive has a new identifier; it takes the other entries of the old one.
+        # A test case that the host made from nothing has nothing to do with the loaded one.
+        fresh: bool = params.get("fresh", False)
+        if kept is None or fresh or params.get("new_identity", False):
+            # A new archive has a new identifier; a copy takes the other entries of the old one.
             archive = Archive.new_testcase()
-            if kept is not None:
+            if kept is not None and not fresh:
                 for entry in kept.archive.paths():
                     data = kept.archive.get(entry)
                     if entry != _MANIFEST and data is not None:

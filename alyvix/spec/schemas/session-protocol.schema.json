@@ -247,7 +247,11 @@
         "layout": { "$ref": "layout.schema.json" },
         "code": { "$ref": "#/$defs/codeFiles" },
         "new_identity": {
-          "description": "True for \"save as new test case\": the file gets a new testcase_id.",
+          "description": "True for \"save as new test case\": the file gets a new testcase_id and keeps the screenshots and assets of the loaded test case.",
+          "type": "boolean"
+        },
+        "fresh": {
+          "description": "True for a test case that the host made from nothing: the file gets a new testcase_id and takes no entry of the loaded test case.",
           "type": "boolean"
         }
       },

@@ -117,6 +117,11 @@ The runtime keeps the test case it loaded. The editor works on the JSON it recei
 back with `save`, or with `validate` to check an edit that is not saved yet. A run always uses the
 last test case that was loaded or saved.
 
+`save` keeps the entries of the loaded file that the host does not send (screenshots, assets)
+and its identifier. With `new_identity` the file is a copy with a new identifier. With `fresh`
+the test case is one that the host made from nothing: the file gets a new identifier and takes
+no entry of the loaded test case.
+
 `load` of a report file answers with `kind: "report"`, the manifest of the report and the test
 case that ran, as the report keeps it. A report is only looked at: the test case that the runtime
 keeps does not change. `load` answers only with documents that follow their schema; a file with
