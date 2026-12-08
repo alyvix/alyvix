@@ -1,0 +1,49 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Breakpoints in Python, Rust and C++ in one session: start a Python configuration, then
+// attach the native debugger to the same process. See docs/debugging.md.
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Python: alyvix run",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "alyvix",
+      "args": ["run", "${input:testcase}"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Python: pytest of the current file",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["${file}", "-q"],
+      "console": "integratedTerminal"
+    },
+    {
+      // C/C++ extension. The module names its symbol file without a folder, and the file
+      // stays where Cargo wrote it.
+      "name": "Native: attach (Windows)",
+      "type": "cppvsdbg",
+      "request": "attach",
+      "processId": "${command:pickProcess}",
+      "symbolSearchPath": "${workspaceFolder}/native/target/debug"
+    },
+    {
+      // CodeLLDB extension. Not tried yet.
+      "name": "Native: attach (Linux, macOS)",
+      "type": "lldb",
+      "request": "attach",
+      "pid": "${command:pickMyProcess}"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "testcase",
+      "type": "promptString",
+      "description": "The test case file to run (.alyvix)"
+    }
+  ]
+}

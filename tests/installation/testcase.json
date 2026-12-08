@@ -1,0 +1,62 @@
+{
+  "format": 1,
+  "settings": {
+    "browser": {
+      "engine": "chromium",
+      "viewport": { "width": 1280, "height": 800 },
+      "device_scale_factor": 1,
+      "locale": "en-US"
+    },
+    "screenshots": { "on_success": false, "on_failure": true, "definition": true },
+    "artifacts": { "video": "off", "network_log": "off", "diagnostic_trace": "off" },
+    "measures": { "default_detail": "basic", "timing_source": "browser", "declared_from_code": true }
+  },
+  "parameters": [{ "name": "base_url", "type": "string" }],
+  "variables": [],
+  "graphs": {
+    "main": {
+      "nodes": [
+        { "id": "start", "type": "flow.start" },
+        {
+          "id": "open",
+          "type": "web.goto",
+          "inputs": { "url": { "expr": "${base_url}/page.html" } }
+        },
+        {
+          "id": "find",
+          "type": "vision.object",
+          "config": {
+            "components": [
+              {
+                "id": "logo",
+                "type": "image",
+                "rect": { "x": 100, "y": 80, "width": 32, "height": 32 },
+                "image": { "template": "logo.png", "threshold": 0.9, "colors": true }
+              },
+              {
+                "id": "number",
+                "type": "text",
+                "rect": { "x": 150, "y": 74, "width": 240, "height": 36 },
+                "region": {
+                  "rect": { "x": 140, "y": 64, "width": 330, "height": 56 },
+                  "unlimited": { "left": false, "up": false, "right": false, "down": false }
+                },
+                "text": { "mode": "extract", "language": "eng", "extract": "number" }
+              }
+            ]
+          }
+        },
+        { "id": "say", "type": "util.log" }
+      ],
+      "edges": [
+        { "kind": "exec", "from": ["start", "then"], "to": ["open", "in"] },
+        { "kind": "exec", "from": ["open", "then"], "to": ["find", "in"] },
+        { "kind": "exec", "from": ["find", "then"], "to": ["say", "in"] },
+        { "kind": "data", "from": ["find", "number_text"], "to": ["say", "message"] }
+      ]
+    },
+    "fail": { "nodes": [{ "id": "f1", "type": "flow.start" }], "edges": [] },
+    "exit": { "nodes": [{ "id": "e1", "type": "flow.start" }], "edges": [] }
+  },
+  "functions": {}
+}

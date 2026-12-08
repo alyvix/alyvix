@@ -113,6 +113,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # macOS is tested by wheels.yml, on demand: its minutes cost ten times those of Linux.
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -126,21 +127,8 @@ jobs:
         with:
           path: ~/.conan2/p
           key: conan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/conan/**', 'native/crates/alyvix-vision-sys/build.rs') }}
-      # The build installs Conan by itself (`[build-system]`).
-      - name: Build the wheel and get the wheels of its dependencies
-        run: python -m pip wheel . -w dist
-      - name: Install only the wheel in a new virtual environment and run the command line
-        run: |
-          python -m venv "$RUNNER_TEMP/fresh"
-          if [ -d "$RUNNER_TEMP/fresh/Scripts" ]; then bin="$RUNNER_TEMP/fresh/Scripts"; else bin="$RUNNER_TEMP/fresh/bin"; fi
-          "$bin/python" -m pip install --no-index --find-links dist alyvix-alpha
-          # Another folder, so that nothing is imported from the source tree.
-          cd "$RUNNER_TEMP"
-          "$bin/alyvix" --version
-          "$bin/python" -m alyvix --version
-          # The files that are not Python are in the wheel too.
-          "$bin/python" -c "from importlib import resources; assert resources.files('alyvix.web').joinpath('timing.js').is_file()"
-          # The node descriptors and the schemas are in the wheel, the examples are not.
-          "$bin/python" -c "from importlib import resources; from alyvix import spec; assert 'web.goto' in spec.descriptors(); spec.validator_for('testcase.schema.json'); assert not resources.files('alyvix.spec').joinpath('fixtures').is_dir()"
-          # The language data of the text reading is in the wheel.
-          "$bin/python" -c "from alyvix import ocr; ocr.language()"
+      # The build installs Conan by itself (`[build-system]`). The test checks what the wheel
+      # holds, installs it alone in a new virtual environment, installs the browser with its
+      # `alyvix` command and runs a test case with one web node and one vision node.
+      - name: Build the wheel and run the installation test
+        run: python tests/installation/run.py ${{ runner.os == 'Linux' && '--with-deps' || '' }}
