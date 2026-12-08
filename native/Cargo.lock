@@ -43,6 +43,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "alyvix-vision"
+version = "0.1.0"
+dependencies = [
+ "alyvix-vision-sys",
+ "png",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "alyvix-vision-sys"
 version = "0.1.0"
 dependencies = [

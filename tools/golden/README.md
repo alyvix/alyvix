@@ -21,7 +21,8 @@ flowchart LR
     CONTOURS["alyvix4_contours.py"]
     CONTOURING["Alyvix 4: ContouringManager"]
     EXPECTED_CONTOURS["corpus/expected_contours.json"]
-    TEST["alyvix-vision-sys: tests/golden.rs"]
+    TEST["alyvix-vision: tests/golden.rs"]
+    VISION["alyvix-vision: find_object, ImageSearch, RectangleSearch, OcrEngine, auto_contour"]
     KERNELS["Kernels: ax_match_template, ax_find_rectangles, ax_ocr_words, ax_auto_contour"]
     LANGUAGE["alyvix/ocr/tessdata/eng.traineddata"]
     PAGES -->|"opened in the headless browser"| BUILD
@@ -42,7 +43,8 @@ flowchart LR
     EXPECTED -->|"what must be found"| TEST
     EXPECTED_CONTOURS -->|"parameter sets, boxes that must be seen"| TEST
     LANGUAGE -->|"language data of the OCR engine"| TEST
-    TEST -->|"calls"| KERNELS
+    TEST -->|"calls"| VISION
+    VISION -->|"calls"| KERNELS
 ```
 
 *How the corpus is made and used. The three tools on the left run by hand, when the corpus
@@ -100,13 +102,16 @@ differs.
 
 | Check | Reads | Where |
 | --- | --- | --- |
-| Image and rectangle components through the kernels: every main on the whole screenshot, every sub in its region around each main | The whole corpus | `native/crates/alyvix-vision-sys/tests/golden.rs`, with `cargo test` |
-| Text subs through `ax_ocr_words`: the words of the region are the text Alyvix 4 read, and the place Alyvix 4 kept comes from their rectangles | The whole corpus, with the English language data of the package | The same file |
-| The boxes of the contouring, through `ax_auto_contour` | `screens/`, `expected_contours.json` | The same file |
+| Every main component on the whole screenshot, with `ImageSearch` and `RectangleSearch`: the same places in the same order, and the same scores | The whole corpus | `native/crates/alyvix-vision/tests/golden.rs`, with `cargo test` |
+| Every object with `find_object`: for each group the same mains, for each main the subs that Alyvix 4 kept (by `index_in_group`), and the same "appeared" | The whole corpus | The same file |
+| Text subs read by the engine of `find_object`: the words of the region are the text Alyvix 4 read, and the place Alyvix 4 kept comes from their rectangles | The whole corpus, with the English language data of the package | The same file |
+| The boxes of the contouring, with `auto_contour`: the parameter sets of the corpus are `CONTOUR_PARAMETERS`, and the boxes are the same | `screens/`, `expected_contours.json` | The same file |
 
-What Alyvix 4 does with the words of a text (which word a regular expression finds, numbers,
-maps) and the decision "appeared" are checked when the crates and the nodes that produce
-them exist.
+The test decides a text sub only as far as it can without the Python patterns: a reading
+without a pattern is found at the rectangle around its words, as in Alyvix 4. Whether a
+regular expression or a number is found, and which word an expression finds, come from Python
+`re`; the test takes them from what Alyvix 4 kept, after it checked the words and the place.
+The patterns themselves are checked with the Python code that applies them.
 
 A second corpus, of desktop screenshots, is not published. On a machine that has it, set
 `ALYVIX_GOLDEN_LOCAL_CORPUS` to its folder and the same test also compares it; its contouring

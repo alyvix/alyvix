@@ -7,6 +7,7 @@ members = [
     "crates/alyvix-format",
     "crates/alyvix-imgstore",
     "crates/alyvix-py",
+    "crates/alyvix-vision",
     "crates/alyvix-vision-sys",
 ]
 

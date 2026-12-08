@@ -3,7 +3,7 @@
 
 //! The rules of the C interface of the kernels, on a small picture made here: the room for
 //! the results, the search area, and the arguments that are refused. What the kernels find
-//! and read on real screenshots is in `golden.rs`.
+//! and read on real screenshots is in `tests/golden.rs` of the crate `alyvix-vision`.
 
 use std::ffi::{CString, c_int};
 use std::ptr;

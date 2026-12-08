@@ -196,3 +196,64 @@ reads. Neither was tried.
 To add a kernel: write its source file in `native/cpp/alyvix_kernels`, add the file name to
 `KERNEL_SOURCES` in `build.rs`, declare the function in `alyvix_kernels.h` and in `src/lib.rs`,
 and test it from Rust.
+
+## The safe interface: `alyvix-vision`
+
+`native/crates/alyvix-vision` is the only crate that calls the kernels. It has `unsafe` only
+around those calls, and gives:
+
+| Part | What it adds to the kernels |
+| --- | --- |
+| `Screenshot` | Owns the blue, green, red bytes and the gray form, made once with `ax_to_gray`. The sizes are checked when it is made. `crop` cuts a template out of it |
+| `ImageSearch`, `RectangleSearch` | One component in the whole screenshot or in an area. The rule "as many results as fit, then call again with more room" is hidden inside |
+| `auto_contour` | The contouring with `CONTOUR_PARAMETERS`, the one parameter set of Alyvix 4; only the scaling factor changes |
+| `OcrEngine`, `Language` | An engine is closed when it is dropped. It can move to another thread (`Send`) but is not shared (`Sync`): every reading takes `&mut self`. The language data is bytes in an `Arc<[u8]>`, so the threads share one copy until each engine makes its own |
+| `find_object` | The search of an object, `EngineManager.worker` of Alyvix 4: see below |
+| `Error` | One error type. A kernel failure keeps the name of the kernel, its status and its English text, for the technical log |
+
+```mermaid
+flowchart TB
+    CALLER["Caller: groups, screenshot, read_text"]
+    MAIN["ImageSearch or RectangleSearch: the main on the whole screenshot"]
+    REGION["Region: moved with the main, sides without limit, cut to the screenshot"]
+    SUBSEARCH["ImageSearch or RectangleSearch in the area"]
+    ENGINE["OcrEngine of this thread for the language"]
+    READTEXT["read_text of the caller"]
+    FOUND["ObjectFound: every main with its subs"]
+    APPEARED["ObjectFound.appeared"]
+    CALLER -->|"each group"| MAIN
+    MAIN -->|"each place of the main"| REGION
+    REGION -->|"image or rectangle sub: the area"| SUBSEARCH
+    REGION -->|"text sub: the area"| ENGINE
+    ENGINE -->|"words, region before and after the cut"| READTEXT
+    SUBSEARCH -->|"first place, or none"| FOUND
+    READTEXT -->|"place of the sub, or none"| FOUND
+    FOUND -->|"the first main of each group that has all its subs"| APPEARED
+```
+
+*How `find_object` looks for an object in one screenshot. Every place of every main is
+kept, and for each one every sub is searched: the result is the one of Alyvix 4, which keeps
+them all as well.*
+
+- **Any number of groups and of subs.** Groups and subs are lists. Alyvix 4 has three groups
+  of a main and up to four subs; for those the result is the same, and the golden corpus checks
+  it. An empty group of Alyvix 4 is simply not given.
+- **A text is never a main.** `MainComponent` has only images and rectangles, as the worker of
+  Alyvix 4 and its editor allow.
+- **Results near an earlier one are dropped inside the kernels**, because in Alyvix 4 that
+  step is woven into the search; the crate does not do it again.
+- **What a text means is decided by the caller.** Alyvix 4 decides with Python patterns
+  (regular expressions, numbers, dates, maps), and that code stays in Python. For every
+  reading of a text sub, `find_object` calls the function `read_text` of the caller with the
+  words, the region before the cut (the `roi` of Alyvix 4) and the area that was read; the
+  function answers with the place of the sub or "not found", and may return an error that
+  stops the search. Alyvix 4 counts a reading without a pattern as found even without words,
+  at the place `(0, 0, 0, 0)`: that answer is the caller's too.
+- **One engine for each thread.** A text sub is read with an engine that belongs to the thread
+  (a thread-local list, one engine for each language name): it is opened at the first
+  reading of the thread, kept for the next ones and closed when the thread ends. Other data
+  for the same language name replaces the engine. So several threads can search objects at
+  the same time, each with its own Tesseract.
+- **An object appears** when every group has a main with all its subs; `appeared` gives the
+  first such main of each group, the one Alyvix 4 acts on. An object without groups never
+  appears.
