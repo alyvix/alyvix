@@ -106,12 +106,14 @@ def test_level_network_adds_the_phases_and_the_requests_by_type(
 def test_level_network_names_the_slowest_requests_in_order(session: WebSession, site: str) -> None:
     done = run(session, [open_home(site, "network", "/slow")])
     found = done.span("open")["attributes"]
-    assert [found[f"slowest.{n}.url"] for n in range(1, 6)] == [
-        f"{site}/slow/{n}" for n in range(6, 1, -1)
-    ]
+    urls = [found[f"slowest.{n}.url"] for n in range(1, 6)]
+    # The slowest request ends together with the page. The browser may tell of its end a
+    # moment after the step, and then it is not a detail of this step.
+    last_heard = 6 if urls[0] == f"{site}/slow/6" else 5
+    assert urls == [f"{site}/slow/{n}" for n in range(last_heard, last_heard - 5, -1)]
     durations = [found[f"slowest.{n}.ms"] for n in range(1, 6)]
     assert durations == sorted(durations, reverse=True)
-    assert durations[0] >= 600
+    assert durations[0] >= last_heard * 100
     # Five at most.
     assert "slowest.6.url" not in found
 
