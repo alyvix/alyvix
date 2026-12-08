@@ -43,10 +43,12 @@ sequenceDiagram
     H->>R: run (arguments, secrets, options)
     R-->>H: result (run id)
     R--)H: event run.started
-    loop for each span
-        R--)H: event span.started
+    loop for each node
+        R--)H: event node.started
+        R--)H: event span.started (a node that is measured)
         R--)H: event value.changed, log, screenshot.captured
-        R--)H: event span.finished
+        R--)H: event node.finished
+        R--)H: event span.finished (a node that is measured)
     end
     R--)H: event run.finished (exit, report path)
     H->>R: shutdown
@@ -199,6 +201,8 @@ a `record.stop`._
 | `run.started` | A run begins |
 | `span.started` | A span opens. Spans that never run (`not_executed`) have no such event |
 | `span.finished` | A span is complete: the same object that is written to `spans.jsonl` |
+| `node.started` | The flow reached a node: sent for every node that runs, also one without a span |
+| `node.finished` | The node is over, with `ok`, `failed` or `timed_out` |
 | `value.changed` | A variable changed, an output was set, a text was read |
 | `log` | A line of the run log or of the browser console |
 | `screenshot.captured` | A picture was written to the session folder |
@@ -212,6 +216,12 @@ a `record.stop`._
 
 Events of one run arrive in the order they happened. `span.finished` of a child comes before the
 one of its parent.
+
+`node.started` and `node.finished` tell where the flow is, for every node: the start node, a
+branch, a node that is not measured, a node inside a group that hides its spans. They are not
+written to the report. A node that is measured has its span too: `node.finished` comes before
+the `span.finished` of that span, whose status also knows the limits (`warning`, `critical`),
+so a host that shows one state for a node takes the last one it got.
 
 ## Errors
 

@@ -555,6 +555,27 @@
       "description": "The whole span, as it is written to spans.jsonl. A not_executed span has no started event.",
       "$ref": "report.schema.json#/$defs/span"
     },
+    "event:node.started": {
+      "description": "The flow reached a node. Sent for every node that runs, also one without a span. A pure node is a part of the node that reads it and has no event.",
+      "type": "object",
+      "properties": {
+        "ref": { "$ref": "report.schema.json#/$defs/spanReference" },
+        "iteration": { "type": "array", "items": { "type": ["integer", "string"] } }
+      },
+      "required": ["ref", "iteration"],
+      "additionalProperties": false
+    },
+    "event:node.finished": {
+      "description": "The node is over. `failed` and `timed_out` are also said of a node that ended because of a failure inside it (the body of a loop, a called function) or of a request to stop.",
+      "type": "object",
+      "properties": {
+        "ref": { "$ref": "report.schema.json#/$defs/spanReference" },
+        "iteration": { "type": "array", "items": { "type": ["integer", "string"] } },
+        "status": { "enum": ["ok", "failed", "timed_out"] }
+      },
+      "required": ["ref", "iteration", "status"],
+      "additionalProperties": false
+    },
     "event:value.changed": { "$ref": "report.schema.json#/$defs/value" },
     "event:log": { "$ref": "report.schema.json#/$defs/log" },
     "event:paused": {

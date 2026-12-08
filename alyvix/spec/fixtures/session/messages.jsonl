@@ -8,8 +8,10 @@
 {"kind":"request","method":"debug","message":{"jsonrpc":"2.0","id":5,"method":"debug","params":{"options":{"trigger":"editor","testcase_name":"portal_login","arguments":{"base_url":"https://example.com"},"secrets":{"password":"not-a-real-password"},"headed":true},"stop_on_entry":false}}}
 {"kind":"response","method":"debug","message":{"jsonrpc":"2.0","id":5,"result":{"run_id":"019ae5c9-11d0-7a44-8c3e-5b6c7d8e9f10"}}}
 {"kind":"event","method":"run.started","message":{"jsonrpc":"2.0","method":"run.started","params":{"run_id":"019ae5c9-11d0-7a44-8c3e-5b6c7d8e9f10","testcase_id":"019ae5c2-7b3a-7c1e-9f4d-3a5b6c7d8e02","started_at":"2026-12-03T08:20:00.000Z"}}}
+{"kind":"event","method":"node.started","message":{"jsonrpc":"2.0","method":"node.started","params":{"ref":{"graph":"main","node":"n2"},"iteration":[]}}}
 {"kind":"event","method":"span.started","message":{"jsonrpc":"2.0","method":"span.started","params":{"span_id":4,"parent_span_id":3,"kind":"node","ref":{"graph":"main","node":"n2"},"name":"open_login","iteration":[],"start_offset_us":312000}}}
 {"kind":"event","method":"log","message":{"jsonrpc":"2.0","method":"log","params":{"offset_us":120000,"source":"runtime","level":"info","message":"Browser started."}}}
+{"kind":"event","method":"node.finished","message":{"jsonrpc":"2.0","method":"node.finished","params":{"ref":{"graph":"main","node":"n2"},"iteration":[],"status":"ok"}}}
 {"kind":"event","method":"span.finished","message":{"jsonrpc":"2.0","method":"span.finished","params":{"span_id":4,"parent_span_id":3,"kind":"node","ref":{"graph":"main","node":"n2"},"name":"open_login","iteration":[],"start_offset_us":312000,"wall_us":845000,"duration_us":812000,"timing_source":"browser","status":"ok","warning_ms":2000,"critical_ms":4000,"timeout_ms":10000,"attributes":{"url":"https://example.com/login","lcp_ms":640.5}}}}
 {"kind":"event","method":"paused","message":{"jsonrpc":"2.0","method":"paused","params":{"reason":"breakpoint","graph":"main","node":"n3","call_stack":[]}}}
 {"kind":"request","method":"get_variables","message":{"jsonrpc":"2.0","id":6,"method":"get_variables","params":{}}}

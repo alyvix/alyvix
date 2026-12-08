@@ -56,6 +56,13 @@ _EVENT_KEYS = {
 }
 
 
+def _kept(event: str, line: Mapping[str, Any]) -> object:
+    """The number or name of an event; of a node event, the node and how it ended."""
+    if event in _EVENT_KEYS:
+        return line[_EVENT_KEYS[event]]
+    return " ".join([line["ref"]["node"], line.get("status", "")]).strip()
+
+
 @dataclass
 class Recorded:
     """A run with a recorder, on a clock that only the steps move."""
@@ -118,7 +125,7 @@ def record(
         program,
         _DESCRIPTORS,
         name="case",
-        emit=lambda event, line: events.append((event, line[_EVENT_KEYS[event]])),
+        emit=lambda event, line: events.append((event, _kept(event, line))),
         secrets=(secrets or {}).values(),
         camera=None if camera_ms is None else camera,
         prepare=None if prepare_ms is None else prepare,
@@ -245,13 +252,36 @@ def test_the_recorder_sends_an_event_when_a_span_starts_and_when_it_ends() -> No
     assert done.events == [
         ("span.started", 1),
         ("span.started", 2),
+        ("node.started", "start"),
+        ("node.finished", "start ok"),
+        ("node.started", "a"),
         ("span.started", 3),
+        ("node.finished", "a ok"),
         ("span.finished", 3),
         ("span.finished", 2),
         ("span.started", 4),
+        ("node.started", "start"),
+        ("node.finished", "start ok"),
         ("span.finished", 4),
         ("span.finished", 1),
     ]
+
+
+def test_every_node_that_runs_tells_its_start_and_its_end_also_without_a_span() -> None:
+    hidden = group(["a", "late"], children=False)
+    steps = [step("a"), step("late", fail="timeout"), step("never")]
+    done = record(document(chain(*steps, groups=[hidden])))
+    assert [event for event in done.events if event[0].startswith("node.")][:6] == [
+        ("node.started", "start"),
+        ("node.finished", "start ok"),
+        ("node.started", "a"),
+        ("node.finished", "a ok"),
+        ("node.started", "late"),
+        ("node.finished", "late timed_out"),
+    ]
+    # The spans of the two steps stay inside the group that hides them.
+    assert "a" not in done.statuses()
+    assert ("node.started", "never") not in done.events
 
 
 # Limits and statuses -----------------------------------------------------------------------

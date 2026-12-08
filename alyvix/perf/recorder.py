@@ -128,7 +128,8 @@ class SpanRecorder(Observer):
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """`name` is the name of the test case, which the run span takes. `emit` gets every
-        event when it happens: `span.started`, `span.finished`, `value.changed`, `log`.
+        event when it happens: `span.started`, `span.finished`, `value.changed`, `log`, and
+        `node.started` and `node.finished` for every node, also one without a span.
         `secrets` are the texts of the secret parameters of the run. `camera` takes the run
         screenshots; without it no node has one. `prepare` is called when the run starts,
         before its first graph: what it does (it starts the browser of the run) is in no
@@ -213,6 +214,7 @@ class SpanRecorder(Observer):
         self._measures[graph, "graph", ""] = _measure(self._finish(frame.parent), self.started_at)
 
     def before_node(self, position: Position) -> None:
+        self._send("node.started", _place_of(position))
         self._forget_skipped()
         graph = self._graph(position)
         node = graph.nodes[position.node]
@@ -256,6 +258,10 @@ class SpanRecorder(Observer):
     def after_node(
         self, position: Position, failure: NodeFailure | None, handled: bool
     ) -> Mapping[str, object] | None:
+        # Before the span of the node ends: the status of the span, which knows the limits,
+        # is the last word on the node.
+        ended = "ok" if failure is None else "timed_out" if failure.timed_out else "failed"
+        self._send("node.finished", {**_place_of(position), "status": ended})
         self._forget_skipped()
         graph = self._graph(position)
         node = graph.nodes[position.node]
@@ -831,6 +837,14 @@ class SpanRecorder(Observer):
             record["value"] = text[:MAX_VALUE_CHARACTERS]
             record["truncated"] = True
         self._keep(self.values, "value.changed", record)
+
+
+def _place_of(position: Position) -> Record:
+    """A node of a run as the node events name it, in the words of a span."""
+    return {
+        "ref": {"graph": position.graph, "node": position.node},
+        "iteration": list(position.iteration),
+    }
 
 
 def _enabled(settings: Mapping[str, Any] | None) -> bool:
