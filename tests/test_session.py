@@ -288,7 +288,7 @@ def test_parameters_that_break_their_schema_are_refused_with_the_place(host: Hos
 def test_an_error_of_the_program_gives_a_safe_message(
     host: Host, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    def broken(_document: object, _code: object) -> list[flow.Issue]:
+    def broken(_document: object, _code: object, _templates: object) -> list[flow.Issue]:
         raise RuntimeError("secret detail of the program")
 
     host.initialize()

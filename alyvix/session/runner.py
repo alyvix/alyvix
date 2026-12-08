@@ -37,7 +37,7 @@ from alyvix._native import Archive, Picture, StoreError, StoreWriter
 from alyvix.flow.values import MASK
 from alyvix.nodes.code import CodeFiles
 from alyvix.report import new_run_id
-from alyvix.testcase import Testcase
+from alyvix.testcase import TEMPLATE_FOLDER, Testcase
 
 __all__ = ["CAPABILITIES", "Outcome", "Run", "RunOptions", "RunRefused", "new_run_id"]
 
@@ -114,7 +114,7 @@ class Run:
         """`emit` gets the events of the run when they happen: `run.started` first, then
         those of the recorder. Raises `RunRefused`."""
         code = case.code
-        problems = flow.check(case.logic, code)
+        problems = flow.check(case.logic, code, case.templates)
         if problems:
             raise RunRefused(
                 "testcase_invalid", "The test case has problems and cannot run.", problems
@@ -160,6 +160,7 @@ class Run:
             log=self._recorder.runtime_log,
             private=options.secrets.values(),
             assets=lambda name: archive.get(_FILES + name),
+            templates=lambda name: archive.get(TEMPLATE_FOLDER + name),
         )
         try:
             self._interpreter = flow.Interpreter(

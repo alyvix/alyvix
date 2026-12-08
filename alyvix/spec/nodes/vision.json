@@ -162,7 +162,7 @@
                   "additionalProperties": false
                 },
                 "region": {
-                  "description": "Region of interest of a sub. An unlimited side reaches the edge of the picture.",
+                  "description": "Region of interest of a sub: a rectangle of the picture the object was drawn on, as the rectangle of a component is. At run time it moves with the main. An unlimited side reaches the edge of the picture.",
                   "type": "object",
                   "properties": {
                     "rect": {
@@ -746,7 +746,7 @@
       "data_inputs": [
         {
           "id": "text",
-          "type": "string",
+          "type": "T",
           "optional": true
         },
         {
@@ -768,6 +768,12 @@
           "description": "Mask the text in logs, reports and screenshots. A secret is always masked."
         }
       ],
+      "type_variables": {
+        "T": [
+          "string",
+          "secret"
+        ]
+      },
       "data_outputs": [
         {
           "id": "measure",

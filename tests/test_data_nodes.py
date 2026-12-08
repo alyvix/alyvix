@@ -554,7 +554,15 @@ def test_reveal_secret_takes_only_a_secret() -> None:
 def test_every_node_type_that_runs_has_an_implementation() -> None:
     expected = {
         descriptor["id"]
-        for name in ("flow.json", "data.json", "util.json", "perf.json", "web.json", "code.json")
+        for name in (
+            "flow.json",
+            "data.json",
+            "util.json",
+            "perf.json",
+            "web.json",
+            "code.json",
+            "vision.json",
+        )
         for descriptor in load_json(NODES / name)["nodes"]
         if not descriptor.get("editor_only", False)
     }

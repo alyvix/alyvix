@@ -16,6 +16,7 @@ import json
 import logging
 import math
 import re
+import secrets
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
@@ -800,6 +801,141 @@ def mouse(
                 page.mouse.click(point["x"], point["y"], button=pressed)
 
     _, timing = session.timed(act)
+    return timing
+
+
+# Page pictures and coordinates (vision) --------------------------------------------------
+
+
+def page_picture(session: WebSession, *, timeout_ms: float) -> bytes:
+    """A lossless PNG picture of the viewport of the current page for a vision search, in the
+    pixels of the device: `device_scale_factor` pixels for each CSS pixel. The elements that
+    got a secret or a sensitive value are covered, as in every picture. It is not a step of
+    its own: it has no timing."""
+    try:
+        return session.screenshot(session.page, timeout_ms=timeout_ms)
+    except LibraryTimeout:
+        raise WebTimeout(
+            "web_timeout", f"The picture was not taken within {seconds(timeout_ms)} seconds."
+        ) from None
+    except Error as error:
+        _LOG.info("a picture of the page could not be taken: %s", error.message)
+        raise WebFailure("picture_failed", "The picture of the page could not be taken.") from None
+
+
+def _css_point(session: WebSession, point: tuple[float, float]) -> tuple[float, float]:
+    """A point of a page picture, in its pixels, as a point of the viewport in CSS pixels,
+    where the mouse of the browser works: the picture has `device_scale_factor` pixels for
+    each CSS pixel."""
+    scale = session.settings.device_scale_factor
+    return point[0] / scale, point[1] / scale
+
+
+def click_at(
+    session: WebSession,
+    point: tuple[float, float],
+    *,
+    button: str = "left",
+    count: int = 1,
+    modifiers: Sequence[str] = (),
+) -> Timing:
+    """Click `count` times at a point of a page picture (its pixels), with the key modifiers
+    held down."""
+    options = _pointer(button, modifiers, None)
+    if count < 1:
+        raise WebFailure("count_invalid", "The number of clicks must be one or more.")
+    x, y = _css_point(session, point)
+    held = options.get("modifiers", [])
+
+    def act(page: Page) -> None:
+        for key in held:
+            page.keyboard.down(key)
+        try:
+            page.mouse.click(x, y, button=options["button"], click_count=count)
+        finally:
+            for key in reversed(held):
+                page.keyboard.up(key)
+
+    _, timing = session.timed(act)
+    return timing
+
+
+def move_to(session: WebSession, point: tuple[float, float]) -> Timing:
+    """Move the mouse to a point of a page picture (its pixels)."""
+    x, y = _css_point(session, point)
+    _, timing = session.timed(lambda page: page.mouse.move(x, y))
+    return timing
+
+
+def drag(
+    session: WebSession,
+    from_point: tuple[float, float],
+    to_point: tuple[float, float],
+    *,
+    button: str = "left",
+) -> Timing:
+    """Press a mouse button at a point of a page picture, move to another and release it."""
+    pressed = _pointer(button, (), None)["button"]
+    start = _css_point(session, from_point)
+    end = _css_point(session, to_point)
+
+    def act(page: Page) -> None:
+        page.mouse.move(*start)
+        page.mouse.down(button=pressed)
+        page.mouse.move(*end)
+        page.mouse.up(button=pressed)
+
+    _, timing = session.timed(act)
+    return timing
+
+
+# Marks the element that has the keyboard focus, so that the pictures can cover it. Gives the
+# mark, or an empty text when the focus is on no element.
+_MARK_FOCUSED: Final = """mark => {
+    const element = document.activeElement;
+    if (!element || element === document.body || element === document.documentElement) {
+        return '';
+    }
+    if (!element.hasAttribute('data-alyvix-typed')) {
+        element.setAttribute('data-alyvix-typed', mark);
+    }
+    return element.getAttribute('data-alyvix-typed');
+}"""
+
+
+def type_keys(
+    session: WebSession,
+    text: str | Secret | None = None,
+    key: str | None = None,
+    *,
+    delay_ms: int = 0,
+    sensitive: bool = False,
+    timeout_ms: float,
+) -> Timing:
+    """Type a text key by key where the keyboard focus is, then press `key` (a key or a
+    combination such as `Control+A`). A secret, or a text marked as sensitive, stays out of
+    the log, and the element that has the focus is covered in every later picture of its
+    page (a frame is covered as a whole); it is made to show dots before it gets the text."""
+    if text is None and not key:
+        raise WebFailure("keys_empty", "The step has no text to type and no key to press.")
+    if delay_ms < 0:
+        raise WebFailure("delay_invalid", "The pause between two keys cannot be negative.")
+    private = text is not None and (sensitive or isinstance(text, Secret))
+
+    def act(page: Page) -> None:
+        if text is not None:
+            if private:
+                session.keep_private(_reveal(text))
+                mark = page.evaluate(_MARK_FOCUSED, secrets.token_hex(8))
+                if isinstance(mark, str) and mark:
+                    target = page.locator(f'[data-alyvix-typed="{mark}"]')
+                    session.cover(target, f"typed {mark}")
+                    session.hide_text(target, timeout_ms)
+            page.keyboard.type(_reveal(text), delay=delay_ms)
+        if key:
+            page.keyboard.press(key)
+
+    _, timing = session.timed(act, private=private)
     return timing
 
 

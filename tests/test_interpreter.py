@@ -623,7 +623,7 @@ def test_a_node_type_without_an_implementation_fails_when_the_flow_reaches_it() 
         [
             START,
             node("branch", "flow.if", inputs={"condition": True}),
-            node("click", "vision.click_at"),
+            node("click", "test.unimplemented"),
         ],
         ["start.then -> branch", "branch.false -> click"],
     )

@@ -44,6 +44,8 @@ TEST_DESCRIPTORS: dict[str, dict[str, Any]] = {
     "test.boom": {"exec": _EXEC, "data_inputs": [], "data_outputs": []},
     # Asks the interpreter to stop or to break, as a host does.
     "test.request": {"exec": _EXEC, "data_inputs": [], "data_outputs": []},
+    # Has no implementation.
+    "test.unimplemented": {"exec": _EXEC, "data_inputs": [], "data_outputs": []},
     # Pure: how many times it was computed.
     "test.counter": {"data_inputs": [], "data_outputs": [{"id": "count", "type": "integer"}]},
     # Pure: the value of its config, as a pin of type any.

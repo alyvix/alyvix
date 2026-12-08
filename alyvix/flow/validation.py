@@ -13,21 +13,24 @@ What is checked: node types and versions, the config of each node against the sc
 descriptor, pins, edges (ends, kind, one edge for an execution output, one source for a data
 input, types), required inputs, literals, the names that inputs and nodes use, the failure
 policy, recursion, circles of pure nodes, the secret parameter that the HTTP credentials of
-the browser name. With the code files, `check` also checks that each
+the browser name, the components of a vision object (the main is not a text, every
+component has the settings of its type, every sub its region, a text its pattern when it needs
+one). With the code files, `check` also checks that each
 code node has its file, that the file can be read, and that the pins of a `code.python` node
-are those of the signature of its function.
+are those of the signature of its function; with the names of the templates, that every image
+component of a vision object has its template.
 
 Not checked here, and so a failure at run time: `flow.break_loop` outside a loop, and an output
 read before its node ran.
 """
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Final, cast
 
 from jsonschema import Draft202012Validator
 
-from alyvix import spec
+from alyvix import ocr, spec
 from alyvix.flow.code import PYTHON, SCRIPT, CodeInvalid, parse, path_of, signature
 from alyvix.flow.pins import (
     SCALAR_TYPES,
@@ -43,6 +46,8 @@ EVENT_GRAPHS: Final = ("main", "fail", "exit")
 _CALL: Final = "flow.call_function"
 _ENTRIES: Final = {False: "flow.start", True: "flow.function_entry"}
 _NORMAL_OUTPUTS: Final = ("then", "completed")
+_VISION_OBJECT: Final = "vision.object"
+_COMPONENT_TYPES: Final = ("image", "rectangle", "text")
 
 type _Type = tuple[str | None, str]
 
@@ -59,10 +64,16 @@ class Issue:
     pin: str | None = None
 
 
-def check(document: object, code: Mapping[str, str] | None = None) -> list[Issue]:
+def check(
+    document: object,
+    code: Mapping[str, str] | None = None,
+    templates: Collection[str] | None = None,
+) -> list[Issue]:
     """Every problem of a `testcase.json` document: those of its schema, or, when it follows
     the schema, those of its graphs. `code` holds the code files by their path in the archive
-    (`code/n7.py`); without it the code nodes are not compared with their files."""
+    (`code/n7.py`); without it the code nodes are not compared with their files. `templates`
+    are the file names in `assets/templates/`; without them the templates are not looked
+    for."""
     places = dict.fromkeys(
         "/".join(str(step) for step in error.absolute_path) or "the whole document"
         for error in spec.validator_for("testcase.schema.json").iter_errors(document)
@@ -79,6 +90,8 @@ def check(document: object, code: Mapping[str, str] | None = None) -> list[Issue
     issues = validate(testcase, spec.descriptors())
     if code is not None:
         issues += _code(testcase, code)
+    if templates is not None:
+        issues += _templates(testcase, templates)
     return issues
 
 
@@ -167,6 +180,57 @@ def _code(testcase: Mapping[str, Any], code: Mapping[str, str]) -> Iterator[Issu
                     graph,
                     node["id"],
                 )
+
+
+def _templates(testcase: Mapping[str, Any], templates: Collection[str]) -> Iterator[Issue]:
+    """The image components of the vision objects against the templates of the archive."""
+    for graph, body in (*testcase["graphs"].items(), *testcase["functions"].items()):
+        for node in body["nodes"]:
+            if node["type"] != _VISION_OBJECT:
+                continue
+            # The config may not follow its schema: `validate` says so, this check goes on.
+            components = node.get("config", {}).get("components")
+            for component in components if isinstance(components, list) else []:
+                image = component.get("image") if isinstance(component, dict) else None
+                name = image.get("template") if isinstance(image, dict) else None
+                if isinstance(name, str) and name not in templates:
+                    yield Issue(
+                        "template_missing",
+                        f"The template '{name}' of the component '{component.get('id')}' is not "
+                        "among the templates of the test case.",
+                        graph,
+                        node["id"],
+                    )
+
+
+def _vision_object(config: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
+    """What the schema of a vision object cannot say about its components, as (code,
+    message). `config` follows the schema."""
+    components: list[Mapping[str, Any]] = config["components"]
+    if components[0]["type"] == "text":
+        yield "text_main", "The first component is the main and cannot be a text."
+    seen: set[str] = set()
+    for index, component in enumerate(components):
+        name = component["id"]
+        if name in seen:
+            yield "component_twice", f"Two components have the id '{name}'."
+        seen.add(name)
+        kind = component["type"]
+        if kind not in component:
+            yield "component_settings_missing", f"The component '{name}' has no {kind} settings."
+        others = [other for other in _COMPONENT_TYPES if other != kind and other in component]
+        if others:
+            yield (
+                "component_settings_invalid",
+                f"The component '{name}' is a {kind}: it cannot have {others[0]} settings.",
+            )
+        if index > 0 and "region" not in component:
+            yield "region_missing", f"The sub '{name}' has no region of interest."
+        text = component.get("text")
+        if kind == "text" and text is not None:
+            problem = ocr.settings_problem(text["mode"], text.get("pattern"), text.get("extract"))
+            if problem is not None:
+                yield problem[0], f"The component '{name}': {problem[1]}"
 
 
 def _pins(items: object) -> list[dict[str, Any]]:
@@ -319,14 +383,19 @@ class _Graph:
                 node_id,
             )
         schema = descriptor.get("config_schema")
+        config_valid = True
         if schema is not None:
             for error in Draft202012Validator(schema).iter_errors(node.get("config", {})):
+                config_valid = False
                 where = "/".join(str(step) for step in error.absolute_path) or "the settings"
                 yield self._issue(
                     "config_invalid",
                     f"The settings of the node are not valid, at: {where}.",
                     node_id,
                 )
+        if node["type"] == _VISION_OBJECT and config_valid:
+            for code, message in _vision_object(node["config"]):
+                yield self._issue(code, message, node_id)
         yield from self._dynamic_pins(node, descriptor)
         outputs = (descriptor.get("exec") or {}).get("outputs", [])
         if node.get("on_failure") == "continue" and not set(_NORMAL_OUTPUTS) & set(outputs):

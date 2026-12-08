@@ -24,6 +24,8 @@ flowchart TB
         PERF["alyvix.perf: span recorder, measures for code"]
         REPORT["alyvix.report: write and read report files"]
         WEB["alyvix.web: browser session, actions, locators, browser binaries, functions for code"]
+        CV["alyvix.cv: searches on page pictures, objects, coordinates, functions for code"]
+        OCR["alyvix.ocr: the text logic of Alyvix 4, language data"]
         NATIVE["alyvix._native: extension module"]
     end
     subgraph rust ["Cargo workspace: native/"]
@@ -54,6 +56,12 @@ flowchart TB
     PY -->|"is compiled into"| NATIVE
     PY -->|"Archive, ArchiveError"| FORMAT
     PY -->|"Picture, StoreWriter, Store, StoreError"| IMGSTORE
+    PY -->|"Screenshot, searches, Language, read_words, find_object, auto_contour"| VISION
+    NODES -->|"the vision nodes: searches, page pictures, clicks"| CV
+    CV -->|"page_picture, click_at, move_to, drag, type_keys, the template files"| WEB
+    CV -->|"what a text sub means: patterns, numbers, dates"| OCR
+    CV -->|"Screenshot, ImageSearch, RectangleSearch, find_object, read_words"| NATIVE
+    FLOW -->|"settings_problem: the text settings of a vision.object"| OCR
     VISION -->|"calls the kernels through the C interface"| VISIONSYS
     SERVER -.->|"Git dependency, pinned revision"| FORMAT
     SERVER -.->|"Git dependency, pinned revision"| IMGSTORE
@@ -61,11 +69,12 @@ flowchart TB
 
 *The parts that exist today and how they depend on each other. A dotted arrow is a dependency that
 is planned and not written yet. The graph interpreter is Python; heavy work (archives, screenshot
-encoding, later vision and text reading) is Rust, reached through the single extension module
+encoding, vision and text reading) is Rust, reached through the single extension module
 `alyvix._native`, which releases the GIL during the long calls. The two format crates have no
 Python dependency because the server uses them too. `alyvix-vision` is the safe interface over the
-kernels of `alyvix-vision-sys`; both are built and tested, and the Python bindings do not use them
-yet. [docs/native-build.md](docs/native-build.md) says how they are built.*
+kernels of `alyvix-vision-sys`, and the bindings of `alyvix-py` (`vision.rs`) give it to Python;
+[docs/native-build.md](docs/native-build.md) says how they are built. What a text means
+(patterns, numbers, dates, maps) stays Python, in `alyvix.ocr`, as it is in Alyvix 4.*
 
 ```mermaid
 flowchart LR
@@ -746,6 +755,89 @@ next, and so on up to 99.
 `store_screenshots: false` of the `run` command means no picture, no video and no trace. The
 temporary folder is removed at the end, also after an error.*
 
+### Vision nodes
+
+```mermaid
+flowchart TB
+    NODES["nodes/vision.py: the vision nodes"]
+    FACADE["cv/facade.py: alyvix.cv for the code"]
+    CHECK["flow/validation.py: check"]
+    subgraph cv ["alyvix.cv"]
+        PAGE["page.py: watch"]
+        SEARCH["search.py: object_of, find_object, find_image, find_rectangles, read_text, text_rule"]
+        ERRORS["errors.py: VisionFailure, VisionNotFound"]
+    end
+    OCR["alyvix.ocr: scrape, find, number_of, date_of, time_of, language"]
+    ACTIONS["web/actions.py: page_picture, click_at, move_to, drag, type_keys"]
+    SESSION["web/session.py: WebSession.template"]
+    NATIVE["alyvix._native: Screenshot, ImageSearch, RectangleSearch, find_object, read_words"]
+    CHECK -->|"text main, region, text settings, template names of the archive"| OCR
+    NODES -->|"a search on a given picture: once"| SEARCH
+    NODES -->|"a search on the page: until found or the time limit"| PAGE
+    FACADE -->|"the same searches, as detail spans of the code node"| PAGE
+    PAGE -->|"a PNG of the page, in device pixels"| ACTIONS
+    PAGE -->|"each picture"| SEARCH
+    SEARCH -->|"the PNG of a template, by its name"| SESSION
+    SEARCH -->|"searches and words; the GIL is released"| NATIVE
+    NATIVE -->|"each reading of a text sub: words, region, area"| SEARCH
+    SEARCH -->|"the rule of the text: place and value, or not found"| OCR
+    NODES -->|"points and rectangles of the picture"| ACTIONS
+    SEARCH -->|"raises, with a message for the user"| ERRORS
+```
+
+*The vision layer. A vision node looks at a picture of the page (`web.screenshot`, or the
+`image` input) and never at the screen of the machine. Without an `image` input, the node takes
+pictures of the current page again and again until it finds what it looks for, and fails with
+`vision_not_found` at the time limit of the node; with an `image` input it looks once. The
+templates of a test case are its assets (`assets/templates/<name>` in the archive): a template is
+never read from another path of the machine, and `alyvix validate` refuses a `vision.object`
+whose template is not in the archive. The meaning of a text (`read`, `check` against a pattern,
+`extract` of a number, a date, a time or the first group of a pattern) is the Python code of
+Alyvix 4, moved to `alyvix.ocr` with its oddities and a comment on each. No message for the user
+names OpenCV, Tesseract or the native code: a failure of the kernels is a `vision_failed` with a
+plain message, and its details go to the technical log.*
+
+- **Pixels of the picture, pixels of the page.** A picture of the page has the pixels of the
+  device: with `device_scale_factor` 2, a viewport of 400 by 200 is a picture of 800 by 400.
+  Every rectangle and point of a vision node is in the pixels of the picture. The mouse of the
+  browser works in CSS pixels, so `vision.click_at`, `move_to` and `drag` divide a point by the
+  device scale factor before they move the mouse. The searches get the same factor as their
+  scaling factor, which widens the distance under which Alyvix 4 drops a result near an earlier
+  one.
+- **vision.object.** The `components` of its config are the main (an image or a rectangle,
+  never a text) and its subs, each with a `region` around the main. The rectangles of the
+  config are in the definition picture: a region is placed where it is with respect to the
+  main. The outputs give the place and the centre of the main and of each sub, and the text of
+  each text sub (`<id>_rect`, `<id>_point`, `<id>_text`). Only the detection `appear` works
+  today; `disappear` and `appear_disappear` fail with `detection_not_available`.
+- **vision.read_text.** `mode` is `read` (the text), `check` (the text matches `pattern`) or
+  `extract` (`extract`: `number`, `date`, `time` or `pattern_group`; the output `value`). On the
+  page, the node waits until the reading is found: a check that matches, a value that could be
+  extracted.
+- **vision.type_keys.** It types into the element that has the focus (`text`, then `key`). A
+  secret, or a text marked `sensitive`, is kept out of the artifacts as `web.type` does: the
+  focused element is covered in later pictures and shows dots while a video or a trace is
+  recorded, and the text is a private text of the session.
+
+From a code node, the same searches are functions of `alyvix.cv`; each call on the page is a
+detail span of the node:
+
+```python
+from alyvix import cv, web
+
+web.goto("https://shop.example/orders")
+order = cv.find_object(components)  # the components of a vision.object config
+cv.click_at(rect=order.place)
+reading = cv.read_text(region=(140, 64, 330, 56), mode="extract", extract="number")
+print(reading.extract_text)  # "4521"
+```
+
+`cv.find_image(template_png, image=None, region=None, threshold=0.7, colors=True)` and
+`cv.find_rectangles(...)` give every place they found; with `image` (the bytes of a PNG) they
+look once and do not wait. `cv.move_to`, `cv.drag` and `cv.type_keys` do what their nodes do. A
+failure raises `cv.VisionFailure`, and a search that found nothing in time raises
+`cv.VisionNotFound`.
+
 ## Getting started
 
 ### Requirements
@@ -756,8 +848,9 @@ temporary folder is removed at the end, also after an error.*
   WebP encoder, libwebp, is compiled from the sources that its crate brings
 - For the Rust checks of the whole workspace: a C++17 compiler, CMake and Conan 2, which build
   the vision kernels with OpenCV and Tesseract (see
-  [docs/native-build.md](docs/native-build.md)). The installation of the Python package does
-  not need them yet
+  [docs/native-build.md](docs/native-build.md)). The installation of the Python package from
+  the sources needs the compiler and CMake too, because the extension module holds the vision
+  kernels; it installs Conan by itself, only for the build
 - pip 25.1 or newer (for dependency groups)
 - For the web steps and their tests: the browser binaries, installed once for each user with
   `alyvix browsers install` (on Linux `alyvix browsers install --with-deps` also installs the
@@ -768,6 +861,7 @@ temporary folder is removed at the end, also after an error.*
 ```sh
 python -m venv .venv
 .venv/Scripts/activate          # Windows; on Linux and macOS: source .venv/bin/activate
+python -m pip install --group native    # Conan, for the Rust checks with Cargo
 python -m pip install --group dev -e .
 ```
 
@@ -944,10 +1038,9 @@ found = report.read(path)  # report.ArchiveError when refused
 print(found.run["exit"], [span["name"] for span in found.spans])
 ```
 
-Today the node types of `alyvix/spec/nodes/flow.json`, `data.json`, `util.json`, `perf.json`,
-`web.json` and `code.json` have an implementation; a node of another type (vision) fails with
-`node_not_supported` when the flow reaches it. The implementation of a node type is a function
-that takes a `flow.NodeContext`:
+Every node type of `alyvix/spec/nodes` has an implementation, except the ones that only the
+editor uses (`editor_only`); a node without one fails with `node_not_supported` when the flow
+reaches it. The implementation of a node type is a function that takes a `flow.NodeContext`:
 
 ```python
 def if_(ctx: flow.NodeContext) -> str:
@@ -1033,8 +1126,8 @@ context variable that `running_code` sets, so they work only inside a code node 
 case runs; anywhere else they raise `RuntimeError`. The recorder keeps the open detail spans of
 each node and closes the ones that are left open when the node ends.*
 
-Not there yet: the `alyvix.cv` and `alyvix.ocr` functions, and `web.raw_page()` (the page
-object of the browser library).
+The functions of `alyvix.cv` work in the same way (see "Vision nodes" above). Not there yet:
+`web.raw_page()` (the page object of the browser library).
 
 ## Project structure
 
@@ -1052,7 +1145,7 @@ alyvix/                    Python package
                            running the graphs; pins.py, validation.py: checking them before;
                            code.py: reading the code files of code nodes
   nodes/                   implementations of the node types: flow.py, data.py, numbers.py,
-                           text.py, util.py, perf.py, web.py, code.py
+                           text.py, util.py, perf.py, web.py, code.py, vision.py
   perf/                    recorder.py: the spans, values and log lines of a run;
                            facade.py: perf.measure, perf.mark, perf.watch_request for the
                            code of the user
@@ -1061,7 +1154,11 @@ alyvix/                    Python package
                            code
   session/                 runner.py: one run of a test case; protocol.py, server.py: the
                            protocol of a host program
-  ocr/tessdata/            the English language data of Tesseract, the file of Alyvix 4
+  cv/                      search.py: searches, objects, text rules on page pictures; page.py:
+                           watch the page; errors.py; facade.py: alyvix.cv for the code
+  ocr/                     the text logic of Alyvix 4 (patterns, numbers, dates, maps);
+                           tessdata/: the English language data of Tesseract, the file of
+                           Alyvix 4
   spec/                    the file formats, see alyvix/spec/README.md; inside the package
                            because the descriptors and the schemas are needed at run time
     __init__.py            descriptors, schemas, validator_for: reading them
@@ -1073,7 +1170,8 @@ alyvix/                    Python package
 native/                    Cargo workspace
   crates/alyvix-format     test case and report archives (also used by the server)
   crates/alyvix-imgstore   screenshot store codec (also used by the server)
-  crates/alyvix-py         PyO3 bindings: the alyvix._native module (archive.rs, store.rs)
+  crates/alyvix-py         PyO3 bindings: the alyvix._native module (archive.rs, store.rs,
+                           vision.rs)
   crates/alyvix-vision     safe API of the vision: screenshots, searches, OCR engines (one
                            for each thread), objects of a main and its subs
   crates/alyvix-vision-sys build script (Conan, the C++ kernels, link lines) and the C
@@ -1086,7 +1184,8 @@ docs/                      browser-library-coverage.md: what of the browser libr
                            native-build.md: how the vision kernels and their libraries are built
 tests/                     Python tests
 tools/golden/              the golden corpus of the vision: pages, screenshots, definitions and
-                           the answers of Alyvix 4, with the tools that write them
+                           the answers of Alyvix 4, with the tools that write them;
+                           text_cases.json: answers of the text logic of Alyvix 4
 .github/workflows/ci.yml   checks on Windows and Linux; the Rust checks also on macOS
 ```
 
@@ -1107,8 +1206,10 @@ All commands run from the repository root, inside the development environment.
 | Rust licenses and advisories | `cargo deny --manifest-path native/Cargo.toml check` |
 
 The web tests (`tests/test_web_*.py`, also `tests/test_web_code.py` for the calls of
-`alyvix.web` from a code node) start a real headless browser against a small server on the same
-machine (`tests/conftest.py`); they fail when the browser binaries are not installed.
+`alyvix.web` from a code node, and `tests/test_vision_nodes.py`) start a real headless browser
+against a small server on the same machine (`tests/conftest.py`); they fail when the browser
+binaries are not installed. `tests/test_vision_golden.py` runs the golden corpus through
+`alyvix.cv` and `alyvix.ocr` (see [tools/golden/README.md](tools/golden/README.md)).
 
 The continuous integration runs the same commands on Windows and Linux, after it installed the
 browser with `alyvix browsers install`. It also builds a wheel, installs it alone in a new

@@ -171,7 +171,9 @@ Rules of a descriptor:
 - **Data inputs.** An input with a `default` may stay empty. An input without one must get a value,
   unless it is `optional`.
 - **Type variables.** A pin type can be `T`, `list<T>` or `map<string,T>`: the editor resolves `T`
-  from what is connected. `type_variables` limits `T` to some types (numbers for `math.add`).
+  from what is connected. `type_variables` limits `T` to some types (numbers for `math.add`;
+  `string` or `secret` for the text of `web.type` and `vision.type_keys`, so a secret reaches
+  them without becoming text).
   `type_bindings` names a variable that the test case decides instead: the type of the variable or
   of the parameter that the config names, or a type written in the config (`data.literal`). A
   binding that finds nothing leaves the variable free.

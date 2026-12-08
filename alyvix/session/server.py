@@ -282,14 +282,16 @@ class Server:
         document: object = params.get("testcase")
         # Without the code, a test case that the host sends is checked without its files.
         code: Mapping[str, str] | None = params.get("code")
+        # The templates are in the archive only: a document of the host is checked without.
+        templates: frozenset[str] | None = None
         if document is None:
             case = self._loaded()
-            document, code = case.logic, case.code
+            document, code, templates = case.logic, case.code, case.templates
         # The document follows its schema: `load`, `save` and the parameters of this command
         # let no other in.
         logic = cast("Mapping[str, Any]", document)
         return {
-            "problems": _problems(flow.check(document, code)),
+            "problems": _problems(flow.check(document, code, templates)),
             "required_capabilities": flow.capabilities(logic, spec.descriptors()),
             "declared_measures": [] if code is None else flow.declared_measures(logic, code),
         }
@@ -456,7 +458,7 @@ def _content(
         # A test case without a layout has no node placed yet.
         "layout": layout or {"format": manifest["format"], "graphs": {}, "functions": {}},
         "code": code,
-        "problems": _problems(flow.check(logic, code)),
+        "problems": _problems(flow.check(logic, code, testcase.templates_of(archive, prefix))),
     }
     if archive.get(prefix + _SCREENSHOTS) is not None:
         result["screenshots"] = _document(archive, prefix + _SCREENSHOTS)
