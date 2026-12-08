@@ -247,15 +247,18 @@ class WebSession:
         log: Log | None = None,
         private: Iterable[str] = (),
         assets: Assets | None = None,
+        templates: Assets | None = None,
     ) -> None:
         """`log` gets the lines for the log of the run, as (level, message). `private` are
         the texts of the secrets of the run: no picture, video or trace may show them.
-        `assets` gives the files of the test case that steps may send to a page."""
+        `assets` gives the files of the test case that steps may send to a page, `templates`
+        the pictures that the vision steps look for (`assets/templates/<name>`)."""
         if settings.engine not in ENGINES:
             raise ValueError(f"unknown browser: {settings.engine}")
         self._settings = settings
         self._log = log
         self._assets = assets
+        self._templates = templates
         self._library: Playwright | None = None
         self._browser: Browser | None = None
         self._context: BrowserContext | None = None
@@ -711,6 +714,21 @@ class WebSession:
         data = None if self._assets is None else self._assets(name)
         if data is None:
             raise WebFailure("file_not_found", _NOT_FOUND)
+        return data
+
+    def template(self, name: str) -> bytes:
+        """The PNG bytes of a template of the test case, by its file name: only the templates
+        of the test case, nothing else of the machine.
+
+        Raises `WebFailure`."""
+        data = None
+        if name == Path(name).name and name not in ("", ".", "..") and self._templates is not None:
+            data = self._templates(name)
+        if data is None:
+            raise WebFailure(
+                "template_not_found",
+                f"The template '{name}' is not among the templates of the test case.",
+            )
         return data
 
     # Routes ----------------------------------------------------------------------------------

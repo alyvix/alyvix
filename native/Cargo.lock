@@ -38,6 +38,7 @@ version = "0.1.0"
 dependencies = [
  "alyvix-format",
  "alyvix-imgstore",
+ "alyvix-vision",
  "pyo3",
  "uuid",
 ]

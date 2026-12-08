@@ -65,6 +65,7 @@ pub struct Match {
 
 /// An image component: the places where a template matches with at least `likelihood` and,
 /// when `match_colors` is set, also has about the same colours.
+#[derive(Clone)]
 pub struct ImageSearch {
     pub template: Template,
     pub likelihood: f64,

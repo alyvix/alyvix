@@ -167,8 +167,8 @@ thread_local! {
 }
 
 /// Reads `area` with the engine of this thread for `language`, and opens that engine first
-/// when the thread has none.
-pub(crate) fn read_on_this_thread(
+/// when the thread has none. `area` must be inside the screenshot.
+pub fn read_on_this_thread(
     language: &Language,
     screen: &Screenshot,
     area: Rectangle,

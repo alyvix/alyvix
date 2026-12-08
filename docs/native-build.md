@@ -43,7 +43,7 @@ cache and need a few seconds.*
 | --- | --- |
 | A C++17 compiler | The build tools of Visual Studio 2022 on Windows, GCC on Linux, the Apple compiler on macOS. The Conan profile takes the version that is installed |
 | CMake | Used by Conan to build the libraries |
-| Conan 2 | `python -m pip install --group native` installs the version the project is checked with. The `conan` command must be on the `PATH` when Cargo runs |
+| Conan 2 | `python -m pip install --group native` installs the version the project is checked with. The `conan` command must be on the `PATH` when Cargo runs. A build of the Python package (`pip install .`, `pip wheel .`) installs Conan by itself, only for the build (`[build-system]` in `pyproject.toml`) |
 
 Nothing has to be configured in Conan: the profiles are in the repository, so `conan profile
 detect` is not needed.
@@ -159,7 +159,7 @@ of OpenCV, their arguments and their order are the ones of Alyvix 4, and the gol
 cubic interpolation, turned to red, green, blue, and read by Tesseract as one page at 96 dots
 per inch (the resolution of the picture file that the Tesseract wrapper of Alyvix 4 makes).
 What Alyvix 4 then does with the words (regular expressions, numbers, dates) is Python code
-and is not in the kernels.
+and is not in the kernels: it is in `alyvix.ocr`.
 
 - **An engine is kept.** `ax_ocr_open` loads the language data, which takes much longer than a
   reading, so the caller opens an engine once and reads many pictures with it. An engine works
@@ -257,3 +257,28 @@ them all as well.*
 - **An object appears** when every group has a main with all its subs; `appeared` gives the
   first such main of each group, the one Alyvix 4 acts on. An object without groups never
   appears.
+
+## The Python bindings
+
+`native/crates/alyvix-py/src/vision.rs` gives `alyvix-vision` to Python; `lib.rs` adds its names
+to the module `alyvix._native`, and `alyvix/_native.pyi` gives their types. Only `alyvix.cv`
+uses them.
+
+| Name in `alyvix._native` | What it is in `alyvix-vision` |
+| --- | --- |
+| `Screenshot(picture)` | `Screenshot`, from a `Picture` (red, green, blue). `crop(area)` gives a `Template` |
+| `ImageSearch(template, likelihood, match_colors)`, `RectangleSearch(min_width, max_width, min_height, max_height)` | The searches; `find(screen, area, scaling_factor)` gives every place, and for an image its score |
+| `Language(name, data)` | `Language`: the name and the bytes of the language data |
+| `Region(area, unlimited)` | The region of a sub: `(dx, dy, width, height)` from the main, and the sides without limit |
+| `Word` | A word that was read: `text`, `left`, `top`, `right`, `bottom`, `confidence` |
+| `read_words(screen, language, area)` | The words of an area, read with the engine of the thread |
+| `find_object(screen, groups, scaling_factor, read_text)` | `find_object`: every main of each group with its subs, and the mains it appeared with |
+| `auto_contour(screen, scaling_factor)` | `auto_contour`: the boxes of pictures, of rectangles and of text |
+| `VisionError` | `Error`, with a `kind`: `invalid_input`, `kernel_failed` or `invalid_output` |
+
+A rectangle is a tuple `(x, y, width, height)` in the pixels of the screenshot. Every search
+and reading releases the GIL while it runs, so other Python threads go on meanwhile;
+`find_object` takes the GIL again only to call `read_text`, the Python function that decides a
+text sub, and an exception of that function stops the search and reaches the caller as it is.
+The text of a `VisionError` is for the technical log: `alyvix.cv` turns it into a plain message
+for the user.

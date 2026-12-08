@@ -7,7 +7,8 @@
 //!   searches on it.
 //! - [`ImageSearch`] and [`RectangleSearch`] look for one component, in the whole screenshot
 //!   or in an area of it; [`auto_contour`] gives the boxes that the editor offers.
-//! - [`OcrEngine`] reads the words of an area with Tesseract.
+//! - [`OcrEngine`] reads the words of an area with Tesseract; [`read_on_this_thread`] reads
+//!   with the engine that the thread keeps for a language.
 //! - [`find_object`] looks for an object: the main component of each group, and around each
 //!   place of a main its sub components, as `EngineManager.worker` of Alyvix 4 does. What a
 //!   text sub means (patterns, numbers, dates) is decided by the caller.
@@ -29,7 +30,7 @@ pub use object::{
     Group, MainComponent, MainFound, ObjectFound, Region, Sub, SubComponent, TextReading,
     find_object,
 };
-pub use ocr::{Language, OcrEngine, Word};
+pub use ocr::{Language, OcrEngine, Word, read_on_this_thread};
 pub use search::{
     CONTOUR_PARAMETERS, ContourParameters, Contours, ImageSearch, Match, RectangleSearch,
     auto_contour,
@@ -195,6 +196,7 @@ impl Screenshot {
 
 /// A picture to look for: blue, green, red bytes, cut out of a screenshot with
 /// [`Screenshot::crop`].
+#[derive(Clone)]
 pub struct Template {
     bgr: Vec<u8>,
     width: i32,

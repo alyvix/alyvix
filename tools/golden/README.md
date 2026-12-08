@@ -25,6 +25,13 @@ flowchart LR
     VISION["alyvix-vision: find_object, ImageSearch, RectangleSearch, OcrEngine, auto_contour"]
     KERNELS["Kernels: ax_match_template, ax_find_rectangles, ax_ocr_words, ax_auto_contour"]
     LANGUAGE["alyvix/ocr/tessdata/eng.traineddata"]
+    PYTEST["tests/test_vision_golden.py"]
+    CV["alyvix.cv.search.find_object, decided by alyvix.ocr"]
+    TEXTTOOL["alyvix4_text.py"]
+    TEXTMANAGER["Alyvix 4: TextManager, clock frozen"]
+    TEXTCASES["text_cases.json"]
+    TEXTTEST["tests/test_ocr_alyvix4.py"]
+    OCR["alyvix.ocr: scrape, find, build_regexp, get_date_str, get_hour_str"]
     PAGES -->|"opened in the headless browser"| BUILD
     BUILD -->|"one screenshot for each page state"| SCREENS
     BUILD -->|"boxes of the marked elements, as Alyvix 4 objects"| DEFINITIONS
@@ -45,11 +52,21 @@ flowchart LR
     LANGUAGE -->|"language data of the OCR engine"| TEST
     TEST -->|"calls"| VISION
     VISION -->|"calls"| KERNELS
+    SCREENS -->|"pixels"| PYTEST
+    DEFINITIONS -->|"what to look for"| PYTEST
+    EXPECTED -->|"what must be found, read and recorded"| PYTEST
+    PYTEST -->|"calls"| CV
+    CV -->|"the bindings of alyvix._native"| VISION
+    TEXTTOOL -->|"words of a table, at a fixed time"| TEXTMANAGER
+    TEXTMANAGER -->|"places, texts, values, patterns, dates"| TEXTTOOL
+    TEXTTOOL -->|"writes the inputs and the answers"| TEXTCASES
+    TEXTCASES -->|"the same words and the same time"| TEXTTEST
+    TEXTTEST -->|"calls"| OCR
 ```
 
-*How the corpus is made and used. The three tools on the left run by hand, when the corpus
-changes. The test on the right runs with every build, on every system, and reads only the
-files of `corpus/`.*
+*How the corpus is made and used. The four tools run by hand, when the corpus changes. The
+tests run with every build: the Rust test on every system, the two Python tests with `pytest`.
+They read only the files of `corpus/` and `text_cases.json`.*
 
 ## What is in it
 
@@ -105,17 +122,40 @@ differs.
 | Every main component on the whole screenshot, with `ImageSearch` and `RectangleSearch`: the same places in the same order, and the same scores | The whole corpus | `native/crates/alyvix-vision/tests/golden.rs`, with `cargo test` |
 | Every object with `find_object`: for each group the same mains, for each main the subs that Alyvix 4 kept (by `index_in_group`), and the same "appeared" | The whole corpus | The same file |
 | Text subs read by the engine of `find_object`: the words of the region are the text Alyvix 4 read, and the place Alyvix 4 kept comes from their rectangles | The whole corpus, with the English language data of the package | The same file |
-| The boxes of the contouring, with `auto_contour`: the parameter sets of the corpus are `CONTOUR_PARAMETERS`, and the boxes are the same | `screens/`, `expected_contours.json` | The same file |
+| The boxes of the contouring, with `auto_contour`: the parameter sets of the corpus are `CONTOUR_PARAMETERS`, and the boxes are the same | `screens/`, `expected_contours.json` | The same file, and `tests/test_vision.py` for the binding |
+| Every object through Python, with `alyvix.cv.search.find_object` and the text subs decided by `alyvix.ocr`: the same "appeared", the same mains and subs, for a text sub the text that was read, the extracted value and `check`, and the records `text` and `extract` of an object that appeared | The whole corpus | `tests/test_vision_golden.py`, with `pytest` |
+| The text logic of `alyvix.ocr` on words that are not read: the tolerant patterns of the maps, dates and times, maps, numbers, the date logics, patterns, and the rectangle around the words | `text_cases.json` | `tests/test_ocr_alyvix4.py`, with `pytest` |
 
-The test decides a text sub only as far as it can without the Python patterns: a reading
+The Rust test decides a text sub only as far as it can without the Python patterns: a reading
 without a pattern is found at the rectangle around its words, as in Alyvix 4. Whether a
 regular expression or a number is found, and which word an expression finds, come from Python
-`re`; the test takes them from what Alyvix 4 kept, after it checked the words and the place.
-The patterns themselves are checked with the Python code that applies them.
+`re`; the Rust test takes them from what Alyvix 4 kept, after it checked the words and the
+place. `tests/test_vision_golden.py` decides them with `alyvix.ocr`, the Python code that a run
+uses, and must give what Alyvix 4 kept. Each test fails when it compares fewer results than
+the corpus holds (for the public corpus: 426 mains, 107 subs, 47 readings, 282 objects of
+which 126 with text, 132 records).
 
 A second corpus, of desktop screenshots, is not published. On a machine that has it, set
-`ALYVIX_GOLDEN_LOCAL_CORPUS` to its folder and the same test also compares it; its contouring
-is compared when the folder has an `expected_contours.json`.
+`ALYVIX_GOLDEN_LOCAL_CORPUS` to its folder and the Rust test and `tests/test_vision_golden.py`
+also compare it; its contouring is compared when the folder has an `expected_contours.json`.
+
+### The text logic and its clock
+
+`text_cases.json` holds a table of words with what the text logic of Alyvix 4
+(`TextManager` in `alyvix/core/engine/text.py`) decided for them: the tolerant pattern of a
+map key (`regexps`), the date and the time found in a text (`dates`), and readings of words
+placed in a region (`readings`: a pattern, a map, a number or date logic, or plain reading).
+`alyvix4_text.py` writes it. The words are not read by Tesseract: the tool replaces the
+Tesseract binding of `text.py` with one that gives the words of the table, in the pixels of
+the picture that Alyvix 4 makes twice as large.
+
+The date logics compare with the time of the run, so the clock is frozen: the tool replaces
+the `datetime` module that `text.py` imported with one whose `datetime.now()` gives `NOW`
+(2026-12-08 12:34:56.789), and the file keeps that time. `tests/test_ocr_alyvix4.py` gives the
+same time to `alyvix.ocr` through its `now` parameter, so nothing is patched in the code that
+runs. A case where Alyvix 4 stops with an exception (a date that does not exist, a pattern
+that is not valid) is kept with the name of the exception, and `alyvix.ocr` must raise there
+too.
 
 ## Changing the corpus
 
@@ -126,6 +166,7 @@ files in the repository are the corpus: it is not built again by the tests.
 python tools/golden/build_corpus.py tools/golden/corpus
 python -B tools/golden/alyvix4_golden.py <Alyvix 4 source folder> tools/golden/corpus
 python -B tools/golden/alyvix4_contours.py <Alyvix 4 source folder> tools/golden/corpus
+python -B tools/golden/alyvix4_text.py <Alyvix 4 source folder> tools/golden/text_cases.json
 ```
 
 - `build_corpus.py` runs in the development environment of this repository (it uses the
@@ -136,11 +177,13 @@ python -B tools/golden/alyvix4_contours.py <Alyvix 4 source folder> tools/golden
   results in the repository were written with OpenCV 4.13.0 and Tesseract 5.5.2 on Windows.
 - `alyvix4_contours.py` needs the same Python (OpenCV and NumPy are enough) and writes
   `expected_contours.json`. It reads the screenshots and the scaling of `definitions.json`.
-- Always run the two Alyvix 4 tools after the first: an expected result is never written by
+- `alyvix4_text.py` needs the same Python as `alyvix4_golden.py`. Add words or texts to its
+  tables, not to `text_cases.json`.
+- Always run the Alyvix 4 tools after the first: an expected result is never written by
   hand.
 
 ## Not in the corpus
 
-- The date logics of text: they compare with the time of the run.
-- Text maps, arguments in regular expressions, and encrypted text.
+- The date logics of text and text maps: they are in `text_cases.json` instead.
+- Arguments in regular expressions, and encrypted text.
 - Scaling factors other than 100 %.

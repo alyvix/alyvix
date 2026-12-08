@@ -44,7 +44,7 @@ fn store_error(py: Python<'_>, error: Error) -> PyErr {
 
 /// A picture as RGB pixels: three bytes for each pixel, rows from top to bottom.
 #[pyclass(module = "alyvix._native", frozen)]
-pub struct Picture(alyvix_imgstore::Picture);
+pub struct Picture(pub(crate) alyvix_imgstore::Picture);
 
 #[pymethods]
 impl Picture {

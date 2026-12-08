@@ -387,7 +387,7 @@ def download(locator: Locator) -> tuple[Path, str]:
         path, name, timing = actions.download(session, checked, timeout_ms=limit)
         return (path, name), timing
 
-    return _step(f"download {_target(checked)}", act)
+    return step(f"download {_target(checked)}", act)
 
 
 # Waits and assertions ------------------------------------------------------------------------
@@ -422,7 +422,7 @@ def wait_for_function(
     expression: str, argument: object = None, *, polling_ms: float | None = None
 ) -> Any:
     """Wait until a JavaScript expression of the page gives a true value, and give it."""
-    return _step(
+    return step(
         "wait for function",
         lambda session, limit: actions.wait_for_function(
             session, expression, argument, polling_ms=polling_ms, timeout_ms=limit
@@ -440,13 +440,13 @@ def wait_for_request(url: str, *, method: str = "any", answered: bool = True) ->
         )
         return (found, status), timing
 
-    return _step(f"wait for request {url}", act)
+    return step(f"wait for request {url}", act)
 
 
 def wait_for_message(text: str = "", *, error: bool = False) -> str:
     """Wait until a page writes a console message, or fails with an error, that holds `text`.
     A message of the step before counts."""
-    return _step(
+    return step(
         "wait for message",
         lambda session, limit: actions.wait_for_message(
             session, text, error=error, timeout_ms=limit
@@ -595,7 +595,7 @@ def assert_snapshot(locator: Locator, expected: str, *, negate: bool = False) ->
 
 def get_text(locator: Locator) -> str:
     checked = _locator(locator)
-    return _step(
+    return step(
         f"get text {_target(checked)}",
         lambda session, limit: actions.get_text(session, checked, timeout_ms=limit),
     )
@@ -603,7 +603,7 @@ def get_text(locator: Locator) -> str:
 
 def get_value(locator: Locator) -> str:
     checked = _locator(locator)
-    return _step(
+    return step(
         f"get value {_target(checked)}",
         lambda session, limit: actions.get_value(session, checked, timeout_ms=limit),
     )
@@ -612,7 +612,7 @@ def get_value(locator: Locator) -> str:
 def get_attribute(locator: Locator, name: str) -> str | None:
     """The value of an attribute of the element; None when it does not have it."""
     checked = _locator(locator)
-    return _step(
+    return step(
         f"get attribute {_target(checked)}",
         lambda session, limit: actions.get_attribute(session, checked, name, timeout_ms=limit),
     )
@@ -621,7 +621,7 @@ def get_attribute(locator: Locator, name: str) -> str | None:
 def count(locator: Locator) -> int:
     """How many elements the locator finds now. It does not wait."""
     checked = _locator(locator)
-    return _step(f"count {_target(checked)}", lambda session, _: actions.count(session, checked))
+    return step(f"count {_target(checked)}", lambda session, _: actions.count(session, checked))
 
 
 def screenshot(
@@ -630,7 +630,7 @@ def screenshot(
     """A PNG picture of the viewport, of the full page or of one element."""
     checked = None if locator is None else _locator(locator)
     covered = [_locator(item) for item in mask]
-    return _step(
+    return step(
         "screenshot",
         lambda session, limit: actions.screenshot(
             session, scope=scope, locator=checked, mask=covered, timeout_ms=limit
@@ -640,7 +640,7 @@ def screenshot(
 
 def evaluate(expression: str, argument: object = None) -> Any:
     """Run a JavaScript expression in the page and give its result."""
-    return _step(
+    return step(
         "evaluate",
         lambda session, limit: actions.evaluate(session, expression, argument, timeout_ms=limit),
     )
@@ -649,7 +649,7 @@ def evaluate(expression: str, argument: object = None) -> Any:
 def get_state(locator: Locator, state: str) -> bool:
     """True when the element is visible, hidden, enabled, disabled, editable or checked."""
     checked = _locator(locator)
-    return _step(
+    return step(
         f"get {state} {_target(checked)}",
         lambda session, limit: actions.get_state(session, checked, state, timeout_ms=limit),
     )
@@ -658,7 +658,7 @@ def get_state(locator: Locator, state: str) -> bool:
 def get_html(locator: Locator | None = None) -> str:
     """The HTML inside an element, or of the whole page."""
     checked = None if locator is None else _locator(locator)
-    return _step(
+    return step(
         "get html" if checked is None else f"get html {_target(checked)}",
         lambda session, limit: actions.get_html(session, checked, timeout_ms=limit),
     )
@@ -666,14 +666,14 @@ def get_html(locator: Locator | None = None) -> str:
 
 def get_page() -> tuple[str, str]:
     """The title and the URL of the page."""
-    return _step("get page", lambda session, _: actions.get_page(session))
+    return step("get page", lambda session, _: actions.get_page(session))
 
 
 def get_box(locator: Locator) -> dict[str, float] | None:
     """Where the element is in the viewport (`x`, `y`) and its size (`width`, `height`), in
     CSS pixels; None when it is not visible."""
     checked = _locator(locator)
-    return _step(
+    return step(
         f"get box {_target(checked)}",
         lambda session, limit: actions.get_box(session, checked, timeout_ms=limit),
     )
@@ -682,7 +682,7 @@ def get_box(locator: Locator) -> dict[str, float] | None:
 def get_texts(locator: Locator) -> list[str]:
     """The text of every element the locator finds now. It does not wait."""
     checked = _locator(locator)
-    return _step(
+    return step(
         f"get texts {_target(checked)}", lambda session, _: actions.get_texts(session, checked)
     )
 
@@ -692,7 +692,7 @@ def pdf(
 ) -> Path:
     """Print the page into a PDF file that the browser keeps until it closes. Only Chromium
     without a window can do it."""
-    return _step(
+    return step(
         "pdf",
         lambda session, _: actions.pdf(
             session, name=name, paper=paper, landscape=landscape, background=background
@@ -731,16 +731,14 @@ def set_content(html: str, *, wait_until: str = "load") -> None:
 
 def new_page(url: str | None = None) -> int:
     """Open a new page, make it the current one and open `url` there. Gives its index."""
-    return _step(
-        "new page", lambda session, limit: actions.new_page(session, url, timeout_ms=limit)
-    )
+    return step("new page", lambda session, limit: actions.new_page(session, url, timeout_ms=limit))
 
 
 def switch_page(*, index: int | None = None, text: str | None = None) -> int:
     """Make an open page the current one: by its index, or by a part of its URL or title. It
     waits for a page that is not open yet. Gives its index."""
     ctx = running()
-    return _step(
+    return step(
         "switch page",
         lambda session, limit: (
             actions.switch_page(session, index=index, text=text, timeout_ms=limit, wait=ctx.sleep),
@@ -871,7 +869,7 @@ def clock(action: str, *, at: datetime | None = None, duration_ms: int | None = 
 def get_cookies(url: str | None = None) -> dict[str, Secret]:
     """The cookies that the browser sends to `url`, or to the page, by name. The values are
     secrets: reveal one with `.reveal()` only where it is needed."""
-    return _step("get cookies", lambda session, _: actions.get_cookies(session, url))
+    return step("get cookies", lambda session, _: actions.get_cookies(session, url))
 
 
 def add_cookie(
@@ -916,7 +914,7 @@ def clear_cookies(
 def save_storage_state(*, name: str = "storage-state.json") -> Path:
     """Write the cookies and the local storage into a file that the browser keeps until it
     closes, for `load_storage_state`."""
-    return _step(
+    return step(
         "save storage state", lambda session, _: actions.save_storage_state(session, name=name)
     )
 
@@ -929,7 +927,7 @@ def load_storage_state(file: str | Path) -> None:
 
 def get_storage(kind: str = "local") -> dict[str, Secret]:
     """The items of the local or of the session storage of the page. The values are secrets."""
-    return _step(f"get {kind} storage", lambda session, _: actions.get_storage(session, kind))
+    return step(f"get {kind} storage", lambda session, _: actions.get_storage(session, kind))
 
 
 def set_storage(name: str, value: str | Secret, *, kind: str = "local") -> None:
@@ -1001,7 +999,7 @@ def request(
 ) -> tuple[int, str, dict[str, str]]:
     """An HTTP call apart from the browser: the status, the body and the headers of the
     answer."""
-    return _step(
+    return step(
         f"request {url.partition('://')[2] or url}",
         lambda session, limit: (
             actions.request(
@@ -1026,8 +1024,9 @@ def totp(secret: Secret, *, digits: int = 6, period_s: int = 30) -> Secret:
 # The step of an action -----------------------------------------------------------------------
 
 
-def _step[T](name: str, act: _Action[T]) -> T:
-    """Run an action of the browser as a detail span of the code node that runs."""
+def step[T](name: str, act: _Action[T]) -> T:
+    """Run an action of the browser as a detail span of the code node that runs. The steps of
+    `alyvix.cv` on the page run here too."""
     ctx = running()
     recorder = ctx.service(SpanRecorder)
     begun = recorder.begin_detail(ctx.position, name, node_limits=True)
@@ -1066,7 +1065,7 @@ def _step[T](name: str, act: _Action[T]) -> T:
 
 def _do(name: str, act: Callable[[WebSession, float], Timing | None]) -> None:
     """An action that gives nothing but its timing."""
-    _step(name, lambda session, limit: (None, act(session, limit)))
+    step(name, lambda session, limit: (None, act(session, limit)))
 
 
 def _locator(locator: Locator) -> dict[str, Any]:

@@ -66,7 +66,7 @@ def _run(arguments: argparse.Namespace) -> int:
     case = load(file)
     if case is None:
         return _CANNOT_RUN
-    issues = flow.check(case.logic, case.code)
+    issues = flow.check(case.logic, case.code, case.templates)
     if issues:
         show(issues)
         return _CANNOT_RUN

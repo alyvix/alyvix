@@ -84,6 +84,12 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Install the Rust toolchain
         run: ${{ env.RUST_SETUP }}
+      - name: Keep the libraries that Conan built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.conan2/p
+          key: conan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/conan/**', 'native/crates/alyvix-vision-sys/build.rs') }}
+      # The build of the package installs Conan by itself (`[build-system]`).
       - name: Install the package and the development tools
         run: |
           python -m pip install --upgrade pip
@@ -115,6 +121,12 @@ jobs:
           python-version: "3.12"
       - name: Install the Rust toolchain
         run: ${{ env.RUST_SETUP }}
+      - name: Keep the libraries that Conan built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.conan2/p
+          key: conan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/conan/**', 'native/crates/alyvix-vision-sys/build.rs') }}
+      # The build installs Conan by itself (`[build-system]`).
       - name: Build the wheel and get the wheels of its dependencies
         run: python -m pip wheel . -w dist
       - name: Install only the wheel in a new virtual environment and run the command line
@@ -130,3 +142,5 @@ jobs:
           "$bin/python" -c "from importlib import resources; assert resources.files('alyvix.web').joinpath('timing.js').is_file()"
           # The node descriptors and the schemas are in the wheel, the examples are not.
           "$bin/python" -c "from importlib import resources; from alyvix import spec; assert 'web.goto' in spec.descriptors(); spec.validator_for('testcase.schema.json'); assert not resources.files('alyvix.spec').joinpath('fixtures').is_dir()"
+          # The language data of the text reading is in the wheel.
+          "$bin/python" -c "from alyvix import ocr; ocr.language()"

@@ -4,7 +4,7 @@
 """Implementations of the node types, by the id of their descriptor."""
 
 from alyvix.flow import Implementation
-from alyvix.nodes import code, data, flow, numbers, perf, text, util, web
+from alyvix.nodes import code, data, flow, numbers, perf, text, util, vision, web
 
 
 def builtin() -> dict[str, Implementation]:
@@ -18,4 +18,5 @@ def builtin() -> dict[str, Implementation]:
         **util.NODES,
         **perf.NODES,
         **web.NODES,
+        **vision.NODES,
     }

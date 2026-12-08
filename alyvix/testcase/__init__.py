@@ -28,12 +28,15 @@ __all__ = [
     "put_documents",
     "replace_file",
     "save",
+    "templates_of",
 ]
 
 MANIFEST_ENTRY = "manifest.json"
 TESTCASE_ENTRY = "testcase.json"
 LAYOUT_ENTRY = "layout.json"
 CODE_FOLDER = "code/"
+# The pictures that the vision nodes look for, by file name.
+TEMPLATE_FOLDER = "assets/templates/"
 
 
 @dataclass(frozen=True)
@@ -74,6 +77,20 @@ class Testcase:
             if path.startswith(CODE_FOLDER) and data is not None:
                 files[path] = data.decode(errors="replace")
         return files
+
+    @property
+    def templates(self) -> frozenset[str]:
+        """The file names of the templates of the vision nodes (`assets/templates/logo.png`
+        is `logo.png`)."""
+        return templates_of(self.archive)
+
+
+def templates_of(archive: Archive, prefix: str = "") -> frozenset[str]:
+    """The file names of the templates in an archive whose test case is under `prefix`. A
+    file in a folder below is not a template."""
+    folder = prefix + TEMPLATE_FOLDER
+    names = (path[len(folder) :] for path in archive.paths() if path.startswith(folder))
+    return frozenset(name for name in names if name and "/" not in name)
 
 
 def new(logic: JsonObject, layout: JsonObject | None = None) -> Testcase:

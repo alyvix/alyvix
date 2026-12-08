@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 [build-system]
-requires = ["maturin>=1.16,<2"]
+# Conan brings OpenCV and Tesseract to the vision kernels of the extension module. The
+# same version is in the dependency group `native`, for a build with Cargo alone.
+requires = ["maturin>=1.16,<2", "conan==2.35.0"]
 build-backend = "maturin"
 
 [project]
@@ -48,7 +50,8 @@ dev = [
     "trustme==1.2.1",
     "types-jsonschema==4.26.0.20261006",
 ]
-# What the build of the vision kernels needs beside the compilers: see docs/native-build.md.
+# What a build of the vision kernels with Cargo alone needs beside the compilers: see
+# docs/native-build.md. A build of the package gets it from `[build-system]`.
 native = [
     "conan==2.35.0",
 ]
