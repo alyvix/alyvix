@@ -92,8 +92,21 @@ machine that builds from the host of Cargo.
 | `macos-x64` | macOS on Intel processors | Apple compiler |
 
 The continuous integration builds and tests `windows-x64`, `linux-x64` and `macos-arm64`, in the
-debug and in the release profile. `linux-arm64` and `macos-x64` are written and locked, and are
-built for the first time with the wheels of every platform.
+debug and in the release profile, on every push. The wheels of all five targets are built by
+`.github/workflows/wheels.yml`, only when it is started by hand or for a version tag, and are
+kept as artifacts of the run; nothing is published.
+
+| Target | Machine | How the wheel is built |
+| --- | --- | --- |
+| `windows-x64` | `windows-latest` | maturin on the machine |
+| `linux-x64` | `ubuntu-latest` | maturin in a `manylinux_2_28` container, so the wheel runs on old and new distributions |
+| `linux-arm64` | `ubuntu-24.04-arm` | the same, on an arm64 machine: nothing is cross-compiled |
+| `macos-arm64` | `macos-latest` | maturin on the machine, for macOS 11 or newer (`MACOSX_DEPLOYMENT_TARGET`, also for the libraries that Conan builds) |
+| `macos-x64` | `macos-26-intel` | the same, on an Intel machine |
+
+Each wheel uses the stable ABI (`abi3`), so one wheel serves Python 3.12 and newer. Before it is
+kept, the installation test (`tests/installation/run.py`) checks what it holds and runs a test
+case with it, on the machine that built it.
 
 ## Debug and release
 
@@ -110,6 +123,9 @@ links the release C runtime.
 On Windows the C and C++ runtime is linked statically (`.cargo/config.toml`), and the build
 script asks Conan for libraries built the same way. The module then needs no runtime DLL that
 Python does not bring.
+
+How to build the Python module with the debug profile and stop in Python, Rust and C++ in one
+session: [debugging.md](debugging.md).
 
 ## A build machine without network
 

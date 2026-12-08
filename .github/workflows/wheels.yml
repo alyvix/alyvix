@@ -1,0 +1,97 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The wheels of the five targets, kept as artifacts of the run. Nothing is published.
+# Only on demand and for a version tag: a push runs ci.yml, which builds and tests one wheel on
+# each system.
+name: Wheels
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wheels-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUST_SETUP: rustup toolchain install stable --no-self-update --profile minimal && rustup default stable
+
+jobs:
+  wheel:
+    name: Wheel for ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    # The first run on a machine compiles OpenCV and Tesseract.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every wheel is built on a machine of its own target, so it is also tested there.
+        include:
+          - target: windows-x64
+            runner: windows-latest
+          - target: linux-x64
+            runner: ubuntu-latest
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+          - target: macos-arm64
+            runner: macos-latest
+          - target: macos-x64
+            runner: macos-26-intel
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      # On Linux the wheel is built in a manylinux_2_28 container, which gets its own Rust.
+      - name: Install the Rust toolchain
+        if: runner.os != 'Linux'
+        run: ${{ env.RUST_SETUP }}
+      - name: Install Conan, which brings OpenCV and Tesseract to the vision kernels
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --group native
+      # A folder that the container of the Linux build sees at the same path.
+      - name: Put the Conan cache in the temporary folder of the runner
+        run: echo "CONAN_HOME=$RUNNER_TEMP/conan" >> "$GITHUB_ENV"
+      - name: Keep the libraries that Conan built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CONAN_HOME }}/p
+          key: conan-wheel-${{ matrix.target }}-${{ hashFiles('native/conan/**', 'native/crates/alyvix-vision-sys/build.rs') }}
+      - name: Build the wheel
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        env:
+          # The oldest macOS the wheel runs on, for Rust, the kernels and the libraries that
+          # Conan builds alike. Without it the libraries would ask for the macOS of the runner.
+          # Ignored on the other systems.
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        with:
+          maturin-version: v1.16.0
+          args: --release --locked --out dist
+          manylinux: "2_28"
+          docker-options: --volume ${{ env.CONAN_HOME }}:${{ env.CONAN_HOME }} --env CONAN_HOME=${{ env.CONAN_HOME }}
+          before-script-linux: |
+            export PATH="/opt/python/cp312-cp312/bin:$PATH"
+            python -m pip install --upgrade pip
+            python -m pip install --group native
+      - name: Leave only the built packages in the Conan cache
+        run: |
+          # The container of the Linux build wrote the cache as root.
+          if [ "$RUNNER_OS" = Linux ]; then sudo chown -R "$(id -u):$(id -g)" "$CONAN_HOME"; fi
+          conan cache clean "*" --source --build --download
+      - name: Run the installation test with the wheel
+        run: python tests/installation/run.py dist ${{ runner.os == 'Linux' && '--with-deps' || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel-${{ matrix.target }}
+          path: dist/*.whl
+          if-no-files-found: error

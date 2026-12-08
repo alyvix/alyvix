@@ -930,6 +930,10 @@ python -m pip install --group dev -e .
 The editable install compiles the Rust workspace and puts the extension module next to the Python
 sources. Run the same command again after a change to the Rust code.
 
+To stop in Python, Rust and C++ in one debugging session, build the module with the debug
+profile and use the configurations of `.vscode/launch.json`: see
+[docs/debugging.md](docs/debugging.md).
+
 ### Installation of a built wheel
 
 ```sh
@@ -1244,11 +1248,16 @@ native/                    Cargo workspace
 .cargo/config.toml         static C runtime for the native code on Windows
 docs/                      browser-library-coverage.md: what of the browser library is reached, and how
                            native-build.md: how the vision kernels and their libraries are built
+                           debugging.md: Python, Rust and C++ in one debugging session
+.vscode/launch.json        the debugging configurations of docs/debugging.md
 tests/                     Python tests
+  installation/            the installation test: run.py, and the test case it runs (testcase.json,
+                           logo.png, page.html)
 tools/golden/              the golden corpus of the vision: pages, screenshots, definitions and
                            the answers of Alyvix 4, with the tools that write them;
                            text_cases.json: answers of the text logic of Alyvix 4
 .github/workflows/ci.yml   checks on Windows and Linux; the Rust checks also on macOS
+.github/workflows/wheels.yml  the wheels of the five targets, on demand and for version tags
 ```
 
 ## Testing
@@ -1266,6 +1275,7 @@ All commands run from the repository root, inside the development environment.
 | Rust lint | `cargo clippy --manifest-path native/Cargo.toml --all-targets --locked -- -D warnings` |
 | Rust tests | `cargo test --manifest-path native/Cargo.toml --locked` |
 | Rust licenses and advisories | `cargo deny --manifest-path native/Cargo.toml check` |
+| Installation test | `python tests/installation/run.py` |
 
 The web tests (`tests/test_web_*.py`, also `tests/test_web_code.py` for the calls of
 `alyvix.web` from a code node, and `tests/test_vision_nodes.py`) start a real headless browser
@@ -1273,11 +1283,21 @@ against a small server on the same machine (`tests/conftest.py`); they fail when
 binaries are not installed. `tests/test_vision_golden.py` runs the golden corpus through
 `alyvix.cv` and `alyvix.ocr` (see [tools/golden/README.md](tools/golden/README.md)).
 
+The installation test builds the wheel of the source tree (or takes the one in the folder it
+is given), checks that it holds the package with its descriptors, schemas, language file and
+one native module and nothing else, and installs it alone in a new virtual environment in a
+temporary folder. With the `alyvix` command of that environment it installs the browser
+(`--with-deps` also installs the system packages of the browser on Linux) and runs a test case
+with one web node and one vision node against a page that it serves on this machine. The
+first build takes minutes: it compiles the Rust workspace in release.
+
 The continuous integration runs the same commands on Windows and Linux, after it installed the
-browser with `alyvix browsers install`. It also builds a wheel, installs it alone in a new
-virtual environment and starts the command line from there. The Rust checks run on macOS too,
-and there and on the other two systems they also build the release profile, so the vision
-kernels and their libraries are built in both profiles on the three systems.
+browser with `alyvix browsers install`, and the installation test on Windows and Linux.
+The Rust checks run on macOS too, and there and on the other two systems they also build the
+release profile, so the vision kernels and their libraries are built in both profiles on the
+three systems. The wheels of the five targets are built, and each one is tested with the
+installation test on a machine of its target, only on demand and for version tags (see
+[docs/native-build.md](docs/native-build.md)).
 
 ## License
 
