@@ -1,13 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The image and rectangle kernels against the golden corpus.
+//! The image, rectangle and contouring kernels against the golden corpus.
 //!
 //! The corpus (`tools/golden/corpus`) holds screenshots, definitions in the object format of
 //! Alyvix 4, and what the Alyvix 4 engine found for every definition on every screenshot.
 //! Here the main component of every group is searched with the kernels on the whole
 //! screenshot, as Alyvix 4 does, and the places must be the same, in the same order. The sub
 //! components need the regions of the safe crate and are checked there.
+//!
+//! The corpus also holds the boxes that the contouring of Alyvix 4 sees on every screenshot
+//! with each parameter set (`expected_contours.json`): the contouring kernel must give the
+//! same boxes, in the same order.
 
 use std::collections::HashMap;
 use std::ffi::c_int;
@@ -17,8 +21,8 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 
 use alyvix_vision_sys::{
-    AX_MESSAGE_SIZE, AX_OK, AxError, AxMatch, AxRectangle, AxScreen, AxTemplate,
-    ax_find_rectangles, ax_match_template, ax_to_gray,
+    AX_MESSAGE_SIZE, AX_OK, AxContourParameters, AxError, AxMatch, AxRectangle, AxRectangleList,
+    AxScreen, AxTemplate, ax_auto_contour, ax_find_rectangles, ax_match_template, ax_to_gray,
 };
 use serde_json::Value;
 
@@ -238,28 +242,15 @@ fn search(
     }
 }
 
-/// Compares every main component of a corpus with what Alyvix 4 found, and gives the number
-/// of searches that were compared.
-fn check(corpus: &Path) -> usize {
-    let read = |name: &str| -> Value {
-        let path = corpus.join(name);
-        let text = fs::read_to_string(&path)
-            .unwrap_or_else(|problem| panic!("{}: {problem}", path.display()));
-        serde_json::from_str(&text)
-            .unwrap_or_else(|problem| panic!("{}: {problem}", path.display()))
-    };
-    let definitions = read("definitions.json");
-    let expected = read("expected.json");
-    // "1280*800@100": the scaling is the percentage after the at sign.
-    let resolution = definitions["resolution"].as_str().expect("a resolution");
-    let percent: f64 = resolution
-        .split('@')
-        .nth(1)
-        .and_then(|text| text.parse().ok())
-        .expect("a scaling");
-    let scaling = percent / 100.0;
+fn read_json(path: &Path) -> Value {
+    let text =
+        fs::read_to_string(path).unwrap_or_else(|problem| panic!("{}: {problem}", path.display()));
+    serde_json::from_str(&text).unwrap_or_else(|problem| panic!("{}: {problem}", path.display()))
+}
 
-    let mut screens: HashMap<String, Screen> = HashMap::new();
+/// Every screenshot of a corpus, by file name.
+fn read_screens(corpus: &Path) -> HashMap<String, Screen> {
+    let mut screens = HashMap::new();
     for entry in fs::read_dir(corpus.join("screens")).expect("the folder of the screenshots") {
         let path = entry.expect("a file of the folder").path();
         let name = path
@@ -269,6 +260,23 @@ fn check(corpus: &Path) -> usize {
             .to_owned();
         screens.insert(name, Screen::read(&path));
     }
+    screens
+}
+
+/// Compares every main component of a corpus with what Alyvix 4 found, and gives the number
+/// of searches that were compared.
+fn check(corpus: &Path) -> usize {
+    let definitions = read_json(&corpus.join("definitions.json"));
+    let expected = read_json(&corpus.join("expected.json"));
+    // "1280*800@100": the scaling is the percentage after the at sign.
+    let resolution = definitions["resolution"].as_str().expect("a resolution");
+    let percent: f64 = resolution
+        .split('@')
+        .nth(1)
+        .and_then(|text| text.parse().ok())
+        .expect("a scaling");
+    let scaling = percent / 100.0;
+    let screens = read_screens(corpus);
 
     let definitions: HashMap<&str, &Value> = definitions["definitions"]
         .as_array()
@@ -354,4 +362,173 @@ fn the_main_components_of_the_local_corpus_are_found_as_alyvix_4_finds_them() {
     let compared = check(Path::new(&corpus));
 
     assert!(compared > 0, "the local corpus has no search to compare");
+}
+
+/// The arguments of `ContouringManager` of Alyvix 4, by their Python names.
+fn contour_parameters(values: &Value) -> AxContourParameters {
+    let real = |name: &str| {
+        values[name]
+            .as_f64()
+            .unwrap_or_else(|| panic!("{name} is not a number"))
+    };
+    let whole = |name: &str| c_int::try_from(integer(&values[name])).expect("a small number");
+    AxContourParameters {
+        canny_threshold1: real("canny_threshold1"),
+        canny_threshold2: real("canny_threshold2"),
+        canny_aperture_size: whole("canny_apertureSize"),
+        hough_threshold: whole("hough_threshold"),
+        hough_min_line_length: real("hough_minLineLength"),
+        hough_max_line_gap: real("hough_maxLineGap"),
+        line_angle_tolerance: real("line_angle_tolerance"),
+        ellipse_width: whole("ellipse_width"),
+        ellipse_height: whole("ellipse_height"),
+        text_roi_emptiness: real("text_roi_emptiness"),
+        text_roi_proportion: real("text_roi_proportion"),
+        image_roi_emptiness: real("image_roi_emptiness"),
+        vline_hw_proportion: real("vline_hw_proportion"),
+        vline_w_maxsize: whole("vline_w_maxsize"),
+        hline_wh_proportion: real("hline_wh_proportion"),
+        hline_h_maxsize: whole("hline_h_maxsize"),
+        rect_w_minsize: whole("rect_w_minsize"),
+        rect_h_minsize: whole("rect_h_minsize"),
+        rect_w_maxsize_01: whole("rect_w_maxsize_01"),
+        rect_h_maxsize_01: whole("rect_h_maxsize_01"),
+        rect_w_maxsize_02: whole("rect_w_maxsize_02"),
+        rect_h_maxsize_02: whole("rect_h_maxsize_02"),
+        rect_hw_proportion: real("rect_hw_proportion"),
+        rect_hw_w_maxsize: whole("rect_hw_w_maxsize"),
+        rect_wh_proportion: real("rect_wh_proportion"),
+        rect_wh_h_maxsize: whole("rect_wh_h_maxsize"),
+        hrect_proximity: whole("hrect_proximity"),
+        vrect_proximity: whole("vrect_proximity"),
+        vrect_others_proximity: whole("vrect_others_proximity"),
+        hrect_others_proximity: whole("hrect_others_proximity"),
+    }
+}
+
+/// The boxes of pictures, of rectangles and of text that the kernel sees, each as
+/// `[x, y, width, height]`.
+fn contour(screen: &Screen, scaling: f64, parameters: &AxContourParameters) -> [Vec<[i64; 4]>; 3] {
+    let kernel_screen = screen.as_kernel();
+    let mut room = [16; 3];
+    loop {
+        let mut found = room.map(|capacity| vec![AxRectangle::default(); capacity]);
+        let mut lists = found.each_mut().map(|boxes| AxRectangleList {
+            boxes: boxes.as_mut_ptr(),
+            capacity: boxes.len(),
+            count: 0,
+        });
+        let [image, rect, text] = &mut lists;
+        let mut error = no_error();
+        // SAFETY: the screenshot points to buffers of the size it says, each list points to
+        // room for `capacity` rectangles, and the parameters, the lists and `error` are valid
+        // for the call.
+        let status = unsafe {
+            ax_auto_contour(
+                &raw const kernel_screen,
+                scaling,
+                parameters,
+                image,
+                rect,
+                text,
+                &raw mut error,
+            )
+        };
+        assert_eq!(status, AX_OK, "{}", message(&error));
+        let counts = lists.map(|list| list.count);
+        if counts
+            .iter()
+            .zip(&room)
+            .all(|(count, capacity)| count <= capacity)
+        {
+            return std::array::from_fn(|kind| {
+                found[kind][..counts[kind]]
+                    .iter()
+                    .map(|place| [place.x, place.y, place.width, place.height].map(i64::from))
+                    .collect()
+            });
+        }
+        room = counts;
+    }
+}
+
+/// Compares the boxes of the contouring on every screenshot of a corpus with what Alyvix 4
+/// saw, and gives the number of runs that were compared; `None` when the corpus has no
+/// expected boxes.
+fn check_contours(corpus: &Path) -> Option<usize> {
+    let path = corpus.join("expected_contours.json");
+    if !path.exists() {
+        return None;
+    }
+    let expected = read_json(&path);
+    let screens = read_screens(corpus);
+    let sets = &expected["parameter_sets"];
+
+    let mut compared = 0;
+    let mut differences = Vec::new();
+    for result in expected["results"].as_array().expect("the results") {
+        let screen_name = result["screen"].as_str().expect("a screenshot name");
+        let set_name = result["parameter_set"].as_str().expect("a parameter set");
+        let set = &sets[set_name];
+        let scaling = set["scaling_factor"].as_f64().expect("a scaling factor");
+        let found = contour(
+            &screens[screen_name],
+            scaling,
+            &contour_parameters(&set["parameters"]),
+        );
+        compared += 1;
+        for (kind, found) in ["image_boxes", "rect_boxes", "text_boxes"]
+            .iter()
+            .zip(found)
+        {
+            let wanted: Vec<[i64; 4]> = result[kind]
+                .as_array()
+                .expect("a list of boxes")
+                .iter()
+                .map(|place| std::array::from_fn(|side| integer(&place[side])))
+                .collect();
+            if found != wanted {
+                differences.push(format!(
+                    "{kind} of {screen_name} with {set_name}: found {found:?}, Alyvix 4 saw {wanted:?}"
+                ));
+            }
+        }
+    }
+    assert!(
+        differences.is_empty(),
+        "{} lists of boxes differ from Alyvix 4:\n{}",
+        differences.len(),
+        differences.join("\n")
+    );
+    Some(compared)
+}
+
+#[test]
+fn the_contouring_of_the_public_corpus_gives_the_boxes_of_alyvix_4() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tools/golden/corpus");
+
+    let compared = check_contours(&corpus).expect("the public corpus has expected boxes");
+
+    // 6 screenshots, each with 2 parameter sets.
+    assert!(compared >= 12, "only {compared} contourings were compared");
+}
+
+/// The local corpus, where `ALYVIX_GOLDEN_LOCAL_CORPUS` names its folder and the folder has
+/// expected boxes.
+#[test]
+fn the_contouring_of_the_local_corpus_gives_the_boxes_of_alyvix_4() {
+    let Some(corpus) = std::env::var_os("ALYVIX_GOLDEN_LOCAL_CORPUS") else {
+        eprintln!("ALYVIX_GOLDEN_LOCAL_CORPUS is not set: the local contouring is not compared");
+        return;
+    };
+
+    match check_contours(Path::new(&corpus)) {
+        Some(compared) => assert!(
+            compared > 0,
+            "the local corpus has no contouring to compare"
+        ),
+        None => eprintln!(
+            "the local corpus has no expected_contours.json: its contouring is not compared"
+        ),
+    }
 }

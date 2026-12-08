@@ -28,7 +28,12 @@ use std::process::Command;
 use serde_json::Value;
 
 /// The C++ sources of the kernels, in `native/cpp/alyvix_kernels`.
-const KERNEL_SOURCES: [&str; 3] = ["image.cpp", "rectangle.cpp", "versions.cpp"];
+const KERNEL_SOURCES: [&str; 4] = [
+    "contouring.cpp",
+    "image.cpp",
+    "rectangle.cpp",
+    "versions.cpp",
+];
 
 /// What one component of a Conan package gives to the build.
 struct Component {

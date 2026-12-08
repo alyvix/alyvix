@@ -78,6 +78,52 @@ pub struct AxMatch {
     pub score: c_double,
 }
 
+/// The settings of the contouring: the arguments of `ContouringManager` of Alyvix 4, with
+/// the same names.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct AxContourParameters {
+    pub canny_threshold1: c_double,
+    pub canny_threshold2: c_double,
+    pub canny_aperture_size: c_int,
+    pub hough_threshold: c_int,
+    pub hough_min_line_length: c_double,
+    pub hough_max_line_gap: c_double,
+    pub line_angle_tolerance: c_double,
+    pub ellipse_width: c_int,
+    pub ellipse_height: c_int,
+    pub text_roi_emptiness: c_double,
+    pub text_roi_proportion: c_double,
+    pub image_roi_emptiness: c_double,
+    pub vline_hw_proportion: c_double,
+    pub vline_w_maxsize: c_int,
+    pub hline_wh_proportion: c_double,
+    pub hline_h_maxsize: c_int,
+    pub rect_w_minsize: c_int,
+    pub rect_h_minsize: c_int,
+    pub rect_w_maxsize_01: c_int,
+    pub rect_h_maxsize_01: c_int,
+    pub rect_w_maxsize_02: c_int,
+    pub rect_h_maxsize_02: c_int,
+    pub rect_hw_proportion: c_double,
+    pub rect_hw_w_maxsize: c_int,
+    pub rect_wh_proportion: c_double,
+    pub rect_wh_h_maxsize: c_int,
+    pub hrect_proximity: c_int,
+    pub vrect_proximity: c_int,
+    pub vrect_others_proximity: c_int,
+    pub hrect_others_proximity: c_int,
+}
+
+/// A list of rectangles that a kernel fills: it writes at most `capacity` of them into
+/// `boxes` and always sets `count` to the number it found.
+#[repr(C)]
+pub struct AxRectangleList {
+    pub boxes: *mut AxRectangle,
+    pub capacity: usize,
+    pub count: usize,
+}
+
 // In every function `error` may be null: the kernel then gives no text for a failure.
 unsafe extern "C" {
     /// Fills `versions` by asking each library. Without `versions` the kernel returns
@@ -125,6 +171,20 @@ unsafe extern "C" {
         found: *mut AxRectangle,
         capacity: usize,
         count: *mut usize,
+        error: *mut AxError,
+    ) -> c_int;
+
+    /// The boxes of pictures, of rectangles and of text that the contouring of Alyvix 4 sees
+    /// in the whole screenshot, each kind in the order of Alyvix 4. It reads only `bgr` of
+    /// the screenshot, made smaller by `scaling_factor` first; the boxes are in the pixels of
+    /// that smaller picture.
+    pub fn ax_auto_contour(
+        screen: *const AxScreen,
+        scaling_factor: c_double,
+        parameters: *const AxContourParameters,
+        image_boxes: *mut AxRectangleList,
+        rect_boxes: *mut AxRectangleList,
+        text_boxes: *mut AxRectangleList,
         error: *mut AxError,
     ) -> c_int;
 }
