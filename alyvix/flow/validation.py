@@ -385,14 +385,27 @@ class _Graph:
         schema = descriptor.get("config_schema")
         config_valid = True
         if schema is not None:
-            for error in Draft202012Validator(schema).iter_errors(node.get("config", {})):
+            config = node.get("config", {})
+            incomplete = False
+            for error in Draft202012Validator(schema).iter_errors(config):
                 config_valid = False
+                if error.validator == "required" and not error.absolute_path:
+                    # One error for each missing setting: they are named together below.
+                    incomplete = True
+                    continue
                 where = "/".join(str(step) for step in error.absolute_path) or "the settings"
                 yield self._issue(
                     "config_invalid",
                     f"The settings of the node are not valid, at: {where}.",
                     node_id,
                 )
+            if incomplete:
+                missing = ", ".join(name for name in schema["required"] if name not in config)
+                yield self._issue(
+                    "config_invalid", f"The node has no value for its settings: {missing}.", node_id
+                )
+            else:
+                yield from self._named_in_config(node_id, config, descriptor)
         if node["type"] == _VISION_OBJECT and config_valid:
             for code, message in _vision_object(node["config"]):
                 yield self._issue(code, message, node_id)
@@ -411,6 +424,23 @@ class _Graph:
                     "function_unknown", "The node calls a function that does not exist.", node_id
                 )
         yield from self._inputs(node, descriptor)
+
+    def _named_in_config(
+        self, node_id: str, config: Mapping[str, Any], descriptor: Mapping[str, Any]
+    ) -> Iterator[Issue]:
+        """The variable or the parameter that the settings of a node name must exist: Get
+        variable, Set variable and Get parameter take their type from it."""
+        for binding in descriptor.get("type_bindings", {}).values():
+            name = config.get(binding["config"])
+            if not isinstance(name, str):
+                continue
+            if binding["from"] == "variable" and self._variable_type(name) is None:
+                yield self._issue("variable_unknown", f"There is no variable '{name}'.", node_id)
+            elif (
+                binding["from"] == "parameter"
+                and _type_of(self._testcase["parameters"], name) is None
+            ):
+                yield self._issue("parameter_unknown", f"There is no parameter '{name}'.", node_id)
 
     def _dynamic_pins(
         self, node: Mapping[str, Any], descriptor: Mapping[str, Any]

@@ -162,6 +162,21 @@ CASES: list[tuple[str, dict[str, Any], list[tuple[str | None, ...]]]] = [
         [("config_invalid", "main", "a", None)],
     ),
     (
+        "a node without the settings its type needs: one problem names them all",
+        case(node("a", "data.literal")),
+        [("config_invalid", "main", "a", None)],
+    ),
+    (
+        "a Get variable node whose variable does not exist",
+        case(node("a", "data.get_variable", config={"variable": "ghost"})),
+        [("variable_unknown", "main", "a", None)],
+    ),
+    (
+        "a Get parameter node whose parameter does not exist",
+        case(node("a", "data.get_parameter", config={"parameter": "ghost"})),
+        [("parameter_unknown", "main", "a", None)],
+    ),
+    (
         "two pins of a node with one name",
         case(
             node(
