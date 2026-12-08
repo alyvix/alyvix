@@ -125,6 +125,7 @@ class SpanRecorder(Observer):
         secrets: Iterable[str] = (),
         camera: Camera | None = None,
         prepare: Callable[[], None] | None = None,
+        hold: Callable[[Position], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """`name` is the name of the test case, which the run span takes. `emit` gets every
@@ -133,10 +134,12 @@ class SpanRecorder(Observer):
         `secrets` are the texts of the secret parameters of the run. `camera` takes the run
         screenshots; without it no node has one. `prepare` is called when the run starts,
         before its first graph: what it does (it starts the browser of the run) is in no
-        measure."""
+        measure. `hold` is called after every node that ended well, when its span is
+        complete: a host may keep the run there, and that time is in no measure either."""
         self._mask = masker(secrets)
         self._camera = camera
         self._prepare = prepare
+        self._hold = hold
         self._program = program
         self._descriptors = descriptors
         self._name = name
@@ -262,6 +265,16 @@ class SpanRecorder(Observer):
         # is the last word on the node.
         ended = "ok" if failure is None else "timed_out" if failure.timed_out else "failed"
         self._send("node.finished", {**_place_of(position), "status": ended})
+        given = self._node_ended(position, failure, handled)
+        hold = self._hold
+        if hold is not None and failure is None:
+            self._off_the_clock(lambda: hold(position))
+        return given
+
+    def _node_ended(
+        self, position: Position, failure: NodeFailure | None, handled: bool
+    ) -> Mapping[str, object] | None:
+        """End the span of a node; what the node gets as outputs."""
         self._forget_skipped()
         graph = self._graph(position)
         node = graph.nodes[position.node]

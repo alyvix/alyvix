@@ -25,7 +25,7 @@
 {"kind":"request","method":"inspect.test_locator","message":{"jsonrpc":"2.0","id":10,"method":"inspect.test_locator","params":{"locator":{"strategy":"role","role":"button","name":{"pattern":"sign in","flags":"i"}}}}}
 {"kind":"response","method":"inspect.test_locator","message":{"jsonrpc":"2.0","id":10,"result":{"count":1,"rects":[{"x":480,"y":380,"width":120,"height":40}]}}}
 {"kind":"request","method":"inspect.pick","message":{"jsonrpc":"2.0","id":11,"method":"inspect.pick","params":{"x":500,"y":330}}}
-{"kind":"request","method":"record.start","message":{"jsonrpc":"2.0","id":12,"method":"record.start","params":{"after":{"graph":"main","node":"n3"}}}}
+{"kind":"request","method":"record.start","message":{"jsonrpc":"2.0","id":12,"method":"record.start","params":{"url":"https://example.com/login","wait_for_user":true}}}
 {"kind":"event","method":"record.action","message":{"jsonrpc":"2.0","method":"record.action","params":{"node":{"id":"n4","type":"web.click","inputs":{"locator":{"value":{"strategy":"role","role":"button","name":"Sign in"}}}},"screenshot":{"path":"C:\\session\\rec-0001.png","width":1280,"height":800,"control_rect":{"x":480,"y":380,"width":120,"height":40},"context":{"viewport":{"width":1280,"height":800},"device_scale_factor":1,"browser_engine":"chromium","color_scheme":"light","locale":"en-US","operating_system":"windows","font_rendering":"directwrite"}}}}}
 {"kind":"request","method":"record.stop","message":{"jsonrpc":"2.0","id":13,"method":"record.stop","params":{}}}
 {"kind":"event","method":"record.finished","message":{"jsonrpc":"2.0","method":"record.finished","params":{"reason":"stopped"}}}

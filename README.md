@@ -649,23 +649,23 @@ flowchart LR
     USER["User, in the window of the browser"]
     subgraph page ["Page"]
         LIBRARY["Recorder of the browser library: its toolbar and its listeners on the document"]
-        SCRIPT["web/user_actions.js: listeners on the window, the bar that ends the recording"]
+        SCRIPT["web/user_actions.js: listeners on the window, the bar that begins and ends the recording"]
     end
-    subgraph runtime ["Runtime process: the thread of the recording"]
+    subgraph runtime ["Runtime process: the thread of the browser"]
         ACTIONS["web/user_actions.py: UserActions"]
         NODES["session/record.py: RecordedNodes"]
-        RECORDING["session/record.py: Recording"]
+        RECORDER["session/record.py: Recorder"]
     end
     SERVER["session/server.py: Server"]
     HOST["Host"]
     USER -->|"mouse and keys: the same DOM events, first for the window"| SCRIPT
     USER -->|"mouse and keys"| LIBRARY
-    SCRIPT -->|"binding: target (rectangle), event (kind, hides its text), leave"| ACTIONS
+    SCRIPT -->|"binding: target (rectangle), event (kind, hides its text), button of the bar"| ACTIONS
     LIBRARY -->|"event stream: action, selector, locator as JSON"| ACTIONS
     ACTIONS -->|"UserAction: name, locator, values, Shot (picture, rectangle)"| NODES
     NODES -->|"record.action: node, replaces, parameter, screenshot"| SERVER
-    RECORDING -->|"start, wait in slices of 50 ms, stop"| ACTIONS
-    SERVER -->|"record.start: a thread calls Recording.execute; record.stop: request_stop"| RECORDING
+    RECORDER -->|"start, wait in slices of 50 ms, stop"| ACTIONS
+    SERVER -->|"record.start: Recorder.record(Recording) on the thread of the browser; record.stop: Recording.request_stop"| RECORDER
     SERVER -->|"record.action events, then record.finished"| HOST
 ```
 
@@ -681,7 +681,12 @@ another address comes before the arrival, and redirects are one arrival. `Record
 one node of each action (the rules are in the protocol document) and writes the pictures into a
 folder of the recording. A text typed into a field that hides it never leaves the web layer: the
 node reads a secret parameter. `record.finished` is always the last event, also when the user
-ends the recording in the page or closes the browser.*
+ends the recording in the page or closes the browser. The thread of the browser is a thread of
+the recording when the session is idle: the browser is new and is closed at the end. After a
+run with `until`, it is the thread of the run, which waits after that node (`Run.do`,
+`Run.record`): the user records in the browser as the run left it, and the run ends only with
+`stop` or `break`. With `wait_for_user` nothing is told until the user presses "Start
+recording" in the bar of the page.*
 
 ```mermaid
 flowchart LR

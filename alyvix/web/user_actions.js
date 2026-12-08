@@ -3,7 +3,8 @@
 
 // The page side of a recording that is Alyvix's own. The recorder of the browser library
 // tells which action the user did; this script tells, for the same DOM event, where the
-// element was and whether it hides its text, and it shows the bar that ends a recording.
+// element was and whether it hides its text, and it shows the bar with the one button that
+// begins a recording that waits for the user, and ends a recording.
 //
 // Every listener is on the window in the capture phase, so it runs before the listeners of
 // the library, which are on the document: the message of an event leaves the page before the
@@ -64,7 +65,7 @@
       // The bar is not a part of the page: neither the page nor the recorder see its events.
       event.stopImmediatePropagation();
       if (event.type === 'click' && event.composedPath().includes(bar.button)) {
-        tell({ kind: 'leave' });
+        tell({ kind: 'button' });
       }
       return;
     }

@@ -16,6 +16,7 @@ import logging
 import struct
 import threading
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
@@ -49,58 +50,66 @@ type _Json = dict[str, Any]
 type Emit = Callable[[str, _Json], None]
 
 
+@dataclass(frozen=True)
 class Recording:
-    """One recording of a session, on a thread of its own: the browser lives there."""
+    """One recording, as the host asked for it."""
 
-    def __init__(
-        self,
-        settings: web.BrowserSettings,
-        emit: Emit,
-        folder: Path,
-        *,
-        url: str | None = None,
-        screenshots: bool = True,
-    ) -> None:
-        """`folder` gets the pictures of the recorded actions; it exists and is empty."""
-        self._settings = settings
-        self._nodes = RecordedNodes(emit, folder)
-        self._url = url
-        self._screenshots = screenshots
-        self._stop = threading.Event()
+    # Gets the pictures of the recorded actions; it exists and is empty.
+    folder: Path
+    # The page goes to this address first.
+    url: str | None = None
+    screenshots: bool = True
+    # True: nothing is recorded until the user presses the button of the bar in the page.
+    wait_for_user: bool = False
+    _stop: threading.Event = field(default_factory=threading.Event)
 
     def request_stop(self) -> None:
-        """Ask the recording to end; `execute` returns soon after. From any thread."""
+        """Ask the recording to end; it ends soon after. From any thread."""
         self._stop.set()
 
-    def execute(self) -> str:
-        """Record until the host or the user ends it, then close the browser. Gives the
-        reason of the end: `stopped` or `left`.
+    @property
+    def stop_requested(self) -> bool:
+        return self._stop.is_set()
+
+
+class Recorder:
+    """Records in one browser session, one recording after the other. It lives on the thread
+    of the session; it does not close the session."""
+
+    def __init__(self, session: web.WebSession, emit: Emit) -> None:
+        self._session = session
+        self._nodes = RecordedNodes(emit)
+        self._actions = UserActions(session, self._nodes.take)
+
+    def record(self, recording: Recording) -> str:
+        """Record until the host or the user ends it. Gives the reason of the end: `stopped`
+        or `left`.
 
         Raises `WebFailure` when the browser cannot start."""
-        session = web.WebSession(self._settings)
-        actions = UserActions(session, self._nodes.take, pictures=self._screenshots)
+        actions = self._actions
+        self._session.start()
+        self._nodes.begin(recording.folder, capture_context(self._session))
+        actions.pictures = recording.screenshots
+        actions.start(recording.url, wait_for_user=recording.wait_for_user)
         try:
-            session.start()
-            self._nodes.context = capture_context(session)
-            actions.start(self._url)
-            while not self._stop.is_set() and actions.wait(_SLICE_MS):
+            while not recording.stop_requested and actions.wait(_SLICE_MS):
                 pass
-            actions.stop()
         finally:
-            session.close()
-        return "left" if actions.left and not self._stop.is_set() else "stopped"
+            actions.stop()
+        return "left" if actions.left and not recording.stop_requested else "stopped"
 
 
 class RecordedNodes:
     """Makes the nodes of the actions of a user and tells each one as a `record.action`
-    event. The ids of the nodes are unique in the recording only."""
+    event. The ids of the nodes are unique among the recordings of one browser session
+    only."""
 
-    def __init__(self, emit: Emit, folder: Path) -> None:
-        """`folder` gets the pictures of the actions."""
+    def __init__(self, emit: Emit) -> None:
         self._emit = emit
-        self._folder = folder
+        # Gets the pictures of the actions.
+        self._folder = Path()
         # How the pictures are taken, as the events say it.
-        self.context: _Json = {}
+        self._context: _Json = {}
         self._nodes = 0
         # The last node that was told.
         self._last: _Json | None = None
@@ -108,6 +117,14 @@ class RecordedNodes:
         self._typing: tuple[str, _Json | None] | None = None
         # The secret parameter of each field that hides its text, by the locator of the field.
         self._secrets: dict[str, str] = {}
+
+    def begin(self, folder: Path, context: _Json) -> None:
+        """A new recording: `folder` gets its pictures and `context` says how they are
+        taken. A node of the recording before is not changed any more."""
+        self._folder = folder
+        self._context = context
+        self._last = None
+        self._typing = None
 
     def take(self, action: UserAction) -> None:
         """Tell the node of an action, or change the last one."""
@@ -211,7 +228,7 @@ class RecordedNodes:
             "path": str(path),
             "width": size[0],
             "height": size[1],
-            "context": self.context,
+            "context": self._context,
         }
         if shot.rect is not None:
             x, y, width, height = shot.rect

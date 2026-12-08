@@ -245,6 +245,35 @@ def test_the_bar_ends_the_recording_and_is_not_an_action(
     assert made.page.locator("x-alyvix-recorder").count() == 0
 
 
+def test_a_recording_that_waits_tells_nothing_until_the_user_starts_it(
+    watch: Callable[..., Watch], site: str
+) -> None:
+    made = watch()
+    made.actions.start(site + "/form", wait_for_user=True)
+    made.click(made.page.get_by_role("button", name="Save"))
+    made.settle()
+    assert made.told == []
+    bar = made.page.locator("x-alyvix-recorder button")
+    assert bar.inner_text() == "Start recording"
+    made.click(bar)
+    made.settle(300)
+    assert bar.inner_text() == "Finish recording"
+    made.click(made.page.get_by_label("I agree"))
+    made.settle()
+    made.click(bar)
+    assert not made.settle()
+    made.actions.stop()
+    # Neither the start address nor what was done before the start is told.
+    assert made.names() == ["check"]
+
+    # A recording that is stopped while it waits ends without a word.
+    made.actions.start(wait_for_user=True)
+    made.settle(300)
+    made.actions.stop()
+    assert made.names() == ["check"]
+    assert made.page.locator("x-alyvix-recorder").count() == 0
+
+
 def test_a_browser_that_the_user_closes_ends_the_recording(
     watch: Callable[..., Watch], site: str
 ) -> None:

@@ -53,8 +53,8 @@ def record(tmp_path: Path, *actions: UserAction) -> list[Event]:
     """The `record.action` events of some actions; each is checked against the protocol and
     against the descriptor of its node type."""
     events: list[Event] = []
-    nodes = RecordedNodes(lambda method, params: events.append({method: params}), tmp_path)
-    nodes.context = CONTEXT
+    nodes = RecordedNodes(lambda method, params: events.append({method: params}))
+    nodes.begin(tmp_path, CONTEXT)
     for action in actions:
         nodes.take(action)
     told = [event["record.action"] for event in events]

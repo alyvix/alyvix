@@ -191,14 +191,21 @@ class UserActions:
         tell: Callable[[UserAction], None],
         *,
         pictures: bool = True,
+        start_label: str = "Start recording",
         end_label: str = "Finish recording",
     ) -> None:
         self._session = session
         self._tell = tell
-        self._pictures = pictures
+        # False: no picture is taken for the actions. It can change between two recordings.
+        self.pictures = pictures
+        self._start_label = start_label
         self._end_label = end_label
         self._installed = False
         self._recording = False
+        # True while the user still brings the page to where the recording begins.
+        self._waiting = False
+        # True when the user pressed the button of the bar to begin.
+        self._pressed = False
         self._left = False
         self._context: BrowserContext | None = None
         self._watched: set[Page] = set()
@@ -214,9 +221,12 @@ class UserActions:
         """True when the user ended the recording in the page, or closed the browser."""
         return self._left
 
-    def start(self, url: str | None = None) -> None:
+    def start(self, url: str | None = None, *, wait_for_user: bool = False) -> None:
         """Start to watch. With `url`, the current page goes there first, and that is told
         as a `goto`. A page that does not load does not stop the recording.
+
+        `wait_for_user`: nothing is told, the `goto` neither, until the user presses the
+        button of the bar: what was done before is how the user prepared the page.
 
         Raises `WebFailure` when the browser cannot start, and the errors of the browser
         library when the recorder cannot."""
@@ -229,6 +239,8 @@ class UserActions:
             self._installed = True
         page = self._session.page
         self._left = False
+        self._pressed = False
+        self._waiting = wait_for_user
         self._recording = True
         for open_page in self._session.pages():
             self._watch(open_page)
@@ -237,7 +249,16 @@ class UserActions:
                 page.goto(url, wait_until="domcontentloaded", timeout=_START_TIMEOUT_MS)
             except Error as error:
                 _LOG.info("the first page of a recording did not load: %s", error.message)
-            self._tell(UserAction("goto", values={"url": url}, shot=self._picture(page, None)))
+            if not wait_for_user:
+                self._tell(UserAction("goto", values={"url": url}, shot=self._picture(page, None)))
+        if wait_for_user:
+            self._show_bar(self._start_label)
+        else:
+            self._begin(context)
+
+    def _begin(self, context: BrowserContext) -> None:
+        """From here on the actions of the user are told."""
+        self._waiting = False
         context._sync(context._impl_obj._start_recording({"language": "jsonl"}, self))
         self._show_bar(self._end_label)
 
@@ -253,6 +274,14 @@ class UserActions:
         except Error as error:
             # The page closed during the wait; the next call looks for another one.
             _LOG.debug("a wait of the recording ended early: %s", error.message)
+        context = self._context
+        if self._pressed and context is not None:
+            self._pressed = False
+            try:
+                self._begin(context)
+            except Error as error:
+                # The browser went away at this moment: the next call ends the recording.
+                _LOG.info("the recorder of a browser did not start: %s", error.message)
         self._process(final=False)
         return not self._left
 
@@ -263,12 +292,14 @@ class UserActions:
         context = self._context
         if context is not None and self._live_page() is not None:
             try:
-                context._sync(context._impl_obj._stop_recording())
+                if not self._waiting:
+                    context._sync(context._impl_obj._stop_recording())
                 self._show_bar(None)
             except Error as error:
                 _LOG.info("the recorder of a browser did not stop: %s", error.message)
         self._process(final=True)
         self._recording = False
+        self._waiting = False
         self._targets.clear()
         self._events.clear()
 
@@ -312,7 +343,9 @@ class UserActions:
                     _LOG.debug("a frame did not take the page script: %s", error.message)
 
     def _navigated(self, page: Page, frame: Frame) -> None:
-        if not self._recording or frame != page.main_frame or frame.url in _NO_PAGE:
+        if not self._recording or self._waiting:
+            return
+        if frame != page.main_frame or frame.url in _NO_PAGE:
             return
         self._navigations.append(_Navigation(page, frame.url, time.monotonic()))
 
@@ -339,9 +372,15 @@ class UserActions:
             return None
         kind = message.get("kind")
         if kind == "hello":
-            return self._end_label
-        if kind == "leave":
-            self._left = True
+            return self._start_label if self._waiting else self._end_label
+        if kind == "button":
+            # The one button of the bar: it begins a recording that waits, or ends one.
+            if self._waiting:
+                self._pressed = True
+            else:
+                self._left = True
+        elif self._waiting:
+            return None
         elif kind == "target" and isinstance(message.get("id"), str):
             self._aim(source["page"], source["frame"], message["id"], message.get("rect"))
         elif kind == "event" and isinstance(message.get("target"), str):
@@ -363,12 +402,12 @@ class UserActions:
         self._targets[target_id] = target
         while len(self._targets) > _KEPT:
             del self._targets[next(iter(self._targets))]
-        if self._pictures:
+        if self.pictures:
             target.shot = self._picture(page, _in_picture(self._session, frame, rect))
         target.ready = True
 
     def _picture(self, page: Page, rect: tuple[int, int, int, int] | None) -> Shot | None:
-        if not self._pictures:
+        if not self.pictures:
             return None
         try:
             return Shot(page.screenshot(style=_NO_BAR, timeout=_PICTURE_TIMEOUT_MS), rect)

@@ -134,7 +134,7 @@
           "type": "boolean"
         },
         "until": {
-          "description": "Run up to this node, then pause before it. Used by \"record from here\".",
+          "description": "The run waits after this node, when the node ended well, until `stop` or `break`: the browser stays as the node left it. Used by \"record from here\". A run that never reaches the node, or where the node fails, ends as any other.",
           "$ref": "#/$defs/nodeReference"
         },
         "trigger": { "enum": ["manual", "schedule", "editor"] },
@@ -407,16 +407,16 @@
     "params:record.start": {
       "type": "object",
       "properties": {
-        "after": {
-          "description": "The recorded nodes are meant to follow this node. Missing: a new recording from an empty browser.",
-          "$ref": "#/$defs/nodeReference"
-        },
         "url": {
-          "description": "Start URL of a new recording.",
+          "description": "The page goes to this address first, and that is the first recorded node.",
           "type": "string"
         },
         "headed": {
-          "description": "False: the browser has no window. Only a program can record then. Missing means true.",
+          "description": "False: the browser has no window. Only a program can record then. Missing means true. A recording in the browser of a run that waits uses that browser as it is.",
+          "type": "boolean"
+        },
+        "wait_for_user": {
+          "description": "True: nothing is recorded, the start address neither, until the user presses \"Start recording\" in the page. What the user does before brings the page to the place where the recording begins. Missing means false.",
           "type": "boolean"
         },
         "screenshots": {

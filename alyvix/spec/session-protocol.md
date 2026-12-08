@@ -67,7 +67,7 @@ stateDiagram-v2
     Created --> Idle: initialize
     Idle --> Idle: load, save, validate, set_breakpoints
     Idle --> Running: run, debug
-    Running --> Paused: breakpoint, step done, pause, until node reached
+    Running --> Paused: breakpoint, step done, pause, the node of until is over
     Paused --> Running: resume, step_over, step_into, step_out
     Paused --> Recording: record.start
     Idle --> Recording: record.start
@@ -87,8 +87,11 @@ whenever a browser is open: in `Paused` and in `Recording`._
   This document describes protocol version 1.
 - `stop` ends the run and still runs the `exit` graph. `break` ends it and runs `fail`, then
   `exit`. Both are answered at once; the run is over when `run.finished` arrives.
-- `debug` is `run` with breakpoints. With `until`, the run pauses before that node: this is how
-  "record from here" brings the browser to the right place before `record.start`.
+- `debug` is `run` with breakpoints. With `until`, the run waits after that node, when the node
+  ended well: the event `paused` with the reason `until` says so. This is how "record from here"
+  brings the browser to the right place before `record.start`. The wait is in no measure. From
+  there only `stop` and `break` end the run, in this version. A run that never reaches the node,
+  or where the node fails, ends as any other run, without `paused`.
 - A recording ends with the event `record.finished`: after `record.stop`, when the user ends it
   in the page or closes the browser, or when the browser cannot start. `record.stop` is
   answered at once, as `stop` is.
@@ -167,9 +170,45 @@ _A new recording. The user works in the browser; every action arrives as one nod
 also end the recording in the page, or close the browser: `record.finished` then comes without
 a `record.stop`._
 
-- `record.start` opens a browser with the settings of the loaded test case (the settings of a
-  new test case when none is loaded) and a window, and goes to `url`. Without `url` the browser
-  starts on an empty page. `after` (recording on the browser of a run) is not served yet.
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant R as Runtime process
+    participant B as Browser of the run
+    H->>R: run (until: a node)
+    R-->>H: result (run id)
+    R->>B: the nodes up to that node
+    R--)H: event paused (reason until)
+    H->>R: record.start
+    R-->>H: result
+    loop for each thing the user does
+        B--)R: action, where the element is
+        R--)H: event record.action (node, screenshot)
+    end
+    H->>R: record.stop
+    R-->>H: result
+    R--)H: event record.finished (reason)
+    Note over R: Paused again: the browser stays open
+    H->>R: stop
+    R-->>H: result
+    R->>B: the exit graph, then close
+    R--)H: event run.finished
+```
+
+_"Record from here": the run brings the browser to the place, waits there, and the user records in
+the same browser. Nothing of the test case runs while the session is paused or records._
+
+- In `Idle`, `record.start` opens a browser with the settings of the loaded test case (the
+  settings of a new test case when none is loaded) and a window, and goes to `url`. Without
+  `url` the browser starts on an empty page. The browser is closed when the recording ends.
+- In `Paused`, `record.start` records in the browser of the run, as the run left it, and the
+  browser stays open afterwards: the session is `Paused` again after `record.finished`, and
+  another recording can follow. The ids of the nodes go on from one recording to the next.
+  The secrets of the run are masked in the events of the recording.
+- With `wait_for_user`, the bar in the page first shows "Start recording": nothing is recorded,
+  the start address neither, until the user presses it. This is "record at URL": the user
+  brings the page to the right place by hand (a login, some steps), then records from there.
+  The same button then ends the recording.
 - A `record.action` event carries one node whose inputs are literals. The host puts the node at
   the end of what was recorded, or in the place of the node named by `replaces`. The id of a
   node is unique in the recording only (`rec_1`, `rec_2`, ...): the host gives the node an id

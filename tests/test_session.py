@@ -622,7 +622,6 @@ def test_a_test_case_with_problems_does_not_run(host: Host, tmp_path: Path) -> N
     assert error["message"] == "The test case has problems and cannot run."
     assert error["data"]["code"] == "testcase_invalid"
     assert [problem["code"] for problem in error["data"]["problems"]] == ["input_missing"]
-    assert host.refused("run", {**RUN, "until": {"graph": "main", "node": "say"}})[0] == -32602
 
 
 def test_a_failure_of_the_test_case_is_the_exit_of_the_run_not_an_error(
@@ -823,11 +822,135 @@ def test_a_recording_uses_the_browser_of_the_loaded_test_case(
     assert not folder.exists()
 
 
-def test_a_recording_after_a_node_is_not_there_yet(host: Host) -> None:
+def test_a_recording_that_waits_for_the_user_tells_nothing_before(host: Host, home: str) -> None:
     host.initialize()
-    code, name, message = host.refused("record.start", {"after": {"graph": "main", "node": "n1"}})
-    assert (code, name) == (-32602, None)
-    assert message == "This version of Alyvix cannot record after a node yet."
+    # Without the wait, the start address is told before the recording looks for a stop.
+    host.call("record.start", {"url": home, "headed": False, "wait_for_user": True})
+    host.call("record.stop")
+    assert host.until("record.finished") == {"reason": "stopped"}
+    assert "record.action" not in names(host.events)
+
+
+def paging(url: str) -> Message:
+    """A test case that opens a page and then writes a line; its exit graph writes one too.
+    It has a secret parameter."""
+    return document(
+        graph(
+            [
+                START,
+                node("open", "web.goto", inputs={"url": url}),
+                node("say", "util.log", inputs={"message": "after"}),
+            ],
+            ["start.then -> open", "open.then -> say"],
+        ),
+        exit_=graph(
+            [START, node("left", "util.log", inputs={"message": "exit ran"})],
+            ["start.then -> left"],
+        ),
+        parameters=[{"name": "password", "type": "secret"}],
+    )
+
+
+UNTIL_OPEN = {
+    **RUN,
+    "until": {"graph": "main", "node": "open"},
+    "secrets": {"password": "kept-out-123"},
+}
+
+
+def test_a_run_waits_after_a_node_and_the_user_records_in_its_browser(
+    host: Host, home: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed: list[web.WebSession] = []
+    close = web.WebSession.close
+
+    def counted(session: web.WebSession) -> None:
+        closed.append(session)
+        close(session)
+
+    monkeypatch.setattr(web.WebSession, "close", counted)
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, paging(home)))})
+    nowhere = {**RUN, "until": {"graph": "main", "node": "nowhere"}}
+    assert host.refused("run", nowhere)[1:] == (
+        "not_found",
+        "The node to run up to is not in the test case.",
+    )
+    host.call("run", UNTIL_OPEN)
+    assert host.until("paused") == {
+        "reason": "until",
+        "graph": "main",
+        "node": "open",
+        "call_stack": [],
+    }
+    # The node is over, with its span; the node after it did not start.
+    ended = [e["params"] for e in host.events if e["method"] == "span.finished"]
+    assert [span["ref"] for span in ended] == [{"graph": "main", "node": "open"}]
+    assert user_logs(host.events) == []
+    assert host.refused("run", RUN)[1] == "wrong_state"
+    assert host.call("validate")["problems"] == []
+
+    # Two recordings, one after the other, in the browser of the run.
+    for number, place in enumerate(("first", "second?word=kept-out-123")):
+        host.events.clear()
+        host.call("record.start", {"url": home + place, "screenshots": False})
+        opened, reached = recorded(host, 2)
+        # The ids go on, and a secret of the run is never in a recorded node.
+        assert opened["node"] == {
+            "id": f"rec_{2 * number + 1}",
+            "type": "web.goto",
+            "inputs": {"url": {"value": home + place.replace("kept-out-123", "***")}},
+        }
+        assert reached["node"]["type"] == "web.expect_url"
+        assert host.refused("stop")[1] == "wrong_state"
+        host.call("record.stop")
+        assert host.until("record.finished") == {"reason": "stopped"}
+        assert closed == []
+
+    host.events.clear()
+    assert host.call("stop") == {}
+    assert host.refused("record.start", {})[1] == "wrong_state"
+    assert host.until("run.finished")["error_code"] == "stop_requested"
+    assert user_logs(host.events) == ["exit ran"]
+    assert len(closed) == 1
+    assert "kept-out-123" not in json.dumps(host.events)
+    # The session is idle again.
+    assert host.refused("record.stop")[1] == "wrong_state"
+    assert host.call("validate")["problems"] == []
+
+
+def test_a_shutdown_ends_a_run_that_waits_after_a_node(
+    host: Host, home: str, tmp_path: Path
+) -> None:
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, paging(home)))})
+    host.call("run", UNTIL_OPEN)
+    host.until("paused")
+    assert host.call("shutdown") == {}
+    assert names(host.events)[-1] == "run.finished"
+    assert user_logs(host.events) == ["exit ran"]
+    assert host.ended() == 0
+
+
+def test_a_run_that_does_not_reach_its_node_ends_as_any_other(host: Host, tmp_path: Path) -> None:
+    logic = document(
+        graph(
+            [
+                START,
+                node("no", "flow.fail", inputs={"message": "It is not there."}),
+                node("say", "util.log", inputs={"message": "after"}),
+            ],
+            # Nothing leads to the second node.
+            ["start.then -> no"],
+        )
+    )
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, logic))})
+    for target in ("no", "say"):
+        host.events.clear()
+        host.call("run", {**RUN, "until": {"graph": "main", "node": target}})
+        assert host.until("run.finished")["exit"] == "failed"
+        assert "paused" not in names(host.events)
 
 
 def test_a_browser_that_cannot_start_ends_the_recording_with_its_reason(
