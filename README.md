@@ -30,6 +30,7 @@ flowchart TB
         PY["alyvix-py: PyO3 bindings"]
         FORMAT["alyvix-format: test case and report archives"]
         IMGSTORE["alyvix-imgstore: screenshot store codec"]
+        VISION["alyvix-vision: safe vision API, objects of a main and its subs"]
         VISIONSYS["alyvix-vision-sys: C++ kernels over OpenCV and Tesseract"]
     end
     SERVER["Alyvix server (other repository)"]
@@ -53,6 +54,7 @@ flowchart TB
     PY -->|"is compiled into"| NATIVE
     PY -->|"Archive, ArchiveError"| FORMAT
     PY -->|"Picture, StoreWriter, Store, StoreError"| IMGSTORE
+    VISION -->|"calls the kernels through the C interface"| VISIONSYS
     SERVER -.->|"Git dependency, pinned revision"| FORMAT
     SERVER -.->|"Git dependency, pinned revision"| IMGSTORE
 ```
@@ -61,8 +63,9 @@ flowchart TB
 is planned and not written yet. The graph interpreter is Python; heavy work (archives, screenshot
 encoding, later vision and text reading) is Rust, reached through the single extension module
 `alyvix._native`, which releases the GIL during the long calls. The two format crates have no
-Python dependency because the server uses them too. `alyvix-vision-sys` is built and tested, and
-no other crate uses it yet; [docs/native-build.md](docs/native-build.md) says how it is built.*
+Python dependency because the server uses them too. `alyvix-vision` is the safe interface over the
+kernels of `alyvix-vision-sys`; both are built and tested, and the Python bindings do not use them
+yet. [docs/native-build.md](docs/native-build.md) says how they are built.*
 
 ```mermaid
 flowchart LR
@@ -1071,6 +1074,8 @@ native/                    Cargo workspace
   crates/alyvix-format     test case and report archives (also used by the server)
   crates/alyvix-imgstore   screenshot store codec (also used by the server)
   crates/alyvix-py         PyO3 bindings: the alyvix._native module (archive.rs, store.rs)
+  crates/alyvix-vision     safe API of the vision: screenshots, searches, OCR engines (one
+                           for each thread), objects of a main and its subs
   crates/alyvix-vision-sys build script (Conan, the C++ kernels, link lines) and the C
                            interface of the kernels as Rust declarations
   cpp/alyvix_kernels/      C++ kernels over OpenCV and Tesseract, with a C interface
