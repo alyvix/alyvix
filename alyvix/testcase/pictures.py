@@ -117,11 +117,11 @@ def cut_templates(case: Testcase) -> None:
             if picture is None:
                 continue
             for name, rect in boxes.items():
-                cut = _cut(picture, rect) if "/" not in name else None
-                if cut is None:
+                part = cut(picture, rect) if "/" not in name else None
+                if part is None:
                     continue
                 try:
-                    archive.insert(TEMPLATE_FOLDER + name, png_of(cut))
+                    archive.insert(TEMPLATE_FOLDER + name, png_of(part))
                 except ArchiveError:
                     # Not a file name of an archive: the validation says that it is missing.
                     _LOG.warning("the template of a component of %s has no usable name", node["id"])
@@ -153,7 +153,7 @@ def _definition_of(case: Testcase, node: Mapping[str, Any]) -> Picture | None:
         return None
 
 
-def _cut(picture: Picture, rect: object) -> Picture | None:
+def cut(picture: Picture, rect: object) -> Picture | None:
     """The part of a picture in a box; None for a box that is not whole on the picture."""
     if not isinstance(rect, dict):
         return None

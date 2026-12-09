@@ -649,13 +649,7 @@
       "additionalProperties": false
     },
 
-    "params:capture.screenshot": {
-      "type": "object",
-      "properties": {
-        "scope": { "enum": ["viewport", "full_page"] }
-      },
-      "additionalProperties": false
-    },
+    "params:capture.screenshot": { "$ref": "#/$defs/empty" },
     "result:capture.screenshot": {
       "type": "object",
       "properties": {
@@ -679,6 +673,15 @@
         "config": {
           "description": "The config of the vision.object node, as in its descriptor.",
           "type": "object"
+        },
+        "definition_path": {
+          "description": "The picture the components were drawn on, in the session folder: the template of each image component is its box of this picture, as save would cut it. Missing: the templates of the loaded test case.",
+          "type": "string"
+        },
+        "scaling_factor": {
+          "description": "The device scale factor of image_path, from the capture context of the picture. Missing: 1. Not used for the current page, which has its own.",
+          "type": "number",
+          "exclusiveMinimum": 0
         }
       },
       "required": ["config"],
@@ -692,6 +695,33 @@
         "duration_ms": { "$ref": "common.schema.json#/$defs/milliseconds" }
       },
       "required": ["found", "matches", "duration_ms"],
+      "additionalProperties": false
+    },
+
+    "params:vision.suggest": {
+      "description": "Asks for the boxes that a picture proposes for the components of a vision.object node.",
+      "type": "object",
+      "properties": {
+        "image_path": { "description": "A picture in the session folder.", "type": "string" },
+        "scaling_factor": {
+          "description": "The device scale factor of the picture, from its capture context. Missing: 1.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": ["image_path"],
+      "additionalProperties": false
+    },
+    "result:vision.suggest": {
+      "type": "object",
+      "properties": {
+        "boxes": {
+          "description": "The proposed boxes: images first, then rectangles, then texts.",
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/rect" }
+        }
+      },
+      "required": ["boxes"],
       "additionalProperties": false
     },
 

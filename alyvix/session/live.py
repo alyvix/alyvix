@@ -18,12 +18,16 @@ from typing import Any, Final
 
 from alyvix import web
 from alyvix.session.record import RecordedNodes, Recording
+from alyvix.web import actions
 from alyvix.web.inspector import Inspected, Inspector
 from alyvix.web.user_actions import UserActions, capture_context
 
 # How long the thread of a recording lets the events of the browser come in before it looks
 # for work and for a request to stop.
 _SLICE_MS: Final = 50.0
+# How long the page may take to give a picture: less than a command waits for the
+# thread of the browser.
+_PICTURE_MS: Final = 10_000.0
 
 type _Json = dict[str, Any]
 type Emit = Callable[[str, _Json], None]
@@ -161,6 +165,15 @@ class LiveBrowser:
         """Raises `WebFailure` when the browser cannot read the locator."""
         count, rects = self._inspector.test(locator)
         return {"count": count, "rects": [_rect(rect) for rect in rects]}
+
+    def picture(self) -> _Json:
+        """A picture of the page as it is now (`png`, the bytes of a PNG file) and how
+        it was taken (`context`), for a definition screenshot. What got a secret is
+        covered, as in every picture.
+
+        Raises `WebFailure` when the page gives no picture."""
+        png = actions.page_picture(self._session, timeout_ms=_PICTURE_MS)
+        return {"png": png, "context": capture_context(self._session)}
 
     def inspect_outline(self) -> _Json:
         """Raises `WebFailure` when the page does not answer."""

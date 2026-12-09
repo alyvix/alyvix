@@ -262,14 +262,9 @@ def test_a_message_that_is_not_a_command_is_refused(host: Host) -> None:
     }
 
 
-def test_a_command_the_protocol_does_not_have_and_one_of_a_later_version(host: Host) -> None:
+def test_a_command_the_protocol_does_not_have_is_refused(host: Host) -> None:
     host.initialize()
     assert host.refused("dance") == (-32601, None, "The protocol has no such command.")
-    assert host.refused("vision.test") == (
-        -32601,
-        None,
-        "This version of Alyvix does not have this command yet.",
-    )
 
 
 def test_parameters_that_break_their_schema_are_refused_with_the_place(host: Host) -> None:
@@ -1274,6 +1269,10 @@ def test_the_inspector_of_a_run_that_waits_never_tells_a_secret(
     assert typed["text"] == "***"
     found = host.call("inspect.pick", {"ref": typed["ref"]})
     assert found["candidates"][0]["locator"] == {**field, "exact": True}
+    # A run that waits gives a picture of its page, for a vision node.
+    shot = host.call("capture.screenshot")
+    assert Path(shot["path"]).is_file()
+    assert shot["context"]["viewport"] == {"width": shot["width"], "height": shot["height"]}
     # The run ends while the user can still pick: the rest of it has the page for itself.
     assert host.call("inspect.start") == {}
     host.call("stop")
@@ -1521,3 +1520,69 @@ def test_a_run_that_waits_after_a_node_goes_on_when_the_host_says_so(
     host.events.clear()
     host.call("resume")
     assert host.until("run.finished")["exit"] == "ok"
+
+
+def test_a_picture_of_the_page_is_captured_and_an_object_is_tried_on_it(
+    host: Host, home: str, tmp_path: Path
+) -> None:
+    host.initialize()
+    assert host.refused("capture.screenshot")[1] == "wrong_state"
+    host.call("record.start", {"url": home, "headed": False, "screenshots": False})
+    recorded(host, 2)
+    shot = host.call("capture.screenshot")
+    picture = Picture.from_png(Path(shot["path"]).read_bytes())
+    assert (shot["width"], shot["height"]) == (picture.width, picture.height) == (1280, 720)
+    assert shot["context"]["viewport"] == {"width": 1280, "height": 720}
+    # Each picture is a file of its own.
+    assert host.call("capture.screenshot")["path"] != shot["path"]
+
+    # The heading of the page, drawn on that picture: its template is cut from the picture.
+    heading = {"x": 8, "y": 16, "width": 170, "height": 48}
+    main = {
+        "id": "c1",
+        "type": "image",
+        "rect": heading,
+        "image": {"template": "n2_c1.png", "threshold": 0.9, "colors": True},
+    }
+    drawn = {"image_path": shot["path"], "definition_path": shot["path"]}
+    tried = host.call("vision.test", {**drawn, "config": {"components": [main]}})
+    assert tried["found"]
+    assert tried["matches"] == [{"component_id": "c1", "found": True, "rect": heading}]
+    # The page itself, as it is now.
+    live = {"definition_path": shot["path"], "config": {"components": [main]}}
+    assert host.call("vision.test", live)["matches"] == tried["matches"]
+
+    # A sub that is not there: the object is not found, and the main still says where it is.
+    sides = dict.fromkeys(("left", "up", "right", "down"), False)
+    absent = {
+        "id": "c2",
+        "type": "rectangle",
+        "rect": {"x": 300, "y": 300, "width": 300, "height": 300},
+        "region": {"rect": {"x": 280, "y": 280, "width": 340, "height": 340}, "unlimited": sides},
+        "rectangle": {"width": {"min": 295, "max": 305}, "height": {"min": 295, "max": 305}},
+    }
+    partly = host.call("vision.test", {**drawn, "config": {"components": [main, absent]}})
+    assert not partly["found"]
+    assert partly["matches"] == [*tried["matches"], {"component_id": "c2", "found": False}]
+
+    # Without the picture it was drawn on, a template must be one of the test case.
+    alone = {"image_path": shot["path"], "config": {"components": [main]}}
+    assert host.refused("vision.test", alone)[1] == "template_missing"
+    assert host.refused("vision.test", {**drawn, "config": {"components": []}})[1] == (
+        "components_invalid"
+    )
+    # Only a picture of the session is read.
+    other = tmp_path / "other.png"
+    other.write_bytes(Path(shot["path"]).read_bytes())
+    assert host.refused("vision.test", {**alone, "image_path": str(other)})[1] == "not_found"
+    assert host.refused("vision.suggest", {"image_path": str(other)})[1] == "not_found"
+
+    boxes = host.call("vision.suggest", {"image_path": shot["path"]})["boxes"]
+    assert boxes
+    assert all(0 <= box["x"] and box["x"] + box["width"] <= 1280 for box in boxes)
+
+    # The pictures stay when the browser is gone: an object can still be tried on them.
+    host.call("record.stop")
+    host.until("record.finished")
+    assert host.refused("vision.test", live)[1] == "wrong_state"
+    assert host.call("vision.test", {**drawn, "config": {"components": [main]}})["found"]

@@ -127,7 +127,8 @@ whenever a browser is open: in `Paused` and in `Recording`._
 | `inspect.outline` | Paused, Recording | The accessibility tree of the page, as rows |
 | `screenshot.read` | Idle, Running, Paused, Recording | Writes a definition screenshot of the loaded test case as a PNG file |
 | `capture.screenshot` | Paused, Recording | Takes a picture of the page for a vision node |
-| `vision.test` | Paused, Recording | Tries the components of a vision node on a picture |
+| `vision.suggest` | Idle, Paused, Recording | Proposes boxes on a picture for the components of a vision node |
+| `vision.test` | Idle, Paused, Recording (the current page: Paused, Recording) | Tries the components of a vision node on a picture |
 | `shutdown` | any | Ends the process |
 
 The runtime keeps the test case it loaded. The editor works on the JSON it received and sends it
@@ -208,6 +209,58 @@ component a box (`rect`) and a file name (`image.template`, a plain name such as
   without an editor). When the file has none, `validate` of the loaded test case and a run say
   `template_missing`.
 - A template that no image component names is removed from the file.
+
+**Drawing a vision object.** An editor draws the components of a `vision.object` on a picture
+of the page and tries them before it saves. Three commands serve it; none of them changes the
+test case.
+
+- `capture.screenshot` takes a picture of the page of the open browser, as the vision nodes see
+  it at run time (the viewport, in the pixels of the device, with what got a secret covered),
+  and writes it as a new PNG file of the session folder. The answer has the `context` that a
+  definition screenshot stores. The host gives the path back in `screenshots` of `save`, as it
+  does for a recorded picture.
+- `vision.suggest` gives the boxes that a picture proposes for components, as the designer of
+  Alyvix 4 found them: images first, then rectangles, then texts. The editor shows them, and the
+  user takes one in the place of drawing it.
+- `vision.test` looks once for the object of a `config` on a picture: `image_path`, or the
+  current page when it is missing. `definition_path` is the picture the components were drawn
+  on: the template of each image component is its box of that picture, as `save` would cut it;
+  without it, and for a box that is not whole on it, the templates are those of the loaded test
+  case. The answer says for each component whether it was found, where, and what a text
+  component read. When the object is not found, the matches are those of the first place of
+  the main, so the editor can show which sub is missing there.
+- `image_path` and `definition_path` are read only when they are files of the session folder:
+  another path is refused with `not_found`. `scaling_factor` is the device scale factor of the
+  picture (from its capture context; 1 when it is missing).
+- A `config` that is not one of a vision object is refused with `components_invalid`, a template
+  that is nowhere with `template_missing`; the other refusals have the codes and messages of a
+  vision step that fails in a run.
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant R as Runtime (Server)
+    participant B as Browser thread (LiveBrowser)
+    participant F as Session folder
+
+    H->>R: capture.screenshot
+    R->>B: picture
+    B-->>R: PNG bytes, capture context
+    R->>F: writes captured/capture-<random>.png
+    R-->>H: result (path, width, height, context)
+    H->>R: vision.suggest (image_path)
+    R->>F: reads the picture
+    R-->>H: result (boxes)
+    Note over H: the user draws components on the picture
+    H->>R: vision.test (image_path, definition_path, config)
+    R->>F: reads both pictures, cuts the templates
+    R-->>H: result (found, matches, duration_ms)
+    H->>R: save (testcase, layout, code, screenshots: [{id, path, context}])
+    R-->>H: result (manifest, screenshots: the index)
+```
+
+_From a picture of the page to a saved vision object. The components travel as JSON and the
+pictures stay in the session folder: only `save` writes into the test case file._
 
 `load` of a report file answers with `kind: "report"`, the manifest of the report and the test
 case that ran, as the report keeps it. A report is only looked at: the test case that the runtime

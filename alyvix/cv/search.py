@@ -27,6 +27,7 @@ from alyvix._native import (
     Template,
     VisionError,
     Word,
+    auto_contour,
     read_words,
 )
 from alyvix._native import find_object as native_find_object
@@ -172,6 +173,23 @@ def find_rectangles(
     if not inside:
         return []
     return _native(lambda: search.find(screen, area, scaling_factor))
+
+
+def proposals(screen: Screenshot, scaling_factor: float = 1.0) -> list[Rect]:
+    """The boxes that Alyvix 4 proposes on a picture for the components of an object, as its
+    designer lists them: the images, then the rectangles, then the texts."""
+    images, rectangles, texts = _native(lambda: auto_contour(screen, scaling_factor))
+    return [*images, *rectangles, *texts]
+
+
+def text_of(reading: Reading | None, component: Mapping[str, Any]) -> str:
+    """The text that a sub gives: the extracted value in the mode extract, else the text that
+    was read; empty for a sub that is not a text."""
+    if reading is None:
+        return ""
+    if component["text"]["mode"] == "extract":
+        return reading.extract_text or ""
+    return reading.scraped_text
 
 
 def read_text(screen: Screenshot, text: Text, *, region: Rect | None = None) -> Reading:

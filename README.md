@@ -645,9 +645,10 @@ and tells what happens in events; `run.finished` is always the last one, and it 
 file when the host gave a folder for it. A report that cannot be written does not change the exit
 of the run: the run log says so. `load` also opens a report file: it gives the test case that ran,
 only to look at, and the test case that the session keeps stays the same. `Run` is also what the
-`alyvix run` command uses, without a host. This version serves every command of the protocol
-but `capture.screenshot` and `vision.test`, which get the answer "method not found" until the
-vision comes to the editor.*
+`alyvix run` command uses, without a host. For an editor that draws a vision object, the session
+takes a picture of the open page (`capture.screenshot`), proposes boxes on a picture
+(`vision.suggest`) and tries the components once before they are saved (`vision.test`,
+`alyvix/session/vision.py`).*
 
 ```mermaid
 stateDiagram-v2

@@ -18,12 +18,15 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any, Final, cast
+from uuid import uuid4
 
+from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
 from alyvix import __version__, flow, report, spec, testcase, web
-from alyvix._native import Archive, StoreError
-from alyvix.session import protocol
+from alyvix._native import Archive, Picture, StoreError
+from alyvix.cv.errors import VisionFailure
+from alyvix.session import protocol, vision
 from alyvix.session.live import BrowserNotReady, LiveBrowser
 from alyvix.session.record import Recording
 from alyvix.session.runner import (
@@ -39,14 +42,6 @@ from alyvix.testcase import pictures
 
 _LOG: Final = logging.getLogger(__name__)
 _SCHEMA: Final = "session-protocol.schema.json#/$defs/"
-# The commands of the protocol that this version does not have yet: they come with the
-# vision in the editor.
-_LATER: Final = frozenset(
-    {
-        "capture.screenshot",
-        "vision.test",
-    }
-)
 # The states where each command is allowed.
 _WITH_BROWSER: Final = frozenset({"paused", "recording"})
 _ALLOWED: Final[Mapping[str, frozenset[str]]] = {
@@ -76,6 +71,10 @@ _ALLOWED: Final[Mapping[str, frozenset[str]]] = {
     "inspect.test_locator": _WITH_BROWSER,
     "inspect.outline": _WITH_BROWSER,
     "screenshot.read": frozenset({"idle", "running", "paused", "recording"}),
+    "capture.screenshot": _WITH_BROWSER,
+    # On a picture of the session they need no browser.
+    "vision.test": frozenset({"idle", "paused", "recording"}),
+    "vision.suggest": frozenset({"idle", "paused", "recording"}),
     "shutdown": frozenset({"created", "idle", "running", "paused", "recording"}),
 }
 _MANIFEST: Final = "manifest.json"
@@ -176,6 +175,9 @@ class Server:
             ),
             "inspect.outline": lambda _params: self._inspect(LiveBrowser.inspect_outline),
             "screenshot.read": self._read_screenshot,
+            "capture.screenshot": self._capture,
+            "vision.test": self._test_vision,
+            "vision.suggest": self._suggest,
             "shutdown": self._shutdown,
         }
 
@@ -251,11 +253,7 @@ class Server:
         handler = self._commands.get(method)
         if handler is None:
             raise _Refusal(
-                None,
-                "This version of Alyvix does not have this command yet."
-                if method in _LATER
-                else "The protocol has no such command.",
-                code=protocol.METHOD_NOT_FOUND,
+                None, "The protocol has no such command.", code=protocol.METHOD_NOT_FOUND
             )
         error = best_match(spec.validator_for(f"{_SCHEMA}params:{method}").iter_errors(params))
         if error is not None:
@@ -666,12 +664,8 @@ class Server:
             if "path" not in item:
                 wanted[name] = None
                 continue
-            try:
-                path = Path(item["path"]).resolve()
-                inside = self._pictures is not None and path.is_relative_to(self._pictures)
-            except (OSError, ValueError):
-                inside = False
-            if not inside:
+            path = self._session_file(item["path"])
+            if path is None:
                 # Never read. A host that started the runtime again still has old paths.
                 _LOG.warning("the picture of the screenshot %s is not of this session", name)
                 wanted[name] = None
@@ -710,6 +704,91 @@ class Server:
         except OSError:
             raise _Refusal("file_not_readable", "The picture could not be written.") from None
         return {"path": str(path), "width": picture.width, "height": picture.height}
+
+    def _capture(self, _params: _Json) -> _Json:
+        """A picture of the page of the open browser, as a new file of the session folder."""
+        taken = self._inspect(LiveBrowser.picture)
+        png: bytes = taken["png"]
+        try:
+            size = Picture.from_png(png)
+            folder = self._session_folder() / "captured"
+            folder.mkdir(exist_ok=True)
+            # A name of its own: the host may still hold the path of an earlier picture.
+            path = folder / f"capture-{uuid4().hex}.png"
+            path.write_bytes(png)
+        except (OSError, StoreError):
+            _LOG.warning("a picture of the page could not be kept", exc_info=True)
+            raise _Refusal("file_not_readable", "The picture could not be written.") from None
+        return {
+            "path": str(path),
+            "width": size.width,
+            "height": size.height,
+            "context": taken["context"],
+        }
+
+    def _test_vision(self, params: _Json) -> _Json:
+        config: _Json = params["config"]
+        schema = spec.descriptors()["vision.object"]["config_schema"]
+        if not Draft202012Validator(schema).is_valid(config):
+            raise _Refusal(
+                "components_invalid",
+                "The components are not written as a vision object needs them.",
+            )
+        scale: float = params.get("scaling_factor", 1.0)
+        if "image_path" in params:
+            image = self._session_picture(params["image_path"])
+        else:
+            # The page as it is now, with the scale of its browser.
+            taken = self._capture({})
+            image = self._session_picture(taken["path"])
+            scale = taken["context"]["device_scale_factor"]
+        definition: Picture | None = None
+        if "definition_path" in params:
+            try:
+                definition = Picture.from_png(self._session_picture(params["definition_path"]))
+            except StoreError:
+                raise _Refusal(
+                    "image_invalid", "The picture is not a PNG image that can be read."
+                ) from None
+        case = self._case
+
+        def stored(name: str) -> bytes | None:
+            return None if case is None else case.archive.get(testcase.TEMPLATE_FOLDER + name)
+
+        components: list[_Json] = config["components"]
+        try:
+            return vision.detect(
+                components, image, vision.templates(components, definition, stored), scale
+            )
+        except VisionFailure as failure:
+            raise _Refusal(failure.code, failure.message) from None
+
+    def _suggest(self, params: _Json) -> _Json:
+        image = self._session_picture(params["image_path"])
+        try:
+            return vision.suggest(image, params.get("scaling_factor", 1.0))
+        except VisionFailure as failure:
+            raise _Refusal(failure.code, failure.message) from None
+
+    def _session_file(self, given: str) -> Path | None:
+        """The path of a file that this session wrote; None for any other path: a host cannot
+        make the runtime read another file of the machine."""
+        try:
+            path = Path(given).resolve()
+            inside = self._pictures is not None and path.is_relative_to(self._pictures)
+        except (OSError, ValueError):
+            inside = False
+        return path if inside else None
+
+    def _session_picture(self, given: str) -> bytes:
+        """The bytes of a picture of the session folder, for a command that needs them."""
+        path = self._session_file(given)
+        try:
+            if path is not None:
+                return path.read_bytes()
+        except OSError:
+            _LOG.warning("a picture of the session could not be read", exc_info=True)
+        raise _Refusal("not_found", "The picture is not a file of this session.")
 
     def _session_folder(self) -> Path:
         """The folder of the pictures of this session; made when the first one is needed."""

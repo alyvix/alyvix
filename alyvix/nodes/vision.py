@@ -183,16 +183,6 @@ def _same_context(drawing: Mapping[str, Any] | None, session: WebSession) -> Non
         )
 
 
-def _text_of(reading: Reading | None, component: Mapping[str, Any]) -> str:
-    """The text output of a sub: the extracted value in the mode extract, else the text that
-    was read; empty for a sub that is not a text."""
-    if reading is None:
-        return ""
-    if component["text"]["mode"] == "extract":
-        return reading.extract_text or ""
-    return reading.scraped_text
-
-
 # Searches ------------------------------------------------------------------------------------
 
 
@@ -240,7 +230,7 @@ def find_object(ctx: NodeContext) -> str:
         _point_value(sub_place, sub.get("point"))
         for sub_place, sub in zip(places, subs, strict=True)
     ]
-    texts = [_text_of(reading, sub) for reading, sub in zip(readings, subs, strict=True)]
+    texts = [cv.text_of(reading, sub) for reading, sub in zip(readings, subs, strict=True)]
     # Not found: the lists are empty, the outputs of each sub have nothing in them.
     ctx.set_output("sub_rects", rects if main is not None else [])
     ctx.set_output("sub_points", points if main is not None else [])
