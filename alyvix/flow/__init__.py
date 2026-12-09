@@ -13,6 +13,8 @@ from alyvix.flow.interpreter import (
     Observer,
     Position,
     RunResult,
+    Scene,
+    Variable,
 )
 from alyvix.flow.program import Graph, Pin, Program, compile_testcase
 from alyvix.flow.validation import Issue, capabilities, check, validate
@@ -42,8 +44,10 @@ __all__ = [
     "Program",
     "ProgramError",
     "RunResult",
+    "Scene",
     "Secret",
     "TypeMismatch",
+    "Variable",
     "capabilities",
     "check",
     "compile_testcase",

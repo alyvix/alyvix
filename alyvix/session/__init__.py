@@ -5,20 +5,24 @@
 
 from alyvix.session.runner import (
     CAPABILITIES,
+    NotWaiting,
     Outcome,
     Run,
     RunOptions,
     RunRefused,
+    Step,
     new_run_id,
 )
 from alyvix.session.server import Server
 
 __all__ = [
     "CAPABILITIES",
+    "NotWaiting",
     "Outcome",
     "Run",
     "RunOptions",
     "RunRefused",
     "Server",
+    "Step",
     "new_run_id",
 ]

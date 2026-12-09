@@ -8,10 +8,17 @@ import time
 from typing import Any
 
 import pytest
-from flows import START, document, function, graph, node, prepare, run
+from flows import DESCRIPTORS, START, Outcome, document, function, graph, node, prepare, run
 from specs import FIXTURES, load_json
 
-from alyvix.flow import ProgramError, Secret, compile_testcase
+from alyvix.flow import (
+    Interpreter,
+    NodeContext,
+    NodeFailure,
+    ProgramError,
+    Secret,
+    compile_testcase,
+)
 
 RECORD_EXIT = graph(
     [START, node("x", "test.record", inputs={"value": "exit"})], ["start.then -> x"]
@@ -893,6 +900,29 @@ def test_a_request_during_fail_goes_to_exit_and_one_during_exit_ends_it() -> Non
         "exit:ask",
     ]
     assert outcome.result.error_code == "broken"
+
+
+def test_a_node_that_fails_after_a_stop_request_leaves_a_stopped_run() -> None:
+    main = graph(
+        [START, node("late", "test.boom"), record("handled")],
+        ["start.then -> late", "late.on_failure -> handled"],
+    )
+    outcome = Outcome()
+
+    def late(ctx: NodeContext) -> str:
+        interpreter.request_stop()
+        raise NodeFailure("late", "It failed while the run was asked to end.")
+
+    interpreter = Interpreter(
+        compile_testcase(document(main, fail=RECORD_FAIL, exit_=RECORD_EXIT)),
+        DESCRIPTORS,
+        {**outcome.implementations(), "test.boom": late},
+        observer=outcome,
+    )
+    # The request ends the run, not the failure: `fail` does not run and nothing handles it.
+    assert interpreter.run().error_code == "stop_requested"
+    assert outcome.seen == ["exit"]
+    assert outcome.codes() == {"main:late": "stop_requested"}
 
 
 def test_a_stop_that_main_does_not_see_any_more_does_not_skip_exit() -> None:

@@ -125,7 +125,6 @@ class SpanRecorder(Observer):
         secrets: Iterable[str] = (),
         camera: Camera | None = None,
         prepare: Callable[[], None] | None = None,
-        hold: Callable[[Position], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """`name` is the name of the test case, which the run span takes. `emit` gets every
@@ -134,12 +133,10 @@ class SpanRecorder(Observer):
         `secrets` are the texts of the secret parameters of the run. `camera` takes the run
         screenshots; without it no node has one. `prepare` is called when the run starts,
         before its first graph: what it does (it starts the browser of the run) is in no
-        measure. `hold` is called after every node that ended well, when its span is
-        complete: a host may keep the run there, and that time is in no measure either."""
+        measure."""
         self._mask = masker(secrets)
         self._camera = camera
         self._prepare = prepare
-        self._hold = hold
         self._program = program
         self._descriptors = descriptors
         self._name = name
@@ -187,7 +184,7 @@ class SpanRecorder(Observer):
             if variable.has_default:
                 self._record_value(1, "variable", variable.name, variable.type, variable.default)
         if self._prepare is not None:
-            self._off_the_clock(self._prepare)
+            self.off_the_clock(self._prepare)
 
     def run_finished(self, result: RunResult) -> None:
         if self._run is not None:
@@ -265,11 +262,7 @@ class SpanRecorder(Observer):
         # is the last word on the node.
         ended = "ok" if failure is None else "timed_out" if failure.timed_out else "failed"
         self._send("node.finished", {**_place_of(position), "status": ended})
-        given = self._node_ended(position, failure, handled)
-        hold = self._hold
-        if hold is not None and failure is None:
-            self._off_the_clock(lambda: hold(position))
-        return given
+        return self._node_ended(position, failure, handled)
 
     def _node_ended(
         self, position: Position, failure: NodeFailure | None, handled: bool
@@ -574,8 +567,14 @@ class SpanRecorder(Observer):
         clock = self._clock() if self._frozen is None else self._frozen
         return max(0, round((clock - self._zero - self._unmeasured) * 1_000_000))
 
-    def _off_the_clock[T](self, work: Callable[[], T]) -> T:
-        """Do `work` while the clock of the spans stands still: its time is in no measure."""
+    def shown(self, value: object) -> Record:
+        """A value of the run as a host sees it: its type, and the value as JSON stores it,
+        with the secrets hidden."""
+        return {"type": _type_of(value), "value": self._masked(_plain(value))}
+
+    def off_the_clock[T](self, work: Callable[[], T]) -> T:
+        """Do `work` while the clock of the spans stands still: its time is in no measure. A
+        host that holds the run between two nodes does it here."""
         begin = self._frozen = self._clock()
         try:
             return work()
@@ -682,7 +681,7 @@ class SpanRecorder(Observer):
         moment = "on_failure" if record["status"] in ("failed", "timed_out") else "on_success"
         # The settings of the node come before those of the test case.
         if {**self._program.screenshots, **(node.screenshots or {})}.get(moment) is True:
-            frame = self._off_the_clock(self._camera)
+            frame = self.off_the_clock(self._camera)
             if frame is not None:
                 record["screenshots"] = {moment: frame}
 

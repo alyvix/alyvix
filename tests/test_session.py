@@ -19,7 +19,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from flows import START, document, graph, node
+from flows import START, document, function, graph, node
 from specs import FIXTURES, load_json, validator_for
 
 from alyvix import __version__, flow, report, testcase, web
@@ -265,7 +265,7 @@ def test_a_message_that_is_not_a_command_is_refused(host: Host) -> None:
 def test_a_command_the_protocol_does_not_have_and_one_of_a_later_version(host: Host) -> None:
     host.initialize()
     assert host.refused("dance") == (-32601, None, "The protocol has no such command.")
-    assert host.refused("pause") == (
+    assert host.refused("vision.test") == (
         -32601,
         None,
         "This version of Alyvix does not have this command yet.",
@@ -1247,3 +1247,191 @@ def test_the_session_command_talks_on_the_standard_streams() -> None:
     assert answers[0]["result"]["runtime_version"] == __version__
     assert answers[1]["result"]["problems"] == []
     assert answers[2]["result"] == {}
+
+
+# Debugging -----------------------------------------------------------------------------------
+
+
+def say(node_id: str, message: object) -> Message:
+    return node(node_id, "util.log", inputs={"message": message})
+
+
+def debugged() -> Message:
+    """`main` says "first", calls the function `f` (which says "inside" and its variable
+    `local`), says "grouped" and "more" in a group, then says the variable `word`."""
+    main = graph(
+        [
+            START,
+            say("first", "first"),
+            node("call", "flow.call_function", config={"function": "f"}, inputs={"value": "in"}),
+            say("grouped", "grouped"),
+            say("more", "more"),
+            say("last", {"var": "word"}),
+        ],
+        [
+            "start.then -> first",
+            "first.then -> call",
+            "call.then -> grouped",
+            "grouped.then -> more",
+            "more.then -> last",
+        ],
+        groups=[{"id": "g", "name": "Group", "nodes": ["grouped", "more"]}],
+    )
+    called = function(
+        [
+            node("entry", "flow.function_entry"),
+            say("inside", "inside"),
+            say("back", {"var": "local"}),
+            node("done", "flow.return"),
+        ],
+        ["entry.then -> inside", "inside.then -> back", "back.then -> done"],
+        inputs={"value": "string"},
+        variables=[{"name": "local", "type": "string", "default": "mine"}],
+    )
+    return document(
+        main,
+        functions={"f": called},
+        variables=[
+            {"name": "word", "type": "string", "default": "old"},
+            {"name": "count", "type": "integer"},
+        ],
+    )
+
+
+def breakpoints(*places: str) -> Message:
+    nodes = [dict(zip(("graph", "node"), place.split(":"), strict=True)) for place in places]
+    return {"nodes": nodes, "code": []}
+
+
+def step(host: Host, command: str) -> tuple[str, str, str]:
+    """Let the run that waits go on with this command; why and where it waits next."""
+    host.events.clear()
+    host.call(command)
+    stop = host.until("paused")
+    assert names(host.events)[0] == "resumed"
+    return stop["reason"], stop["graph"], stop["node"]
+
+
+def test_a_debug_run_waits_at_breakpoints_and_goes_on_by_steps(host: Host, tmp_path: Path) -> None:
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, debugged()))})
+    host.call("set_breakpoints", breakpoints("main:call"))
+    for command in ("pause", "resume", "step_over", "get_variables"):
+        assert host.refused(command)[1] == "wrong_state"
+
+    # A run that is not a debug run does not wait at a breakpoint.
+    host.call("run", RUN)
+    assert host.until("run.finished")["exit"] == "ok"
+    assert "paused" not in names(host.events)
+
+    host.events.clear()
+    host.call("debug", {"options": RUN, "stop_on_entry": True})
+    assert host.until("paused") == {
+        "reason": "entry",
+        "graph": "main",
+        "node": "start",
+        "call_stack": [],
+    }
+    assert host.refused("run", RUN)[1] == "wrong_state"
+    assert step(host, "resume") == ("breakpoint", "main", "call")
+    # The node with the breakpoint did not start yet.
+    assert user_logs(host.events) == ["first"]
+
+    # Into the function, over a node of it, and out of it.
+    assert step(host, "step_into") == ("step", "f", "entry")
+    assert host.until("paused")["call_stack"] == [{"graph": "main", "node": "call"}]
+    assert step(host, "step_over") == ("step", "f", "inside")
+    assert step(host, "step_out") == ("step", "main", "grouped")
+    # Out of the group.
+    assert step(host, "step_out") == ("step", "main", "last")
+    host.events.clear()
+    host.call("resume")
+    assert host.until("run.finished")["exit"] == "ok"
+    assert user_logs(host.events) == ["old"]
+
+    # A step over stays out of the function that the node calls and of the group that
+    # comes next. The breakpoints can change while the run waits.
+    host.call("set_breakpoints", breakpoints("main:first"))
+    host.events.clear()
+    host.call("debug", {"options": RUN})
+    assert host.until("paused")["reason"] == "breakpoint"
+    assert step(host, "step_over") == ("step", "main", "call")
+    host.call("set_breakpoints", breakpoints("f:back"))
+    assert step(host, "step_over") == ("breakpoint", "f", "back")
+    assert step(host, "step_out") == ("step", "main", "grouped")
+    assert step(host, "step_over") == ("step", "main", "more")
+    host.call("stop")
+    finished = host.until("run.finished")
+    assert finished["error_code"] == "stop_requested"
+    assert "last" not in user_logs(host.events)
+
+
+def test_the_values_of_a_run_that_waits_are_read_and_changed(host: Host, tmp_path: Path) -> None:
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, debugged()))})
+    host.call("set_breakpoints", breakpoints("f:back"))
+    host.call("debug", {"options": RUN})
+    assert host.until("paused")["node"] == "back"
+    assert host.call("get_variables") == {
+        "variables": [
+            {"name": "word", "type": "string", "value": "old"},
+            {"name": "count", "type": "integer", "value": None},
+            {"name": "local", "function": "f", "type": "string", "value": "mine"},
+        ]
+    }
+    assert host.call("set_variable", {"name": "word", "value": "new"}) == {}
+    assert host.call("set_variable", {"name": "local", "function": "f", "value": "ours"}) == {}
+    wrong_type = host.refused("set_variable", {"name": "count", "value": "many"})
+    assert wrong_type[0] == protocol.INVALID_PARAMS
+    assert host.refused("set_variable", {"name": "nothing", "value": 1})[1] == "not_found"
+    elsewhere = {"name": "local", "function": "other", "value": "x"}
+    assert host.refused("set_variable", elsewhere)[1] == "not_found"
+
+    # A pin gives the value it has now: an input reads its source, an output what the node
+    # gave when it ran.
+    pin = {"graph": "f", "node": "back", "pin": "message", "direction": "input"}
+    assert host.call("evaluate_pin", pin) == {"type": "string", "value": "ours"}
+    given = {"graph": "f", "node": "entry", "pin": "value", "direction": "output"}
+    assert host.call("evaluate_pin", given) == {"type": "string", "value": "in"}
+    assert host.refused("evaluate_pin", {**pin, "graph": "main", "node": "last"})[1] == "not_found"
+    assert host.refused("evaluate_pin", {**given, "pin": "nothing"})[1] == "not_found"
+
+    host.events.clear()
+    host.call("resume")
+    assert host.until("run.finished")["exit"] == "ok"
+    assert user_logs(host.events) == ["ours", "grouped", "more", "new"]
+
+
+def test_a_pause_waits_before_the_next_node_and_is_in_no_budget(host: Host, tmp_path: Path) -> None:
+    main = graph(
+        [START, node("wait", "flow.delay", inputs={"duration": 500}), say("after", "after")],
+        ["start.then -> wait", "wait.then -> after"],
+        groups=[{"id": "g", "name": "Group", "nodes": ["wait", "after"], "budget_ms": 1000}],
+    )
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, document(main)))})
+    host.call("run", RUN)
+    while host.until("node.started")["ref"]["node"] != "wait":
+        host.events.clear()
+    host.call("pause")
+    stop = host.until("paused")
+    assert (stop["reason"], stop["node"]) == ("pause", "after")
+    # Longer than what is left of the budget of the group: the wait does not use it up.
+    time.sleep(0.8)
+    host.events.clear()
+    host.call("resume")
+    assert host.until("run.finished")["exit"] == "ok"
+    assert user_logs(host.events) == ["after"]
+
+
+def test_a_run_that_waits_after_a_node_goes_on_when_the_host_says_so(
+    host: Host, tmp_path: Path
+) -> None:
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, debugged()))})
+    host.call("run", {**RUN, "until": {"graph": "main", "node": "first"}})
+    assert host.until("paused")["reason"] == "until"
+    assert step(host, "step_over") == ("step", "main", "call")
+    host.events.clear()
+    host.call("resume")
+    assert host.until("run.finished")["exit"] == "ok"

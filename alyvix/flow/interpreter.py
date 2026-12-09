@@ -7,6 +7,9 @@ values.
 One run has one flow of execution, in the thread that calls `Interpreter.run`. Only
 `request_stop` and `request_break` may be called from another thread.
 
+A debugger watches a run with the `watch` function of the interpreter: it is called before
+each node and after it, with a `Scene`, and the run goes on when it returns.
+
 The implementation of a node type is a function that takes a `NodeContext`. It reads its
 inputs, sets its outputs and returns the id of the execution output where the flow goes on
 (`None`: the flow of this branch ends here). It raises `NodeFailure` when the node fails.
@@ -182,11 +185,97 @@ class _Frame:
     variables: dict[str, object] = field(default_factory=dict)
     # Outputs of the nodes with execution pins, from their last execution.
     outputs: dict[str, dict[str, object]] = field(default_factory=dict)
-    # End of the time budget of the function call, on the monotonic clock.
+    # End of the time budget of the function call, on the clock of the run.
     deadline: float | None = None
     # The group the flow is in, and the end of its budget.
     group: Group | None = None
     group_deadline: float | None = None
+
+
+@dataclass(frozen=True)
+class Variable:
+    """A variable where the flow stands. `function` is the id of the function for a variable
+    of a function. `value` is None also for a variable that has no value yet."""
+
+    name: str
+    function: str | None
+    type: str
+    value: object
+
+
+class Scene:
+    """What the watcher of a run sees where the flow stands: just before a node runs, or
+    just after it ended. It is of use only during the call that gave it, on the thread of
+    the run: the run waits for as long as the watcher does not return."""
+
+    def __init__(
+        self, run: "Interpreter", frame: _Frame, position: Position, before: bool, failed: bool
+    ) -> None:
+        self._run = run
+        self._frame = frame
+        self.position = position
+        # True before the node runs; False after it ended, and then `failed` says how.
+        self.before = before
+        self.failed = failed
+
+    @property
+    def group(self) -> str | None:
+        """The id of the group of the node, when it is in one."""
+        group = self._frame.graph.groups.get(self.position.node)
+        return None if group is None else group.id
+
+    def variables(self) -> list[Variable]:
+        """The variables of the test case, then those of the function that runs."""
+        graph = self._frame.graph
+        scopes: list[tuple[str | None, Mapping[str, Named], dict[str, object]]] = [
+            (None, self._run._program.variables, self._run._variables)
+        ]
+        if graph.is_function:
+            scopes.append((graph.id, graph.variables, self._frame.variables))
+        return [
+            Variable(name, function, definition.type, values.get(name))
+            for function, definitions, values in scopes
+            for name, definition in definitions.items()
+        ]
+
+    def set_variable(self, name: str, function: str | None, value: object) -> None:
+        """Give a value to a variable of the test case, or of the function that runs when
+        `function` is its id. Raises `NodeFailure` for a variable that is not there and for
+        a value of the wrong type."""
+        graph = self._frame.graph
+        if function is None:
+            definitions, values = self._run._program.variables, self._run._variables
+        elif graph.is_function and function == graph.id:
+            definitions, values = graph.variables, self._frame.variables
+        else:
+            raise NodeFailure("unknown_variable", "The run is not in this function now.")
+        if name not in definitions:
+            raise NodeFailure("unknown_variable", f"There is no variable named '{name}'.")
+        kind = definitions[name].type
+        if "secret" in kind:
+            # The run hides the secrets it got at its start, and would not hide this one.
+            raise NodeFailure("type_mismatch", f"The variable '{name}' holds a secret.")
+        try:
+            stored = convert(value, kind, literal=True)
+        except TypeMismatch as error:
+            raise NodeFailure("type_mismatch", f"The variable '{name}': {error}.") from None
+        values[name] = stored
+        self._run._observer.variable_changed(self.position, name, kind, stored)
+
+    def pin(self, graph: str, node_id: str, pin: str, *, output: bool) -> object:
+        """The value that a data pin of a node has now. Only the graph where the flow stands
+        can be read. Raises `NodeFailure` when the pin has no value."""
+        frame = self._frame
+        node = frame.graph.nodes.get(node_id) if graph == frame.graph.id else None
+        if node is None:
+            raise NodeFailure(
+                "unknown_node", "Only a node of the graph where the run stands can be read."
+            )
+        # The reading is an execution of its own: what the pure nodes give is computed now.
+        reader = NodeContext(
+            self._run, frame, node, self._run._type_of(node.type), self.position, {}, {}, None
+        )
+        return self._run._read(frame, (node_id, pin), reader) if output else reader.input(pin)
 
 
 class Interpreter:
@@ -203,18 +292,24 @@ class Interpreter:
         files: Mapping[str, str] | None = None,
         observer: Observer | None = None,
         services: Mapping[type, object] | None = None,
+        watch: Callable[[Scene], None] | None = None,
     ) -> None:
         """`arguments` and `secrets` are the values of the parameters as JSON gives them.
         `files` are the paths of the files of the file parameters: the test case reads each
         one as a string.
         `services` are the objects that nodes work with (a recorder of measures, a browser
         session), by their class: `NodeContext.service` gives them to a node.
+        `watch` is called before each node and after it; the run waits until it returns, and
+        that time is in no budget and in no timeout.
         Raises `ProgramError` when the arguments do not fit the parameters of the test case."""
         self._program = program
         self._descriptors = descriptors
         self._implementations = implementations
         self._observer = observer if observer is not None else Observer()
         self._services = dict(services or {})
+        self._watch = watch
+        # The time the run spent waiting for the watcher, in seconds.
+        self._watched_s = 0.0
         self._parameters = _parameter_values(program, arguments or {}, secrets or {}, files or {})
         self._variables = _defaults(program.variables)
         self._types: dict[str, _NodeType | None] = {}
@@ -254,11 +349,29 @@ class Interpreter:
             self._requests.setdefault(self._phase, kind)
             self._wake.set()
 
-    def _check_interrupt(self, frame: _Frame) -> None:
+    def _asked(self) -> _Request | None:
+        """The request to end the event graph that runs now."""
         with self._lock:
-            kind = self._requests.get(self._phase)
+            return self._requests.get(self._phase)
+
+    def _check_interrupt(self, frame: _Frame) -> None:
+        kind = self._asked()
         if kind is not None:
             raise Interrupted(kind, _stop_point(frame))
+
+    def _clock(self) -> float:
+        """The clock of the budgets and of the timeouts: it stands still while the watcher
+        holds the run."""
+        return time.monotonic() - self._watched_s
+
+    def _show(self, frame: _Frame, position: Position, before: bool, failed: bool = False) -> None:
+        watch = self._watch
+        if watch is not None:
+            began = time.monotonic()
+            try:
+                watch(Scene(self, frame, position, before, failed))
+            finally:
+                self._watched_s += time.monotonic() - began
 
     def _wait(self, milliseconds: float, frame: _Frame) -> None:
         if self._wake.wait(max(milliseconds, 0.0) / 1000):
@@ -288,11 +401,13 @@ class Interpreter:
         """Run a node and the nodes after it, until an execution output has no edge."""
         graph = frame.graph
         while node_id is not None:
+            position = Position(graph.id, node_id, frame.call_stack, frame.iteration)
+            # The watcher may hold the run here; a request to end it may come meanwhile.
+            self._show(frame, position, before=True)
             self._check_interrupt(frame)
             node = graph.nodes[node_id]
             frame.at = node_id
             self._enter_group(frame, node_id)
-            position = Position(graph.id, node_id, frame.call_stack, frame.iteration)
             self._observer.before_node(position)
             failure: NodeFailure | None = None
             output: str | None = None
@@ -310,10 +425,17 @@ class Interpreter:
                 raise
             except (BreakLoop, Return):
                 self._observer.after_node(position, None, False)
+                self._show(frame, position, before=False)
                 raise
             except Interrupted as interrupted:
                 self._observer.after_node(position, _interruption(interrupted.kind), False)
                 raise
+            asked = None if failure is None else self._asked()
+            if asked is not None:
+                # The node failed after the run was asked to end: the request is what ends
+                # the graph, whatever the node says about its own failures.
+                self._observer.after_node(position, _interruption(asked), False)
+                raise Interrupted(asked, _stop_point(frame))
             handled = False
             if failure is not None:
                 output = self._output_after(frame, node)
@@ -321,6 +443,7 @@ class Interpreter:
             given = self._observer.after_node(position, failure, handled)
             if given:
                 frame.outputs.setdefault(node_id, {}).update(given)
+            self._show(frame, position, before=False, failed=failure is not None)
             if failure is not None and output is None:
                 raise UnhandledFailure(failure, _stop_point(frame))
             # Back at the level of this node, after the nodes it may have run inside.
@@ -335,12 +458,12 @@ class Interpreter:
             frame.group_deadline = (
                 None
                 if group is None or group.budget_ms is None
-                else time.monotonic() + group.budget_ms / 1000
+                else self._clock() + group.budget_ms / 1000
             )
 
     def _execute(self, frame: _Frame, node: Node, position: Position) -> str | None:
         node_type = self._type_of(node.type)
-        now = time.monotonic()
+        now = self._clock()
         budget = _earliest(frame.deadline, frame.group_deadline)
         if budget is not None and now >= budget:
             raise NodeTimeout(
@@ -537,7 +660,7 @@ class NodeContext:
         self.position = position
         # Results of the pure nodes read during this execution; None while one is computed.
         self.cache = cache
-        # When the time of this execution ends, on the monotonic clock.
+        # When the time of this execution ends, on the clock of the run.
         self.deadline = deadline
 
     @property
@@ -778,7 +901,7 @@ class NodeContext:
         of its group and of the function calls around it. None: no limit."""
         if self.deadline is None:
             return None
-        return max(0.0, (self.deadline - time.monotonic()) * 1000)
+        return max(0.0, (self.deadline - self._run._clock()) * 1000)
 
     def sleep(self, milliseconds: float) -> None:
         """Wait. A stop or break request ends the wait at once; when the time of the node

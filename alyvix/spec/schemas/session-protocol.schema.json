@@ -424,7 +424,7 @@
       "additionalProperties": false
     },
     "params:debug": {
-      "description": "A run that stops at breakpoints. The options are the ones of run, in options.",
+      "description": "A run that waits at the node breakpoints of the session. The options are the ones of run, in options. With stop_on_entry it waits before its first node.",
       "type": "object",
       "properties": {
         "options": { "$ref": "#/$defs/runOptions" },
@@ -451,7 +451,7 @@
     "result:break": { "$ref": "#/$defs/empty" },
 
     "params:set_breakpoints": {
-      "description": "Replaces every breakpoint of the session.",
+      "description": "Replaces every breakpoint of the session. The breakpoints in code files are taken and have no effect in this version.",
       "type": "object",
       "properties": {
         "nodes": { "type": "array", "items": { "$ref": "#/$defs/nodeReference" } },

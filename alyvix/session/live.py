@@ -95,9 +95,14 @@ class LiveBrowser:
         if found is not None:
             self._tell("inspect.candidates", _inspected(found))
 
+    def open(self) -> None:
+        """The thread of the browser waits again, after `close`: it takes work from now on."""
+        with self._lock:
+            self._closed = False
+
     def close(self) -> None:
-        """The browser goes away: end the inspector, and refuse the work that still waits and
-        the work that comes later."""
+        """The browser goes away, or the run that has it goes on: end the inspector, and
+        refuse the work that still waits and the work that comes later."""
         with self._lock:
             self._closed = True
         while True:

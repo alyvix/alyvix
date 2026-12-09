@@ -19,8 +19,11 @@ a trace cannot be changed afterwards: a field that gets a secret shows dots in p
 text, and the video and the trace are left out of a run whose page was seen to show a secret
 in clear.
 
-A run of a session can wait after one node (`until`): its browser stays as that node left it,
-and the host records there what the user does next. The wait is in no measure.
+A run of a session can wait between two nodes: after one node (`until`), before a node with a
+breakpoint, after a step, or when the host asks for a pause. Its browser stays as the last
+node left it, and the host looks at the values of the run, changes a variable, inspects the
+page or records there what the user does next. The wait is in no measure, in no budget and
+in no timeout.
 """
 
 import io
@@ -31,9 +34,10 @@ import shutil
 import tempfile
 import threading
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Final, cast
+from typing import Any, Final, Literal, cast
 from uuid import UUID
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
@@ -45,7 +49,19 @@ from alyvix.report import new_run_id
 from alyvix.session.live import LiveBrowser
 from alyvix.testcase import TEMPLATE_FOLDER, Testcase
 
-__all__ = ["CAPABILITIES", "Outcome", "Run", "RunOptions", "RunRefused", "new_run_id"]
+__all__ = [
+    "CAPABILITIES",
+    "NotWaiting",
+    "Outcome",
+    "Run",
+    "RunOptions",
+    "RunRefused",
+    "Step",
+    "new_run_id",
+]
+
+# How a run that waits goes on up to its next wait.
+type Step = Literal["step_over", "step_into", "step_out"]
 
 _LOG: Final = logging.getLogger(__name__)
 # What this process can give to the nodes of a test case.
@@ -54,8 +70,10 @@ CAPABILITIES: Final = ("browser", "network", "filesystem")
 _SCREENSHOT_TIMEOUT_MS: Final = 5_000
 # The videos of a run that a report file holds: `video.webm`, `video-2.webm`, ...
 _MAX_VIDEOS: Final = 99
-# How long a run that waits after a node looks for a request before the inspector gets a turn.
+# How long a run that waits looks for a request before the inspector gets a turn.
 _HOLD_SLICE_S: Final = 0.05
+# How long a question about the values of a run waits for the thread of the run.
+_ASK_WAIT_S: Final = 5.0
 # Why a recording with pictures of the pages is not stored; `{}` is its name.
 _REVEALED: Final = (
     "The {} of the run is not stored: a page showed a secret or sensitive value in clear."
@@ -66,6 +84,10 @@ _FILES: Final = "assets/files/"
 _CREDENTIAL_HEADERS: Final = frozenset(
     {"authorization", "proxy-authorization", "cookie", "set-cookie"}
 )
+
+
+class NotWaiting(Exception):
+    """The run does not wait between two nodes, so it cannot be asked about its values."""
 
 
 class RunRefused(Exception):
@@ -99,9 +121,14 @@ class RunOptions:
     # False: no screenshot of the run, no video and no diagnostic trace (they hold pictures of
     # the page), whatever the test case says. A server sets it from its global setting.
     store_screenshots: bool = True
-    # The run waits after this node, given as (graph, node), until it is asked to end. Only a
-    # run that sends its events to a host waits.
+    # The run waits after this node, given as (graph, node), until it is asked to go on or to
+    # end. Only a run that sends its events to a host waits.
     until: tuple[str, str] | None = None
+    # A debug run waits before each node of `breakpoints`, given as (graph, node), and with
+    # `stop_on_entry` before its first node. Only a run of a session can wait.
+    debug: bool = False
+    stop_on_entry: bool = False
+    breakpoints: frozenset[tuple[str, str]] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -156,8 +183,20 @@ class Run:
             graph = program.events.get(graph_id) or program.functions.get(graph_id)
             if graph is None or node_id not in graph.nodes:
                 raise RunRefused("not_found", "The node to run up to is not in the test case.")
-        # What the host asks a run that waits to do on its thread; None ends the wait.
+        # What the host asks a run that waits to do on its thread; None only wakes it up.
         self._work: queue.SimpleQueue[Callable[[], None] | None] = queue.SimpleQueue()
+        self._breakpoints = options.breakpoints
+        self._entry = options.stop_on_entry
+        # The host asked the run to wait before its next node.
+        self._pause_asked = False
+        # The run was asked to end: it waits no more.
+        self._ending = False
+        # The step that the run makes now: its kind, and how deep in function calls and in
+        # which group the flow was when it began.
+        self._step: tuple[Step, int, str | None] | None = None
+        # Where the run waits now, and whether the wait is over. Of the thread of the run.
+        self._scene: flow.Scene | None = None
+        self._leave = False
         # The document follows its schema: it was checked above.
         settings: Any = case.logic["settings"]
         self._policies: Mapping[str, str] = settings["artifacts"]
@@ -172,7 +211,6 @@ class Run:
             secrets=options.secrets.values(),
             camera=self._screenshot if pictures else None,
             prepare=self._warm_up if self._needs_browser else None,
-            hold=None if options.until is None or emit is None else self._hold,
         )
         archive = case.archive
         definitions = case.definitions
@@ -202,6 +240,7 @@ class Run:
                         code, declared_from_code=settings["measures"]["declared_from_code"]
                     ),
                 },
+                watch=None if emit is None else self._watch,
             )
         except (flow.ProgramError, RunRefused) as error:
             # The copies of the files go away with the working folder of the session.
@@ -419,25 +458,127 @@ class Run:
 
     def request_stop(self) -> None:
         """End the run; the `exit` graph still runs. Safe from any thread."""
+        self._ending = True
         self._interpreter.request_stop()
         self._work.put(None)
 
     def request_break(self) -> None:
         """End the run as a failure: `fail` runs, then `exit`. Safe from any thread."""
+        self._ending = True
         self._interpreter.request_break()
         self._work.put(None)
 
-    def _hold(self, position: flow.Position) -> None:
-        """Wait after the node of `until` and do there what the host asks, on this thread:
-        the browser of the run lives here. The wait has no time limit, because the user
-        decides how long it is; it ends with a request to end the run. Between two looks at
-        the requests, the inspector of the browser gets its turn."""
-        if (position.graph, position.node) != self._options.until or self._emit is None:
+    # A run that waits ------------------------------------------------------------------------
+
+    def set_breakpoints(self, nodes: frozenset[tuple[str, str]]) -> None:
+        """Replace the breakpoints of a debug run. Safe from any thread."""
+        self._breakpoints = nodes
+
+    def request_pause(self) -> None:
+        """Wait before the next node. Safe from any thread."""
+        self._pause_asked = True
+
+    def resume(self, step: Step | None = None) -> None:
+        """Let a run that waits go on: to its end or its next breakpoint, or for one step.
+        Safe from any thread."""
+        self._work.put(lambda: self._go_on(step))
+
+    def do(self, work: Callable[[], None]) -> None:
+        """Do `work` on the thread of the run, which waits. Safe from any thread."""
+        self._work.put(work)
+
+    def variables(self) -> list[dict[str, Any]]:
+        """The variables where the run waits, as the session protocol gives them. Safe from
+        any thread; raises `NotWaiting`."""
+        return self._ask(lambda scene: [self._variable(found) for found in scene.variables()])
+
+    def set_variable(self, name: str, function: str | None, value: object) -> None:
+        """Give a value to a variable where the run waits. Safe from any thread; raises
+        `NotWaiting`, and `RunRefused` when the variable cannot take the value."""
+        self._ask(lambda scene: scene.set_variable(name, function, value))
+
+    def pin(self, graph: str, node: str, pin: str, *, output: bool) -> dict[str, Any]:
+        """The type and the value of a data pin where the run waits. Safe from any thread;
+        raises `NotWaiting`, and `RunRefused` when the pin has no value."""
+        return self._ask(
+            lambda scene: self._recorder.shown(scene.pin(graph, node, pin, output=output))
+        )
+
+    def _variable(self, found: flow.Variable) -> dict[str, Any]:
+        shown: dict[str, Any] = {"name": found.name}
+        if found.function is not None:
+            shown["function"] = found.function
+        return {**shown, "type": found.type, "value": self._recorder.shown(found.value)["value"]}
+
+    def _ask[T](self, work: Callable[[flow.Scene], T]) -> T:
+        """Do `work` on the thread of the run, where it waits, and give its result. Raises
+        `NotWaiting`, and `RunRefused` for what the test case does not have (`not_found`) or
+        cannot take (`arguments_invalid`)."""
+        answer: Future[T] = Future()
+
+        def answered() -> None:
+            scene = self._scene
+            if scene is None or not answer.set_running_or_notify_cancel():
+                return
+            try:
+                answer.set_result(work(scene))
+            # Whatever the work raises belongs to the thread that asked for it.
+            except Exception as error:
+                answer.set_exception(error)
+
+        self._work.put(answered)
+        try:
+            return answer.result(_ASK_WAIT_S)
+        except TimeoutError:
+            answer.cancel()
+            raise NotWaiting from None
+        except flow.NodeFailure as failure:
+            code = "arguments_invalid" if failure.code == "type_mismatch" else "not_found"
+            raise RunRefused(code, self._recorder.mask(failure.message)) from None
+
+    def _watch(self, scene: flow.Scene) -> None:
+        """The interpreter shows where the flow stands, before each node and after it: hold
+        the run there when the host asked for it."""
+        reason = self._reason(scene)
+        if reason is not None:
+            self._recorder.off_the_clock(lambda: self._wait(scene, reason))
+
+    def _reason(self, scene: flow.Scene) -> str | None:
+        """Why the run waits here; None when it goes on."""
+        position = scene.position
+        place = (position.graph, position.node)
+        if self._ending:
+            return None
+        if not scene.before:
+            return "until" if place == self._options.until and not scene.failed else None
+        if self._entry:
+            self._entry = False
+            return "entry"
+        if self._options.debug and place in self._breakpoints:
+            return "breakpoint"
+        if self._pause_asked:
+            return "pause"
+        step = self._step
+        if step is not None and _reached(step, len(position.call_stack), scene.group):
+            return "step"
+        return None
+
+    def _wait(self, scene: flow.Scene, reason: str) -> None:
+        """Wait here and do what the host asks, on this thread: the browser of the run lives
+        here. The wait has no time limit, because the user decides how long it is; it ends
+        when the host lets the run go on or asks it to end. Between two looks at the
+        requests, the inspector of the browser gets its turn."""
+        emit = self._emit
+        if emit is None:
             return
-        self._emit(
+        position = scene.position
+        self._pause_asked, self._step = False, None
+        self._scene, self._leave = scene, False
+        self.live.open()
+        emit(
             "paused",
             {
-                "reason": "until",
+                "reason": reason,
                 "graph": position.graph,
                 "node": position.node,
                 "call_stack": [
@@ -446,23 +587,27 @@ class Run:
             },
         )
         try:
-            while True:
+            while not self._leave and not self._ending:
                 try:
                     work = self._work.get(timeout=_HOLD_SLICE_S)
                 except queue.Empty:
                     self.live.turn()
                     continue
-                if work is None:
-                    break
-                work()
+                if work is not None:
+                    work()
         finally:
+            self._scene = None
             # The rest of the run has the browser for itself.
             self.live.close()
 
-    def do(self, work: Callable[[], None]) -> None:
-        """Do `work` on the thread of the run, which waits after the node of `until`. Safe
-        from any thread."""
-        self._work.put(work)
+    def _go_on(self, step: Step | None) -> None:
+        scene, emit = self._scene, self._emit
+        if scene is None or emit is None:
+            return
+        if step is not None:
+            self._step = (step, len(scene.position.call_stack), scene.group)
+        self._leave = True
+        emit("resumed", {})
 
     def _forward(self, event: str, record: dict[str, Any]) -> None:
         if self._emit is None:
@@ -479,6 +624,23 @@ class Run:
                 },
             )
         self._emit(event, record)
+
+
+def _reached(step: tuple[Step, int, str | None], depth: int, group: str | None) -> bool:
+    """Whether a step that began at this depth of function calls and in this group ends at
+    a node of the given depth and group.
+
+    A step into stops at the next node. A step over stays out of the functions that the node
+    calls and of the groups it is not in. A step out leaves the group of the node, or the
+    function when the node is in no group."""
+    kind, began_depth, began_group = step
+    if kind == "step_into":
+        return True
+    if depth != began_depth:
+        return depth < began_depth
+    if kind == "step_over":
+        return group is None or group == began_group
+    return began_group is not None and group != began_group
 
 
 def _masked_trace(data: bytes, mask: Callable[[str], str]) -> bytes:

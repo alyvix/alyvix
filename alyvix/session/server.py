@@ -27,25 +27,23 @@ from alyvix._native import Archive, StoreError
 from alyvix.session import protocol
 from alyvix.session.live import BrowserNotReady, LiveBrowser
 from alyvix.session.record import Recording
-from alyvix.session.runner import CAPABILITIES, Run, RunOptions, RunRefused, new_run_id
+from alyvix.session.runner import (
+    CAPABILITIES,
+    NotWaiting,
+    Run,
+    RunOptions,
+    RunRefused,
+    Step,
+    new_run_id,
+)
 from alyvix.testcase import pictures
 
 _LOG: Final = logging.getLogger(__name__)
 _SCHEMA: Final = "session-protocol.schema.json#/$defs/"
-# The commands of the protocol that this version does not have yet: debugging and vision
-# come with later versions.
+# The commands of the protocol that this version does not have yet: they come with the
+# vision in the editor.
 _LATER: Final = frozenset(
     {
-        "debug",
-        "pause",
-        "resume",
-        "step_over",
-        "step_into",
-        "step_out",
-        "set_breakpoints",
-        "get_variables",
-        "set_variable",
-        "evaluate_pin",
         "capture.screenshot",
         "vision.test",
     }
@@ -59,6 +57,16 @@ _ALLOWED: Final[Mapping[str, frozenset[str]]] = {
     "save": frozenset({"idle", "paused", "recording"}),
     "validate": frozenset({"idle", "running", "paused", "recording"}),
     "run": frozenset({"idle"}),
+    "debug": frozenset({"idle"}),
+    "pause": frozenset({"running"}),
+    "resume": frozenset({"paused"}),
+    "step_over": frozenset({"paused"}),
+    "step_into": frozenset({"paused"}),
+    "step_out": frozenset({"paused"}),
+    "set_breakpoints": frozenset({"idle", "running", "paused", "recording"}),
+    "get_variables": frozenset({"paused"}),
+    "set_variable": frozenset({"paused"}),
+    "evaluate_pin": frozenset({"paused"}),
     "stop": frozenset({"running", "paused"}),
     "break": frozenset({"running", "paused"}),
     "record.start": frozenset({"idle", "paused"}),
@@ -126,6 +134,8 @@ class Server:
         self._live: LiveBrowser | None = None
         self._thread: threading.Thread | None = None
         self._case: testcase.Testcase | None = None
+        # The node breakpoints of the session, as (graph, node): a debug run waits there.
+        self._breakpoints: frozenset[tuple[str, str]] = frozenset()
         # The folder of the pictures of this session: those of its recordings, which `save`
         # puts into the file, and those it reads from the file. Removed at the end.
         self._pictures: Path | None = None
@@ -137,6 +147,25 @@ class Server:
             "save": self._save,
             "validate": self._validate,
             "run": self._start_run,
+            "debug": lambda params: self._start_run(
+                params["options"], debug=True, stop_on_entry=params.get("stop_on_entry", False)
+            ),
+            "pause": self._pause,
+            "resume": lambda _params: self._resume(None),
+            "step_over": lambda _params: self._resume("step_over"),
+            "step_into": lambda _params: self._resume("step_into"),
+            "step_out": lambda _params: self._resume("step_out"),
+            "set_breakpoints": self._set_breakpoints,
+            "get_variables": lambda _params: self._ask(lambda run: {"variables": run.variables()}),
+            "set_variable": self._set_variable,
+            "evaluate_pin": lambda params: self._ask(
+                lambda run: run.pin(
+                    params["graph"],
+                    params["node"],
+                    params["pin"],
+                    output=params["direction"] == "output",
+                )
+            ),
             "stop": self._stop,
             "break": self._break,
             "record.start": self._start_recording,
@@ -343,7 +372,9 @@ class Server:
             "declared_measures": [] if code is None else flow.declared_measures(logic, code),
         }
 
-    def _start_run(self, params: _Json) -> _Json:
+    def _start_run(
+        self, params: _Json, *, debug: bool = False, stop_on_entry: bool = False
+    ) -> _Json:
         until: _Json | None = params.get("until")
         options = RunOptions(
             testcase_name=params["testcase_name"],
@@ -355,6 +386,9 @@ class Server:
             report_dir=Path(params["report_dir"]) if "report_dir" in params else None,
             store_screenshots=params.get("store_screenshots", True),
             until=None if until is None else (until["graph"], until["node"]),
+            debug=debug,
+            stop_on_entry=stop_on_entry,
+            breakpoints=self._breakpoints,
         )
         try:
             run = Run(self._loaded(), options, new_run_id(), self._run_event)
@@ -369,6 +403,55 @@ class Server:
         # The answer with the run id goes out before the first event of the run.
         self._after = thread.start
         return {"run_id": str(run.run_id)}
+
+    def _set_breakpoints(self, params: _Json) -> _Json:
+        # shortcut: the breakpoints in code files are taken and not used; the task that
+        # attaches the debugger of an IDE (P6-03) uses them.
+        self._breakpoints = frozenset((item["graph"], item["node"]) for item in params["nodes"])
+        with self._state_lock:
+            run = self._run
+        if run is not None:
+            run.set_breakpoints(self._breakpoints)
+        return {}
+
+    def _pause(self, _params: _Json) -> _Json:
+        with self._state_lock:
+            run = self._run
+        if run is not None:
+            run.request_pause()
+        return {}
+
+    def _resume(self, step: Step | None) -> _Json:
+        with self._state_lock:
+            run = self._run
+            # Running from now on: the next command of the host finds no run that waits.
+            if self._state == "paused":
+                self._state = "running"
+        if run is not None:
+            run.resume(step)
+        return {}
+
+    def _set_variable(self, params: _Json) -> _Json:
+        def given(run: Run) -> _Json:
+            run.set_variable(params["name"], params.get("function"), params["value"])
+            return {}
+
+        return self._ask(given)
+
+    def _ask(self, work: Callable[[Run], _Json]) -> _Json:
+        """Ask the run that waits about its values."""
+        with self._state_lock:
+            run = self._run
+        try:
+            if run is None:
+                raise NotWaiting
+            return work(run)
+        except NotWaiting:
+            raise _Refusal("wrong_state", "The run does not wait now.") from None
+        except RunRefused as refused:
+            if refused.code == "arguments_invalid":
+                raise _Refusal(None, refused.message, code=protocol.INVALID_PARAMS) from None
+            raise _Refusal(refused.code, refused.message) from None
 
     def _stop(self, _params: _Json) -> _Json:
         run = self._run_to_end()

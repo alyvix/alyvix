@@ -91,12 +91,14 @@ whenever a browser is open: in `Paused` and in `Recording`._
   does not speak, the answer is the error `protocol_version_not_supported` and the process ends.
   This document describes protocol version 1.
 - `stop` ends the run and still runs the `exit` graph. `break` ends it and runs `fail`, then
-  `exit`. Both are answered at once; the run is over when `run.finished` arrives.
-- `debug` is `run` with breakpoints. With `until`, the run waits after that node, when the node
-  ended well: the event `paused` with the reason `until` says so. This is how "record from here"
-  brings the browser to the right place before `record.start`. The wait is in no measure. From
-  there only `stop` and `break` end the run, in this version. A run that never reaches the node,
-  or where the node fails, ends as any other run, without `paused`.
+  `exit`. Both are answered at once; the run is over when `run.finished` arrives. A wait of the
+  test case ends at once. An action of the browser that runs cannot be taken back: the run ends
+  when the action returns, at the latest when the time of its node is over. A node that fails
+  after the request does not make the run a failed one: the run was stopped.
+- `debug` is `run` with breakpoints (see "Debugging"). With `until`, a run waits after that
+  node, when the node ended well: the event `paused` with the reason `until` says so. This is
+  how "record from here" brings the browser to the right place before `record.start`. A run that
+  never reaches the node, or where the node fails, ends as any other run, without `paused`.
 - A recording ends with the event `record.finished`: after `record.stop`, when the user ends it
   in the page or closes the browser, or when the browser cannot start. `record.stop` is
   answered at once, as `stop` is.
@@ -188,6 +190,70 @@ the page; the network log follows the test case. A server sets it from its globa
 `run.finished` has `report_path` when the `run` command gave a `report_dir` and the file was
 written. A report that could not be written does not change the exit of the run: a `log` event of
 the runtime, with the level `error`, says so before `run.finished`.
+
+## Debugging
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant R as Runtime (Server)
+    participant T as Thread of the run
+
+    H->>R: set_breakpoints (nodes: [main/login])
+    R-->>H: result
+    H->>R: debug (options, stop_on_entry)
+    R-->>H: result (run id)
+    T--)H: event run.started, then the events of the nodes
+    T--)H: event paused (reason: breakpoint, graph, node, call_stack)
+    Note over T: waits before the node, its browser stays open
+    H->>R: get_variables
+    R->>T: asks where the run waits
+    R-->>H: result (variables)
+    H->>R: set_variable (name, value)
+    R-->>H: result
+    H->>R: step_over
+    R-->>H: result
+    T--)H: event resumed
+    T--)H: events of the node that ran
+    T--)H: event paused (reason: step)
+    H->>R: resume
+    R-->>H: result
+    T--)H: event resumed
+    T--)H: event run.finished
+```
+
+_A debug run. Every wait of a run is announced by `paused` and ended by `resumed` or by
+`run.finished`._
+
+- **Where a run waits.** Always between two nodes: before a node (reasons `entry`,
+  `breakpoint`, `pause`, `step`) or after the node of `until`. The node named by `paused` did
+  not start yet, except for `until`, where it is over. The time of a wait is in no measure, in
+  no budget of a group or of a function call, and in no timeout.
+- **Breakpoints** belong to the session: `set_breakpoints` replaces them all, in any state, and
+  a run that waits or runs sees the new ones at once. Only a run started with `debug` waits at
+  them. The breakpoints in code files are taken and have no effect in this version.
+- **`pause`** makes any run wait before its next node, also one started with `run`. A node that
+  runs is not interrupted.
+- **Steps.** `resume` lets the run go on to its end or to its next wait. A step lets it go on
+  to the next node that the step reaches:
+
+  | Command | The run waits again before |
+  | --- | --- |
+  | `step_into` | the next node, wherever it is: also the first node of a called function |
+  | `step_over` | the next node that is not inside a function called meanwhile and not inside another group: a call and a whole group count as one step |
+  | `step_out` | the first node outside the group of the node; for a node in no group, the first node after the function returns |
+
+  A breakpoint that is reached first wins over the step. A step out of an event graph is a
+  `resume`.
+- **Values.** `get_variables` gives the variables of the test case and, when the run waits
+  inside a function, those of that call (`function` is its id). `set_variable` gives one a
+  value of its type; the report shows the change as any other. A variable that holds a secret
+  cannot be set. `evaluate_pin` gives the type and the value that a data pin has now: an input
+  reads its source, an output is what the node gave when it ran, and a node without execution
+  pins is computed for the answer. Only the graph where the run waits can be read. A value is
+  given as the report stores it: a secret is `***`, an image is null.
+- **In `Paused`** the browser of the run is open: the inspector works on it and `record.start`
+  records in it. The session is `Running` again from the answer to `resume` or to a step.
 
 ## Recording
 
@@ -387,7 +453,7 @@ schema). Every other error has the code -32000 and a stable name in `data.code`:
 | `format_too_new` | The file was written by a newer version; the message names it |
 | `testcase_invalid` | The test case has errors; `data.problems` lists them |
 | `capability_missing` | The test case needs something this process cannot give |
-| `not_found` | A node, pin, variable, screenshot or file named by the command does not exist |
+| `not_found` | A node, pin, variable, screenshot or file named by the command does not exist, or a pin has no value |
 | `locator_invalid` | `inspect.test_locator` got a locator that the browser cannot read |
 | `browser_not_ready` | The browser did not answer a command of the inspector in time, or could not start |
 | `internal_error` | Anything else; the details are in the diagnostics on the standard error, not in the message |

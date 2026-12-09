@@ -286,7 +286,8 @@ flowchart TB
 
 *The order of the event graphs. `exit` always runs. A stop or break request belongs to the event
 graph that runs when it arrives: it ends that graph before its next node and ends a wait at
-once, and it is void when that graph is already over.*
+once, and it is void when that graph is already over. A node that fails after the request does
+not make the run a failed one: the request is what ended the graph.*
 
 ```mermaid
 flowchart TB
@@ -644,10 +645,30 @@ and tells what happens in events; `run.finished` is always the last one, and it 
 file when the host gave a folder for it. A report that cannot be written does not change the exit
 of the run: the run log says so. `load` also opens a report file: it gives the test case that ran,
 only to look at, and the test case that the session keeps stays the same. `Run` is also what the
-`alyvix run` command uses, without a host. This version serves `initialize`, `load`, `save`,
-`validate`, `run`, `stop`, `break`, `record.start`, `record.stop`, the `inspect.` commands and
-`shutdown`; the commands of debugging and vision get the answer "method not found" until their
-versions come.*
+`alyvix run` command uses, without a host. This version serves every command of the protocol
+but `capture.screenshot` and `vision.test`, which get the answer "method not found" until the
+vision comes to the editor.*
+
+```mermaid
+stateDiagram-v2
+    [*] --> Running: Run.execute
+    Running --> Waiting: Run._watch has a reason (entry, breakpoint, pause, step, until), event paused
+    Waiting --> Waiting: Run.variables, Run.set_variable, Run.pin, Run.do, LiveBrowser.turn
+    Waiting --> Running: Run.resume, event resumed
+    Waiting --> Running: Run.request_stop, Run.request_break
+    Running --> [*]: the interpreter is over, event run.finished
+```
+
+*A run of a session that waits between two nodes. The interpreter shows the run where the flow
+stands before each node and after it (`Interpreter(watch=...)`, a `flow.Scene`); `Run._watch`
+decides whether the run waits there: before its first node (`stop_on_entry`), before a node
+with a breakpoint (a `debug` run only), before the next node after `pause`, where a step ends
+(`_reached`), or after the node of `until`. While it waits, the thread of the run does what
+the other threads ask through a queue: it reads and sets variables and reads pins on the
+`Scene`, records, and gives the inspector its turns. The wait is off every clock: the recorder
+of the measures stands still (`SpanRecorder.off_the_clock`) and so does the clock of the
+budgets and timeouts of the interpreter. A request to end the run ends the wait, and from
+then on the run waits no more.*
 
 ```mermaid
 flowchart LR
@@ -690,13 +711,14 @@ another address comes before the arrival, and redirects are one arrival. `Record
 one node of each action (the rules are in the protocol document) and writes the pictures into a
 folder of the recording, inside the folder of the session. They stay there until the session
 ends: `save` puts the ones the host names into the file as definition screenshots
-(`alyvix.testcase.pictures`), and `screenshot.read` writes a stored one back as a PNG file. A text typed into a field that hides it never leaves the web layer: the
-node reads a secret parameter. `record.finished` is always the last event, also when the user
+(`alyvix.testcase.pictures`), and `screenshot.read` writes a stored one back as a PNG file. A
+text typed into a field that hides it never leaves the web layer: the node reads a secret
+parameter. `record.finished` is always the last event, also when the user
 ends the recording in the page or closes the browser. The thread of the browser is a thread of
 the recording when the session is idle: the browser is new and is closed at the end. After a
-run with `until`, it is the thread of the run, which waits after that node (`Run.do`,
-`Run.live`): the user records in the browser as the run left it, and the run ends only with
-`stop` or `break`. With `wait_for_user` nothing is told until the user presses "Start
+run that waits (after the node of `until`, or at a breakpoint), it is the thread of the run
+(`Run.do`, `Run.live`): the user records in the browser as the run left it, and afterwards the
+run waits again. With `wait_for_user` nothing is told until the user presses "Start
 recording" in the bar of the page. The inspector (`inspect.` commands) works in the same
 browser: its commands come from the thread that reads the commands, wait in `LiveBrowser.call`,
 and are done by the thread of the browser. While the user picks elements in the page, the
