@@ -428,7 +428,12 @@
       "type": "object",
       "properties": {
         "options": { "$ref": "#/$defs/runOptions" },
-        "stop_on_entry": { "type": "boolean" }
+        "stop_on_entry": { "type": "boolean" },
+        "workspace": {
+          "description": "Absolute path of a folder of the host for the code of this test case. The runtime writes the code files there (code/...) before the run starts, and the breakpoints in code files stop the run on their lines. Without it no line stops the run.",
+          "type": "string",
+          "minLength": 1
+        }
       },
       "required": ["options"],
       "additionalProperties": false
@@ -451,7 +456,7 @@
     "result:break": { "$ref": "#/$defs/empty" },
 
     "params:set_breakpoints": {
-      "description": "Replaces every breakpoint of the session. The breakpoints in code files are taken and have no effect in this version.",
+      "description": "Replaces every breakpoint of the session: nodes, and lines of code files.",
       "type": "object",
       "properties": {
         "nodes": { "type": "array", "items": { "$ref": "#/$defs/nodeReference" } },

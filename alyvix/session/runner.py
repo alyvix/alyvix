@@ -43,11 +43,13 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 from alyvix import flow, nodes, perf, report, spec, web
 from alyvix._native import Archive, Picture, StoreError, StoreWriter
+from alyvix.flow.code import running
 from alyvix.flow.values import MASK
 from alyvix.nodes.code import CodeFiles
 from alyvix.report import new_run_id
+from alyvix.session.code_debug import CodeBreakpoints, Moment
 from alyvix.session.live import LiveBrowser
-from alyvix.testcase import TEMPLATE_FOLDER, Testcase
+from alyvix.testcase import CODE_FILE, TEMPLATE_FOLDER, Testcase
 
 __all__ = [
     "CAPABILITIES",
@@ -129,6 +131,11 @@ class RunOptions:
     debug: bool = False
     stop_on_entry: bool = False
     breakpoints: frozenset[tuple[str, str]] = frozenset()
+    # A debug run writes the code files of the test case into this folder and stops on the
+    # lines of `code_breakpoints`, given as (entry such as "code/n7.py", line), for the IDE of
+    # the user. None: the code is only in memory, and no line stops the run.
+    workspace: Path | None = None
+    code_breakpoints: frozenset[tuple[str, int]] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -185,7 +192,7 @@ class Run:
                 raise RunRefused("not_found", "The node to run up to is not in the test case.")
         # What the host asks a run that waits to do on its thread; None only wakes it up.
         self._work: queue.SimpleQueue[Callable[[], None] | None] = queue.SimpleQueue()
-        self._breakpoints = options.breakpoints
+        self._breakpoints: frozenset[tuple[str, str]] = frozenset()
         self._entry = options.stop_on_entry
         # The host asked the run to wait before its next node.
         self._pause_asked = False
@@ -212,6 +219,20 @@ class Run:
             camera=self._screenshot if pictures else None,
             prepare=self._warm_up if self._needs_browser else None,
         )
+        folder = options.workspace if options.debug and emit is not None else None
+        if folder is not None:
+            try:
+                _check_out(code, folder)
+            except OSError:
+                raise RunRefused(
+                    "file_not_readable", "The code of the test case could not be written."
+                ) from None
+        self._code = CodeFiles(
+            code, declared_from_code=settings["measures"]["declared_from_code"], folder=folder
+        )
+        self._code_lines = (
+            None if folder is None else CodeBreakpoints(self._code_stop, self._off_the_clocks)
+        )
         archive = case.archive
         definitions = case.definitions
         self._session = web.WebSession(
@@ -236,9 +257,7 @@ class Run:
                 services={
                     perf.SpanRecorder: self._recorder,
                     web.WebSession: self._session,
-                    CodeFiles: CodeFiles(
-                        code, declared_from_code=settings["measures"]["declared_from_code"]
-                    ),
+                    CodeFiles: self._code,
                 },
                 watch=None if emit is None else self._watch,
             )
@@ -251,6 +270,7 @@ class Run:
         mask = self._recorder.mask
         # What the host does in the browser of the run while the run waits; its events and
         # its answers have the secrets of the run masked.
+        self.set_breakpoints(options.breakpoints, options.code_breakpoints)
         self.live: Final = LiveBrowser(
             self._session,
             emit or (lambda _event, _params: None),
@@ -293,7 +313,11 @@ class Run:
             if recording is not None:
                 self._session.record(recording)
             try:
-                result = self._interpreter.run()
+                if self._code_lines is None:
+                    result = self._interpreter.run()
+                else:
+                    with self._code_lines:
+                        result = self._interpreter.run()
                 # A closed session does not know its browser any more.
                 browser = self._session.info()
             finally:
@@ -458,21 +482,33 @@ class Run:
 
     def request_stop(self) -> None:
         """End the run; the `exit` graph still runs. Safe from any thread."""
-        self._ending = True
+        self._end_waits()
         self._interpreter.request_stop()
         self._work.put(None)
 
     def request_break(self) -> None:
         """End the run as a failure: `fail` runs, then `exit`. Safe from any thread."""
-        self._ending = True
+        self._end_waits()
         self._interpreter.request_break()
         self._work.put(None)
 
+    def _end_waits(self) -> None:
+        self._ending = True
+        if self._code_lines is not None:
+            self._code_lines.cancel()
+
     # A run that waits ------------------------------------------------------------------------
 
-    def set_breakpoints(self, nodes: frozenset[tuple[str, str]]) -> None:
-        """Replace the breakpoints of a debug run. Safe from any thread."""
+    def set_breakpoints(
+        self, nodes: frozenset[tuple[str, str]], code: frozenset[tuple[str, int]]
+    ) -> None:
+        """Replace the breakpoints of a debug run: nodes as (graph, node), and lines of code
+        files as (entry, line). Safe from any thread."""
         self._breakpoints = nodes
+        if self._code_lines is not None:
+            self._code_lines.set(
+                frozenset((self._code.file_name(entry), line) for entry, line in code)
+            )
 
     def request_pause(self) -> None:
         """Wait before the next node. Safe from any thread."""
@@ -571,21 +607,10 @@ class Run:
         emit = self._emit
         if emit is None:
             return
-        position = scene.position
         self._pause_asked, self._step = False, None
         self._scene, self._leave = scene, False
         self.live.open()
-        emit(
-            "paused",
-            {
-                "reason": reason,
-                "graph": position.graph,
-                "node": position.node,
-                "call_stack": [
-                    {"graph": graph, "node": node} for graph, node in position.call_stack
-                ],
-            },
-        )
+        emit("paused", _paused(reason, scene.position))
         try:
             while not self._leave and not self._ending:
                 try:
@@ -599,6 +624,23 @@ class Run:
             self._scene = None
             # The rest of the run has the browser for itself.
             self.live.close()
+
+    def _off_the_clocks(self, work: Callable[[], None]) -> None:
+        """Do `work` on the thread of the run, in no measure, no budget and no timeout."""
+        self._recorder.off_the_clock(lambda: self._interpreter.off_the_clock(work))
+
+    def _code_stop(self, moment: Moment, file: str, line: int, port: int) -> None:
+        """The code of a node reached a marked line: tell the host, which brings the IDE of
+        the user, and say when the run stands in the IDE and when it goes on."""
+        emit = self._emit
+        if emit is None:
+            return
+        if moment == "attach":
+            emit("debug.attach", {"file": file, "line": line, "port": port})
+        elif moment == "stopped":
+            emit("paused", _paused("code_breakpoint", running().position))
+        else:
+            emit("resumed", {})
 
     def _go_on(self, step: Step | None) -> None:
         scene, emit = self._scene, self._emit
@@ -624,6 +666,32 @@ class Run:
                 },
             )
         self._emit(event, record)
+
+
+def _paused(reason: str, position: flow.Position) -> dict[str, Any]:
+    """The event `paused` for a run that stands at a node."""
+    return {
+        "reason": reason,
+        "graph": position.graph,
+        "node": position.node,
+        "call_stack": [{"graph": graph, "node": node} for graph, node in position.call_stack],
+    }
+
+
+def _check_out(code: Mapping[str, str], folder: Path) -> None:
+    """Write the code files of the test case into the workspace folder of a debug run, where
+    the IDE of the user opens them. A file that is the same already is not touched; a code
+    file of the folder that the test case does not have is removed. Raises `OSError`."""
+    wanted = {entry: text.encode() for entry, text in code.items() if CODE_FILE.fullmatch(entry)}
+    for entry, data in wanted.items():
+        path = folder / entry
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.is_file() or path.read_bytes() != data:
+            path.write_bytes(data)
+    for pattern in ("code/*.py", "code/lib/*.py"):
+        for path in folder.glob(pattern):
+            if path.relative_to(folder).as_posix() not in wanted:
+                path.unlink()
 
 
 def _reached(step: tuple[Step, int, str | None], depth: int, group: str | None) -> bool:

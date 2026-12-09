@@ -231,7 +231,26 @@ _A debug run. Every wait of a run is announced by `paused` and ended by `resumed
   no budget of a group or of a function call, and in no timeout.
 - **Breakpoints** belong to the session: `set_breakpoints` replaces them all, in any state, and
   a run that waits or runs sees the new ones at once. Only a run started with `debug` waits at
-  them. The breakpoints in code files are taken and have no effect in this version.
+  them.
+- **Breakpoints in code files** stop a `debug` run that got a `workspace`: a folder of the
+  host for the code of this test case. The runtime writes the code files there before the run
+  starts (`code/<node id>.py`, `code/lib/<name>.py`; a file that is the same is not touched, a
+  code file that the test case does not have is removed) and runs the code under those file
+  names. No debugger is loaded until a marked line is reached. Then:
+
+  1. the runtime starts a debug server on a loopback port that the operating system chooses,
+     once for the life of the process;
+  2. when no IDE is attached, it sends `debug.attach` (`file`, `line`, `port`) and waits for
+     one to attach with the Debug Adapter Protocol; `stop` and `break` end this wait;
+  3. it stops the code on the marked line, in the IDE, and sends `paused` with the reason
+     `code_breakpoint` and the node that runs the code;
+  4. when the IDE lets the code go on (continue or a step), it sends `resumed`.
+
+  The session stays `Running` meanwhile: the run is busy in the IDE and takes no command of a
+  run that waits. The time on the marked line is in no measure; what the user does in the IDE
+  after the first step is the time of the node. An IDE that stays attached is used again by
+  the next stop and by the next run, without `debug.attach`. `stop` does not take the code out
+  of the IDE: the run ends when the user lets the code go on.
 - **`pause`** makes any run wait before its next node, also one started with `run`. A node that
   runs is not interrupted.
 - **Steps.** `resume` lets the run go on to its end or to its next wait. A step lets it go on

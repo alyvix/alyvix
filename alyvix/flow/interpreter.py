@@ -308,7 +308,7 @@ class Interpreter:
         self._observer = observer if observer is not None else Observer()
         self._services = dict(services or {})
         self._watch = watch
-        # The time the run spent waiting for the watcher, in seconds.
+        # The time the run spent off its clock, in seconds: it waited for the watcher.
         self._watched_s = 0.0
         self._parameters = _parameter_values(program, arguments or {}, secrets or {}, files or {})
         self._variables = _defaults(program.variables)
@@ -364,14 +364,19 @@ class Interpreter:
         holds the run."""
         return time.monotonic() - self._watched_s
 
+    def off_the_clock(self, work: Callable[[], None]) -> None:
+        """Do `work` while the clock of the budgets and of the timeouts stands still. Only
+        for the thread of the run."""
+        began = time.monotonic()
+        try:
+            work()
+        finally:
+            self._watched_s += time.monotonic() - began
+
     def _show(self, frame: _Frame, position: Position, before: bool, failed: bool = False) -> None:
         watch = self._watch
         if watch is not None:
-            began = time.monotonic()
-            try:
-                watch(Scene(self, frame, position, before, failed))
-            finally:
-                self._watched_s += time.monotonic() - began
+            self.off_the_clock(lambda: watch(Scene(self, frame, position, before, failed)))
 
     def _wait(self, milliseconds: float, frame: _Frame) -> None:
         if self._wake.wait(max(milliseconds, 0.0) / 1000):

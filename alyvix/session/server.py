@@ -10,7 +10,6 @@ which sends the events; the browser of a run lives on that thread only.
 
 import json
 import logging
-import re
 import shutil
 import sys
 import tempfile
@@ -79,7 +78,6 @@ _ALLOWED: Final[Mapping[str, frozenset[str]]] = {
     "screenshot.read": frozenset({"idle", "running", "paused", "recording"}),
     "shutdown": frozenset({"created", "idle", "running", "paused", "recording"}),
 }
-_CODE_FILE: Final = re.compile(r"code/(lib/)?[A-Za-z0-9_]+\.py")
 _MANIFEST: Final = "manifest.json"
 _SCREENSHOTS: Final = "assets/screenshots/index.json"
 # Where a report keeps the copy of the test case that ran.
@@ -134,8 +132,10 @@ class Server:
         self._live: LiveBrowser | None = None
         self._thread: threading.Thread | None = None
         self._case: testcase.Testcase | None = None
-        # The node breakpoints of the session, as (graph, node): a debug run waits there.
+        # The breakpoints of the session: nodes as (graph, node), where a debug run waits,
+        # and lines of code files as (entry, line), where it stops for the IDE of the user.
         self._breakpoints: frozenset[tuple[str, str]] = frozenset()
+        self._code_breakpoints: frozenset[tuple[str, int]] = frozenset()
         # The folder of the pictures of this session: those of its recordings, which `save`
         # puts into the file, and those it reads from the file. Removed at the end.
         self._pictures: Path | None = None
@@ -147,9 +147,7 @@ class Server:
             "save": self._save,
             "validate": self._validate,
             "run": self._start_run,
-            "debug": lambda params: self._start_run(
-                params["options"], debug=True, stop_on_entry=params.get("stop_on_entry", False)
-            ),
+            "debug": self._start_debug,
             "pause": self._pause,
             "resume": lambda _params: self._resume(None),
             "step_over": lambda _params: self._resume("step_over"),
@@ -372,8 +370,26 @@ class Server:
             "declared_measures": [] if code is None else flow.declared_measures(logic, code),
         }
 
+    def _start_debug(self, params: _Json) -> _Json:
+        workspace = Path(params["workspace"]) if "workspace" in params else None
+        if workspace is not None and not workspace.is_absolute():
+            raise _Refusal(
+                None, "The workspace folder must be a whole path.", code=protocol.INVALID_PARAMS
+            )
+        return self._start_run(
+            params["options"],
+            debug=True,
+            stop_on_entry=params.get("stop_on_entry", False),
+            workspace=workspace,
+        )
+
     def _start_run(
-        self, params: _Json, *, debug: bool = False, stop_on_entry: bool = False
+        self,
+        params: _Json,
+        *,
+        debug: bool = False,
+        stop_on_entry: bool = False,
+        workspace: Path | None = None,
     ) -> _Json:
         until: _Json | None = params.get("until")
         options = RunOptions(
@@ -389,6 +405,8 @@ class Server:
             debug=debug,
             stop_on_entry=stop_on_entry,
             breakpoints=self._breakpoints,
+            workspace=workspace,
+            code_breakpoints=self._code_breakpoints,
         )
         try:
             run = Run(self._loaded(), options, new_run_id(), self._run_event)
@@ -405,13 +423,12 @@ class Server:
         return {"run_id": str(run.run_id)}
 
     def _set_breakpoints(self, params: _Json) -> _Json:
-        # shortcut: the breakpoints in code files are taken and not used; the task that
-        # attaches the debugger of an IDE (P6-03) uses them.
         self._breakpoints = frozenset((item["graph"], item["node"]) for item in params["nodes"])
+        self._code_breakpoints = frozenset((item["file"], item["line"]) for item in params["code"])
         with self._state_lock:
             run = self._run
         if run is not None:
-            run.set_breakpoints(self._breakpoints)
+            run.set_breakpoints(self._breakpoints, self._code_breakpoints)
         return {}
 
     def _pause(self, _params: _Json) -> _Json:
@@ -477,7 +494,8 @@ class Server:
     def _run_event(self, method: str, params: _Json) -> None:
         """An event of a run. The session is paused before the host hears that the run
         waits, so the next command of the host is allowed."""
-        if method == "paused":
+        # A run that stands in the IDE of the user is busy there: it takes no command.
+        if method == "paused" and params["reason"] != "code_breakpoint":
             with self._state_lock:
                 if self._ending:
                     # The run was asked to end just before it began to wait: it goes on.
@@ -821,7 +839,7 @@ def _code_files(archive: Archive, prefix: str = "") -> dict[str, str]:
     for entry in archive.paths():
         path = entry.removeprefix(prefix)
         data = archive.get(entry)
-        if data is not None and entry.startswith(prefix) and _CODE_FILE.fullmatch(path):
+        if data is not None and entry.startswith(prefix) and testcase.CODE_FILE.fullmatch(path):
             try:
                 files[path] = data.decode()
             except UnicodeDecodeError:

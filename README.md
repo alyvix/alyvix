@@ -1276,6 +1276,53 @@ each node and closes the ones that are left open when the node ends.*
 The functions of `alyvix.cv` work in the same way (see "Vision nodes" above). Not there yet:
 `web.raw_page()` (the page object of the browser library).
 
+#### A breakpoint in the code
+
+In a debug run of a session the user stops the code of a node on a line, in their own IDE.
+
+```mermaid
+sequenceDiagram
+    participant H as Host (Studio)
+    participant S as session.Server
+    participant R as session.Run (thread of the run)
+    participant B as code_debug.CodeBreakpoints
+    participant D as debugpy (in the runtime process)
+    participant I as IDE of the user
+
+    H->>S: set_breakpoints (code: code/n7.py, line 11)
+    H->>S: debug (options, workspace)
+    S->>R: RunOptions.workspace, code_breakpoints
+    R->>R: _check_out: writes code/ into the workspace folder
+    R->>B: with CodeBreakpoints: a line monitor (sys.monitoring)
+    Note over R,B: the code runs under the file names of the workspace, no debugger is loaded
+    B->>D: marked line reached: listen on a loopback port (once a process)
+    B->>R: tell attach (file, line, port)
+    R--)H: event debug.attach
+    H->>I: opens the file on the line, the user attaches to the port
+    I->>D: attach (Debug Adapter Protocol)
+    B->>D: suspend the thread in the frame of the code
+    R--)H: event paused (reason code_breakpoint)
+    D-->>I: stopped on the marked line
+    I->>D: step or continue
+    R--)H: event resumed
+```
+
+*A breakpoint in the code of a `code.python` or `code.script` node, or of a module of
+`code/lib/`. The run carries no debugger: the line monitor asks to be called no more for every
+line that is not marked, so the other lines cost nothing after their first run. The debug
+server listens on the loopback address only, on a port that the operating system chooses, from
+the first marked line that is reached until the process ends; an IDE that stays attached is
+used again without a new `debug.attach`. The wait for the IDE and the time on the marked line
+are in no measure, no budget and no timeout (`Run._off_the_clocks`); what the user does in the
+IDE after the first step is time of the node. `alyvix run` and a server never start a debug
+server: only the `debug` command of a session with a workspace folder does.*
+
+The public call of the debugger for "break here" stops one line late and in the calling
+function, so `code_debug._suspend` uses two functions of the debugger that are not public.
+The version of `debugpy` is pinned exactly in `pyproject.toml`, and
+`tests/test_code_breakpoints.py` plays the IDE against a real session process: it fails when
+an upgrade changes those functions.
+
 ## Project structure
 
 ```text
@@ -1304,8 +1351,9 @@ alyvix/                    Python package
                            that find an element, and the outline of a page
   session/                 runner.py: one run of a test case; record.py: one recording, and
                            the nodes of its actions; live.py: the recordings and the
-                           inspector of one browser; protocol.py, server.py: the protocol of
-                           a host program
+                           inspector of one browser; code_debug.py: breakpoints in the
+                           code of a debug run; protocol.py, server.py: the protocol of a
+                           host program
   cv/                      search.py: searches, objects, text rules on page pictures; page.py:
                            watch the page; errors.py; facade.py: alyvix.cv for the code
   ocr/                     the text logic of Alyvix 4 (patterns, numbers, dates, maps);
@@ -1393,6 +1441,9 @@ checks this.
 The Rust dependencies have licenses that can be combined with it; `native/deny.toml` lists them
 and the continuous integration checks them. One dependency brings C sources: the crate
 `libwebp-sys` holds libwebp, which has a BSD 3-Clause license.
+
+The Python dependencies are in `pyproject.toml`, each with the reason it is there; `debugpy`,
+the debugger that an IDE attaches to, has the MIT license.
 
 The package holds the language data of Tesseract for English, German, French and Italian
 (`alyvix/ocr/tessdata`), under the Apache License 2.0; `COPYING` in that folder is its note.

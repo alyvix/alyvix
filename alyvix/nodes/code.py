@@ -17,9 +17,10 @@ import logging
 import sys
 import traceback
 import types
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Final
 
 from alyvix.flow import NodeContext, NodeFailure, TypeMismatch, convert
@@ -76,12 +77,33 @@ class _Loaded:
 class CodeFiles:
     """The code files of the test case that runs: a service of the run for its code nodes."""
 
-    def __init__(self, files: Mapping[str, str], *, declared_from_code: bool) -> None:
+    def __init__(
+        self, files: Mapping[str, str], *, declared_from_code: bool, folder: Path | None = None
+    ) -> None:
         """`files` are the entries under `code/` by their path; `declared_from_code` is the
-        setting of the test case that reads the measures declared in the code."""
+        setting of the test case that reads the measures declared in the code. `folder` is
+        where a debug run wrote the files: the compiled code then carries the names of those
+        files, so that the debugger of an IDE finds them."""
         self._files = dict(files)
         self._declared_from_code = declared_from_code
+        self._folder = folder
         self._loaded: dict[str, _Loaded] = {}
+
+    def file_name(self, entry: str) -> str:
+        """The file name that the compiled code of an entry carries."""
+        return entry if self._folder is None else str(self._folder / entry)
+
+    def entry_of(self, file_name: str | None) -> str | None:
+        """The entry (`code/...`) that compiled code with this file name comes from; None
+        for code that is not of the test case."""
+        if file_name is None:
+            return None
+        if self._folder is not None:
+            try:
+                file_name = Path(file_name).relative_to(self._folder).as_posix()
+            except ValueError:
+                return None
+        return file_name if file_name.startswith("code/") else None
 
     def load(self, node_id: str, *, script: bool) -> _Loaded:
         """The compiled file of a code node, read once for a run."""
@@ -91,7 +113,7 @@ class CodeFiles:
             if source is None:
                 raise NodeFailure("code_missing", f"The code file {path} is missing.")
             try:
-                tree, program = parse(source, path)
+                tree, program = parse(source, self.file_name(path))
                 function = None if script else signature(tree).function
                 declared = measures_in(tree, script=script) if self._declared_from_code else []
             except CodeInvalid as error:
@@ -108,7 +130,8 @@ class CodeFiles:
                 path.removeprefix(_LIB).removesuffix(".py"): source
                 for path, source in self._files.items()
                 if path.startswith(_LIB)
-            }
+            },
+            self.file_name,
         )
         # Last: a module of the program or of an installed package keeps its name.
         sys.meta_path.append(library)
@@ -124,8 +147,9 @@ class _Library(importlib.abc.MetaPathFinder, importlib.abc.Loader):
     """Finds and loads the modules of `code/lib/` from memory: they are never written to a
     disk."""
 
-    def __init__(self, sources: Mapping[str, str]) -> None:
+    def __init__(self, sources: Mapping[str, str], file_name: Callable[[str], str]) -> None:
         self._sources = sources
+        self._file_name = file_name
         self.loaded: list[str] = []
 
     def find_spec(
@@ -141,7 +165,7 @@ class _Library(importlib.abc.MetaPathFinder, importlib.abc.Loader):
     def exec_module(self, module: types.ModuleType) -> None:
         name = module.__name__
         self.loaded.append(name)
-        program = compile(self._sources[name], f"{_LIB}{name}.py", "exec")
+        program = compile(self._sources[name], self._file_name(f"{_LIB}{name}.py"), "exec")
         # Running the code of the test case is what a code node is for.
         exec(program, module.__dict__)  # noqa: S102
 
@@ -190,8 +214,9 @@ def _run(ctx: NodeContext, loaded: _Loaded, arguments: Mapping[str, object]) -> 
     # the functions of alyvix.web and alyvix.perf if long code without web calls is seen.
     # A script is the main module, as when Python runs it; a node file is a module of its own.
     module = types.ModuleType("__main__" if loaded.function is None else f"code_{ctx.node_id}")
+    files = ctx.service(CodeFiles)
     try:
-        with ctx.service(CodeFiles).importable(), running_code(ctx):
+        with files.importable(), running_code(ctx):
             try:
                 # Running the code of the test case is what a code node is for.
                 exec(loaded.program, module.__dict__)  # noqa: S102
@@ -203,20 +228,22 @@ def _run(ctx: NodeContext, loaded: _Loaded, arguments: Mapping[str, object]) -> 
             except (Exception, SystemExit) as error:
                 _LOG.warning("the code of the node %s stopped", ctx.node_id, exc_info=error)
                 raise NodeFailure(
-                    "code_error", f"The code stopped with {type(error).__name__}{_place(error)}."
+                    "code_error",
+                    f"The code stopped with {type(error).__name__}{_place(files, error)}.",
                 ) from None
     except BaseException:
         recorder.not_reached(ctx.position, loaded.declared)
         raise
 
 
-def _place(error: BaseException) -> str:
+def _place(files: CodeFiles, error: BaseException) -> str:
     """The line of the code of the test case where an error happened, for the message."""
     file, line = None, None
     for frame, number in traceback.walk_tb(error.__traceback__):
-        if frame.f_code.co_filename.startswith("code/"):
-            file, line = frame.f_code.co_filename, number
+        entry = files.entry_of(frame.f_code.co_filename)
+        if entry is not None:
+            file, line = entry, number
     # A module of code/lib/ with a syntax error: the place is in the error, not in a frame.
-    if isinstance(error, SyntaxError) and (error.filename or "").startswith("code/"):
-        file, line = error.filename, error.lineno
+    if isinstance(error, SyntaxError) and (entry := files.entry_of(error.filename)) is not None:
+        file, line = entry, error.lineno
     return "" if line is None else f" at line {line} of {file}"

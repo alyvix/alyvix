@@ -11,6 +11,7 @@ format to the current one, in memory.
 import json
 import logging
 import os
+import re
 import secrets
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,6 +39,8 @@ MANIFEST_ENTRY = "manifest.json"
 TESTCASE_ENTRY = "testcase.json"
 LAYOUT_ENTRY = "layout.json"
 CODE_FOLDER = "code/"
+# The code files of a test case: one for a node, and the modules of `code/lib/`.
+CODE_FILE = re.compile(r"code/(lib/)?[A-Za-z0-9_]+\.py")
 # The pictures that the vision nodes look for, by file name.
 TEMPLATE_FOLDER = "assets/templates/"
 # Which definition screenshot belongs to which node, and how each was captured.
