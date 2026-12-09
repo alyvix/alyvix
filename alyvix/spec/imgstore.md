@@ -136,6 +136,12 @@ flowchart TD
 _How a reader gets the pixels of one frame. A reader that rebuilds many frames keeps the last
 rebuilt ones in memory, so a chain is not decoded again for each frame._
 
+A program that keeps the frames apart from their file (the Alyvix server stores each frame as a
+row of its database) rebuilds a picture in the same way from the frames of its chain: the key
+frame first, then each delta frame on top of the one before it. The crate has `rebuild_chain`
+for this; it checks the same rules of size, codec and chain length as for a file, and the same
+pixel hashes.
+
 ## How the writer chooses
 
 These choices change the size of a store, never the pixels that come out of it. A reader does not

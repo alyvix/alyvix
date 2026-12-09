@@ -3,7 +3,7 @@
 
 use proptest::prelude::*;
 
-use crate::{Codec, Error, Picture, Store, StoreWriter};
+use crate::{Codec, Error, Frame, Picture, Store, StoreWriter, rebuild_chain};
 
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -408,6 +408,87 @@ fn a_chain_of_more_than_16_delta_frames_is_refused() {
     assert!(matches!(
         Store::open(&chain(17)),
         Err(Error::InvalidStore(_))
+    ));
+}
+
+/// The frames of a store from its first one to `last`, as rows that are kept apart.
+fn frames_to<'a>(store: &Store<'a>, last: usize) -> Vec<Frame<'a>> {
+    (0..=last)
+        .map(|index| {
+            let info = &store.frames()[index];
+            Frame {
+                codec: info.codec,
+                width: info.width,
+                height: info.height,
+                pixels_sha256: info.pixels_sha256,
+                payload: store.payload(index).unwrap(),
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn frames_kept_apart_from_their_store_are_rebuilt_as_inside_it() {
+    // A key frame and the 16 delta frames that a chain may have. Each changes one pixel, in
+    // another tile than the frame before it.
+    let mut pictures = vec![noise(96, 64, &mut Random(5))];
+    for step in 1..=16 {
+        let mut pixels = pictures[step - 1].pixels().to_vec();
+        let at = (step % 3) * 32 * 3;
+        pixels[at] = pixels[at].wrapping_add(1);
+        pictures.push(Picture::new(96, 64, pixels).unwrap());
+    }
+    let bytes = store_of(&pictures, Codec::WebpLossless);
+    let store = Store::open(&bytes).unwrap();
+    assert_eq!(store.frames()[16].chain, 16);
+    for last in [0, 1, 16] {
+        assert!(rebuild_chain(&frames_to(&store, last)).unwrap() == pictures[last]);
+    }
+    let invalid = |chain: &[Frame<'_>]| match rebuild_chain(chain) {
+        Err(Error::InvalidStore(rule)) => rule,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(invalid(&[]), "a chain has no frame");
+    let mut long = frames_to(&store, 16);
+    long.push(long[16]);
+    assert_eq!(invalid(&long), "a chain has more than 16 delta frames");
+    let mut wide = frames_to(&store, 1);
+    wide[1].width += 32;
+    assert!(invalid(&wide).contains("different sizes"));
+    let mut huge = frames_to(&store, 0);
+    huge[0].width = 70_000;
+    assert!(invalid(&huge).contains("65 535"));
+    let mut lossy = frames_to(&store, 1);
+    lossy[0].codec = Codec::WebpLossy;
+    assert!(invalid(&lossy).contains("lossy"));
+
+    // A delta frame on another base than its own does not give its pixels.
+    let mut other = frames_to(&store, 2);
+    other.remove(1);
+    assert!(matches!(
+        rebuild_chain(&other),
+        Err(Error::DamagedFrame { frame: 1, .. })
+    ));
+    // A key frame whose payload is not an image file.
+    let mut broken = frames_to(&store, 0);
+    broken[0].payload = b"not an image";
+    assert!(matches!(
+        rebuild_chain(&broken),
+        Err(Error::DamagedFrame { frame: 0, .. })
+    ));
+
+    // A rebuilt picture as one image file, exact in both lossless codecs.
+    let picture = &pictures[16];
+    assert!(Picture::from_png(&picture.to_file(Codec::Png).unwrap()).unwrap() == *picture);
+    let file = picture.to_file(Codec::WebpLossless).unwrap();
+    let key = Frame {
+        payload: &file,
+        ..frames_to(&store, 16)[16]
+    };
+    assert!(rebuild_chain(&[key]).unwrap() == *picture);
+    assert!(matches!(
+        picture.to_file(Codec::WebpLossy),
+        Err(Error::InvalidPicture(_))
     ));
 }
 

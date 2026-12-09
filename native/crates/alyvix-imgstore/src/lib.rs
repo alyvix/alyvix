@@ -5,7 +5,8 @@
 //!
 //! The byte layout and the rules are in `alyvix/spec/imgstore.md`. [`StoreWriter`] takes pictures one
 //! after the other and stores each as a whole picture or as the parts that changed;
-//! [`Store`] reads a file and rebuilds any picture exactly.
+//! [`Store`] reads a file and rebuilds any picture exactly. [`rebuild_chain`] does the same for
+//! frames that are kept apart from their file, as the rows of a database.
 //!
 //! The crate does no file access: it works on bytes in memory. It is also used by the Alyvix
 //! server, so it has no Python dependency.
@@ -84,6 +85,22 @@ impl Picture {
 
     pub fn into_pixels(self) -> Vec<u8> {
         self.pixels
+    }
+
+    /// The picture as one exact image file, as a key frame holds it. `codec` is a lossless
+    /// one, and WebP only for a picture with no side over 16 383 pixels.
+    pub fn to_file(&self, codec: Codec) -> Result<Vec<u8>> {
+        if !codec.is_lossless() {
+            return Err(Error::InvalidPicture(
+                "an exact image file needs a lossless codec",
+            ));
+        }
+        if codec == Codec::WebpLossless && self.width.max(self.height) > WEBP_MAX_SIDE {
+            return Err(Error::InvalidPicture(
+                "a WebP file has no side over 16 383 pixels",
+            ));
+        }
+        codec::encode(codec, self.width, self.height, &self.pixels, 0)
     }
 }
 
@@ -307,39 +324,109 @@ impl<'a> Store<'a> {
     fn rebuild_from(&self, index: usize, known: Option<&(usize, Picture)>) -> Result<Picture> {
         let frame = self.frames.get(index).ok_or(Error::NoSuchFrame(index))?;
         let payload = &self.bytes[frame.payload.clone()];
+        // The table was checked: a chain is at most 16 frames long.
+        let base = match (frame.base, known) {
+            (None, _) => None,
+            (Some(base), Some((known_index, picture))) if *known_index == base as usize => {
+                Some(picture.pixels.clone())
+            }
+            (Some(base), _) => Some(self.rebuild_from(base as usize, known)?.pixels),
+        };
+        let frame = Frame {
+            codec: frame.codec,
+            width: frame.width,
+            height: frame.height,
+            pixels_sha256: frame.pixels_sha256,
+            payload,
+        };
+        Ok(Picture {
+            width: frame.width,
+            height: frame.height,
+            pixels: frame.pixels(index, base)?,
+        })
+    }
+}
+
+/// A frame outside a store: what the frame table says of it, and its payload. A database that
+/// keeps every frame in a row of its own rebuilds a picture with [`rebuild_chain`].
+#[derive(Debug, Clone, Copy)]
+pub struct Frame<'a> {
+    pub codec: Codec,
+    pub width: u32,
+    pub height: u32,
+    /// SHA-256 of the rebuilt RGB pixels; not looked at for a lossy key frame.
+    pub pixels_sha256: [u8; 32],
+    pub payload: &'a [u8],
+}
+
+impl Frame<'_> {
+    /// The pixels of the frame. `base` holds the pixels of the frame that a delta frame
+    /// changes; a key frame has none. `index` is the number of the frame in an error.
+    fn pixels(&self, index: usize, base: Option<Vec<u8>>) -> Result<Vec<u8>> {
         let damaged = |reason: String| Error::DamagedFrame {
             frame: index,
             reason,
         };
-        let (width, height) = (frame.width, frame.height);
-        let pixels = match frame.base {
-            None => codec::decode(frame.codec, width, height, payload).map_err(damaged)?,
-            Some(base) => {
-                let base = base as usize;
-                // The table was checked: a chain is at most 16 frames long.
-                let mut pixels = match known {
-                    Some((known_index, picture)) if *known_index == base => picture.pixels.clone(),
-                    _ => self.rebuild_from(base, known)?.pixels,
-                };
-                let patches = layout::read_patches(payload, width, height)
+        let (width, height) = (self.width, self.height);
+        let pixels = match base {
+            None => codec::decode(self.codec, width, height, self.payload).map_err(damaged)?,
+            Some(mut pixels) => {
+                let patches = layout::read_patches(self.payload, width, height)
                     .map_err(|rule| damaged(rule.to_owned()))?;
                 for (rect, data) in patches {
-                    let patch = codec::decode(frame.codec, rect.width, rect.height, &payload[data])
+                    let file = &self.payload[data];
+                    let patch = codec::decode(self.codec, rect.width, rect.height, file)
                         .map_err(damaged)?;
                     delta::paste(width, &mut pixels, rect, &patch);
                 }
                 pixels
             }
         };
-        if frame.codec.is_lossless() && pixel_hash(&pixels) != frame.pixels_sha256 {
+        if self.codec.is_lossless() && pixel_hash(&pixels) != self.pixels_sha256 {
             return Err(damaged(
                 "the rebuilt pixels do not have the stored hash".to_owned(),
             ));
         }
-        Ok(Picture {
-            width,
-            height,
-            pixels,
-        })
+        Ok(pixels)
     }
+}
+
+/// Rebuild the picture of the last frame of `chain`: a key frame first, then the delta frames
+/// that lead to the last one, each the base of the next. The frames are not trusted: they
+/// follow the rules that [`Store::open`] checks in a frame table, and every lossless frame is
+/// checked against its pixel hash. The number of a frame in an error is its place in `chain`.
+pub fn rebuild_chain(chain: &[Frame<'_>]) -> Result<Picture> {
+    let invalid = Error::InvalidStore;
+    let (key, deltas) = chain.split_first().ok_or(invalid("a chain has no frame"))?;
+    if deltas.len() > MAX_CHAIN as usize {
+        return Err(invalid("a chain has more than 16 delta frames"));
+    }
+    let (width, height) = (key.width, key.height);
+    let sides = 1..=MAX_SIDE;
+    if !sides.contains(&width) || !sides.contains(&height) {
+        return Err(invalid(
+            "a side of a frame is not between 1 and 65 535 pixels",
+        ));
+    }
+    if u64::from(width) * u64::from(height) > MAX_PIXELS {
+        return Err(invalid("a frame has more than 100 000 000 pixels"));
+    }
+    if deltas
+        .iter()
+        .any(|frame| (frame.width, frame.height) != (width, height))
+    {
+        return Err(invalid("a delta frame and its base have different sizes"));
+    }
+    if !deltas.is_empty() && chain.iter().any(|frame| !frame.codec.is_lossless()) {
+        return Err(invalid("a delta frame or its base is lossy"));
+    }
+    let mut pixels = key.pixels(0, None)?;
+    for (index, frame) in deltas.iter().enumerate() {
+        pixels = frame.pixels(index + 1, Some(pixels))?;
+    }
+    Ok(Picture {
+        width,
+        height,
+        pixels,
+    })
 }
