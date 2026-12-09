@@ -41,7 +41,7 @@ from alyvix._native import Archive, Picture, StoreError, StoreWriter
 from alyvix.flow.values import MASK
 from alyvix.nodes.code import CodeFiles
 from alyvix.report import new_run_id
-from alyvix.session.record import Recorder, Recording
+from alyvix.session.live import LiveBrowser
 from alyvix.testcase import TEMPLATE_FOLDER, Testcase
 
 __all__ = ["CAPABILITIES", "Outcome", "Run", "RunOptions", "RunRefused", "new_run_id"]
@@ -53,6 +53,8 @@ CAPABILITIES: Final = ("browser", "network", "filesystem")
 _SCREENSHOT_TIMEOUT_MS: Final = 5_000
 # The videos of a run that a report file holds: `video.webm`, `video-2.webm`, ...
 _MAX_VIDEOS: Final = 99
+# How long a run that waits after a node looks for a request before the inspector gets a turn.
+_HOLD_SLICE_S: Final = 0.05
 # Why a recording with pictures of the pages is not stored; `{}` is its name.
 _REVEALED: Final = (
     "The {} of the run is not stored: a page showed a secret or sensitive value in clear."
@@ -152,7 +154,6 @@ class Run:
                 raise RunRefused("not_found", "The node to run up to is not in the test case.")
         # What the host asks a run that waits to do on its thread; None ends the wait.
         self._work: queue.SimpleQueue[Callable[[], None] | None] = queue.SimpleQueue()
-        self._browser_recorder: Recorder | None = None
         # The document follows its schema: it was checked above.
         settings: Any = case.logic["settings"]
         self._policies: Mapping[str, str] = settings["artifacts"]
@@ -199,6 +200,14 @@ class Run:
             )
         except flow.ProgramError as error:
             raise RunRefused("arguments_invalid", error.message) from None
+        mask = self._recorder.mask
+        # What the host does in the browser of the run while the run waits; its events and
+        # its answers have the secrets of the run masked.
+        self.live: Final = LiveBrowser(
+            self._session,
+            emit or (lambda _event, _params: None),
+            lambda told: cast("dict[str, Any]", _masked_json(told, mask)),
+        )
 
     def execute(self) -> Outcome:
         _TECHNICAL_LOG.hide(self._options.secrets)
@@ -381,7 +390,8 @@ class Run:
     def _hold(self, position: flow.Position) -> None:
         """Wait after the node of `until` and do there what the host asks, on this thread:
         the browser of the run lives here. The wait has no time limit, because the user
-        decides how long it is; it ends with a request to end the run."""
+        decides how long it is; it ends with a request to end the run. Between two looks at
+        the requests, the inspector of the browser gets its turn."""
         if (position.graph, position.node) != self._options.until or self._emit is None:
             return
         self._emit(
@@ -395,27 +405,24 @@ class Run:
                 ],
             },
         )
-        while (work := self._work.get()) is not None:
-            work()
+        try:
+            while True:
+                try:
+                    work = self._work.get(timeout=_HOLD_SLICE_S)
+                except queue.Empty:
+                    self.live.turn()
+                    continue
+                if work is None:
+                    break
+                work()
+        finally:
+            # The rest of the run has the browser for itself.
+            self.live.close()
 
     def do(self, work: Callable[[], None]) -> None:
         """Do `work` on the thread of the run, which waits after the node of `until`. Safe
         from any thread."""
         self._work.put(work)
-
-    def record(self, recording: Recording, emit: perf.Emit) -> str:
-        """Make a recording in the browser of the run, as the run left it; `emit` gets its
-        events, with the secrets of the run masked. Gives the reason of its end. Only on the
-        thread of the run."""
-        if self._browser_recorder is None:
-            mask = self._recorder.mask
-            self._browser_recorder = Recorder(
-                self._session,
-                lambda event, params: emit(
-                    event, cast("dict[str, Any]", _masked_json(params, mask))
-                ),
-            )
-        return self._browser_recorder.record(recording)
 
     def _forward(self, event: str, record: dict[str, Any]) -> None:
         if self._emit is None:

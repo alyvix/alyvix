@@ -37,7 +37,7 @@ _SHOW_BAR: Final = "label => window.__alyvix_recorder_bar && window.__alyvix_rec
 # A picture never shows the bar that ends the recording. The library hides its own toolbar.
 _NO_BAR: Final = "x-alyvix-recorder { display: none !important; }"
 # The corner of the document of a frame in the viewport of the frame above it.
-_FRAME_CORNER: Final = """element => {
+FRAME_CORNER: Final = """element => {
     const box = element.getBoundingClientRect();
     return [box.x + element.clientLeft, box.y + element.clientTop];
 }"""
@@ -206,6 +206,10 @@ class UserActions:
         self._waiting = False
         # True when the user pressed the button of the bar to begin.
         self._pressed = False
+        # True while something else uses the pages (the inspector): nothing is told.
+        self._paused = False
+        # True once the recorder of the library exists for this browser.
+        self._primed = False
         self._left = False
         self._context: BrowserContext | None = None
         self._watched: set[Page] = set()
@@ -240,8 +244,12 @@ class UserActions:
         page = self._session.page
         self._left = False
         self._pressed = False
+        self._paused = False
         self._waiting = wait_for_user
         self._recording = True
+        # What came in after the last recording is not a part of this one.
+        self._told.clear()
+        self._navigations.clear()
         for open_page in self._session.pages():
             self._watch(open_page)
         if url is not None:
@@ -260,7 +268,47 @@ class UserActions:
         """From here on the actions of the user are told."""
         self._waiting = False
         context._sync(context._impl_obj._start_recording({"language": "jsonl"}, self))
+        self._primed = True
         self._show_bar(self._end_label)
+
+    def prime(self) -> None:
+        """Make the recorder of the library for this browser, in the form a recording needs.
+        The library keeps one recorder for a browser, in the form its first user asked for:
+        the pick of the inspector would ask for another one, without the toolbar."""
+        if self._primed:
+            return
+        context = self._session.start()
+        context._sync(context._impl_obj._start_recording({"language": "jsonl"}, self))
+        context._sync(context._impl_obj._stop_recording())
+        self._primed = True
+
+    def pause(self) -> None:
+        """Stop to tell what the user does, for the time something else uses the pages; what
+        was held back is told first. Nothing happens when no recording goes on."""
+        if not self._recording or self._paused:
+            return
+        self._paused = True
+        context = self._context
+        if not self._waiting and context is not None:
+            try:
+                context._sync(context._impl_obj._stop_recording())
+            except Error as error:
+                _LOG.info("the recorder of a browser did not stop: %s", error.message)
+        self._process(final=True)
+        self._targets.clear()
+        self._events.clear()
+
+    def resume(self) -> None:
+        """Tell again what the user does, after `pause`."""
+        if not self._recording or not self._paused:
+            return
+        self._paused = False
+        context = self._context
+        if not self._waiting and context is not None and self._live_page() is not None:
+            try:
+                self._begin(context)
+            except Error as error:
+                _LOG.info("the recorder of a browser did not start: %s", error.message)
 
     def wait(self, milliseconds: float) -> bool:
         """Let the events of the next `milliseconds` come in and tell what is complete.
@@ -275,7 +323,7 @@ class UserActions:
             # The page closed during the wait; the next call looks for another one.
             _LOG.debug("a wait of the recording ended early: %s", error.message)
         context = self._context
-        if self._pressed and context is not None:
+        if self._pressed and not self._paused and context is not None:
             self._pressed = False
             try:
                 self._begin(context)
@@ -292,7 +340,7 @@ class UserActions:
         context = self._context
         if context is not None and self._live_page() is not None:
             try:
-                if not self._waiting:
+                if not self._waiting and not self._paused:
                     context._sync(context._impl_obj._stop_recording())
                 self._show_bar(None)
             except Error as error:
@@ -300,6 +348,7 @@ class UserActions:
         self._process(final=True)
         self._recording = False
         self._waiting = False
+        self._paused = False
         self._targets.clear()
         self._events.clear()
 
@@ -343,7 +392,7 @@ class UserActions:
                     _LOG.debug("a frame did not take the page script: %s", error.message)
 
     def _navigated(self, page: Page, frame: Frame) -> None:
-        if not self._recording or self._waiting:
+        if not self._recording or self._waiting or self._paused:
             return
         if frame != page.main_frame or frame.url in _NO_PAGE:
             return
@@ -379,7 +428,7 @@ class UserActions:
                 self._pressed = True
             else:
                 self._left = True
-        elif self._waiting:
+        elif self._waiting or self._paused:
             return None
         elif kind == "target" and isinstance(message.get("id"), str):
             self._aim(source["page"], source["frame"], message["id"], message.get("rect"))
@@ -747,7 +796,7 @@ def _in_picture(
     x, y, width, height = (float(number) for number in rect)
     try:
         while frame.parent_frame is not None:
-            corner = frame.frame_element().evaluate(_FRAME_CORNER)
+            corner = frame.frame_element().evaluate(FRAME_CORNER)
             x, y = x + corner[0], y + corner[1]
             frame = frame.parent_frame
     except Error as error:

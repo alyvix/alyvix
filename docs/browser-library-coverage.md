@@ -103,6 +103,12 @@ library must look at them. `tests/test_user_actions.py` fails when they move or 
 | The sink methods `action_added` and `action_updated`, called with the page, the action and a line of code | One call for each action; with the language `jsonl` the line of code is the action as JSON, with the locator as a tree of steps |
 | The names of the actions (`click`, `fill`, `press`, `check`, `uncheck`, `select`, `navigate`, `openPage`, `closePage`, `assertVisible`, `assertText`, `assertValue`, `assertChecked`, `assertSnapshot`) and of the steps of a locator | The rules of `alyvix/web/user_actions.py`. An unknown action is not recorded; an unknown locator is kept as the selector of the library |
 | `SyncBase._sync` | Calls the two functions above from the synchronous interface |
+| `Page._impl_obj.pick_locator()` as a task of `Page._loop`, and `Locator._selector` of its result | The inspector (`alyvix/web/inspector.py`): the public `pick_locator` waits until the user clicks, and the thread of the browser has other work meanwhile. `tests/test_inspector.py` watches it |
+
+The library keeps one recorder for a browser, in the form that its first user asks for, and a
+pick ends a recording of the library. So the inspector first makes the recorder in the form of a
+recording (`UserActions.prime`), and a recording stops for the time of the picking
+(`UserActions.pause`, `resume`).
 
 What the code relies on beside the shape of the events: the library tells a click of the left
 button and a typed address about half a second late, and its page script listens on the
@@ -125,5 +131,5 @@ how the browser itself is started, which the run owns.
 | Workers and web sockets | `workers`, `service_workers`, `expect_worker`, `expect_websocket`, `WebSocket` events | Event streams that need code to be read |
 | The developer protocol | `new_cdp_session`, `CDPSession.send` | Chromium only, and outside what the library keeps stable |
 | How the browser starts | `launch`, `launch_persistent_context`, `connect`, `connect_over_cdp`, more than one context, proxy settings | The run starts one browser and one context, with its sandbox and its recording; a script that starts a browser of its own is measured, but it is another browser |
-| Developer tools | `pause`, `pick_locator`, `highlight`, `screencast`, `debugger`, `Selectors.register` | Tools for writing a test, which Studio gives with its recorder and inspector |
+| Developer tools | `pause`, `pick_locator`, `highlight`, `screencast`, `debugger`, `Selectors.register` | Tools for writing a test, which Studio gives with its recorder and inspector. The inspector of a session uses `pick_locator`, `cancel_pick_locator`, `highlight`, `hide_highlight`, `aria_snapshot` and `get_by_ref` itself; a test case cannot call them |
 | Default timeouts | `set_default_timeout`, `set_default_navigation_timeout` | Every step has the time that is left to its node |

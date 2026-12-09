@@ -115,8 +115,9 @@ whenever a browser is open: in `Paused` and in `Recording`._
 | `get_variables`, `set_variable`, `evaluate_pin` | Paused | Read and change values |
 | `record.start`, `record.stop` | Idle, Paused / Recording | Recording of browser actions as nodes |
 | `inspect.start`, `inspect.stop` | Paused, Recording | Picking of elements in the page |
-| `inspect.pick` | Paused, Recording | Candidates for the element at a point |
+| `inspect.pick` | Paused, Recording | Candidates for the element at a point, or of a row of the outline |
 | `inspect.test_locator` | Paused, Recording | Counts and highlights the matches of a locator |
+| `inspect.outline` | Paused, Recording | The accessibility tree of the page, as rows |
 | `capture.screenshot` | Paused, Recording | Takes a picture of the page for a vision node |
 | `vision.test` | Paused, Recording | Tries the components of a vision node on a picture |
 | `shutdown` | any | Ends the process |
@@ -233,6 +234,71 @@ the same browser. Nothing of the test case runs while the session is paused or r
   a picture copies it first. `screenshots: false` records without pictures.
 - Not recorded yet: a file given to a page, a download, a dialog of the page.
 
+## Inspecting
+
+The inspector answers one question: which locators find this element, and how well will each of
+them hold when the page changes. It works on the current page of the open browser, so in `Paused`
+and in `Recording`.
+
+```mermaid
+sequenceDiagram
+    participant U as User, in the page
+    participant H as Host
+    participant R as Runtime
+    H->>R: inspect.start
+    R-->>H: result
+    Note over R: a recording that goes on waits
+    U->>R: points at an element (highlight), clicks it
+    R-->>H: event inspect.candidates (candidates, rect, properties)
+    H->>R: inspect.test_locator (locator)
+    R-->>H: result (count, rects), the matches are highlighted
+    H->>R: inspect.outline
+    R-->>H: result (rows, truncated)
+    H->>R: inspect.pick (ref of a row, or x and y)
+    R-->>H: result (candidates, rect, properties)
+    H->>R: inspect.stop
+    R-->>H: result
+    Note over R: the recording goes on
+```
+
+_The inspector: the user picks in the page, or the host names an element by a point of a picture
+or by a row of the outline._
+
+- After `inspect.start` the page highlights the element under the pointer, and a click picks it:
+  the page does not get the click. Every pick is one `inspect.candidates` event, until
+  `inspect.stop`. A recording that goes on tells nothing meanwhile, so a pick is never a recorded
+  step; it goes on after `inspect.stop`. `record.start` also ends the picking.
+- `inspect.pick`, `inspect.test_locator` and `inspect.outline` do not need `inspect.start`.
+  `inspect.pick` takes a point of a picture of the page in device pixels (frames are followed to
+  the innermost element), or the `ref` of a row of the last `inspect.outline`. No candidate in the
+  answer means that nothing is there.
+- A candidate is a locator of a test case, tried on the page: `count` says how many elements it
+  matches now, and one that does not find the element is left out. The candidates come best
+  first. `score` goes from 0 to 1 and `reason` says why, in words for the user:
+
+  | Candidate | Score |
+  | --- | --- |
+  | Role with its accessible name | 0.95 |
+  | Label of a field, test id | 0.9 |
+  | Placeholder, alternative text | 0.8 |
+  | Title, own text (up to 80 characters) | 0.7 |
+  | CSS by id | 0.65; 0.3 when the id looks generated |
+  | CSS by the name of a field | 0.6 |
+  | Role without a name | 0.45 |
+  | CSS path | 0.35, less for each step over three and for a place among siblings; never under 0.1 |
+  | XPath by position | 0.05 |
+
+  A candidate that matches more than one element has half of its score. An element inside
+  frames gets locators that go through each frame (`strategy: frame`).
+- `properties` is what the element says about itself. The value of a field is never read.
+- `inspect.test_locator` highlights the matches in the page until the next test or
+  `inspect.stop`, and gives the rectangles of the first hundred.
+- `inspect.outline` gives at most 5000 rows, in the order of the page; `depth` makes the tree.
+  A row inside a frame has no `rect`.
+- In a session with a run, the secrets of the run are masked in everything the inspector tells.
+- The commands wait for the browser for a limited time: `browser_not_ready` means that it did
+  not answer, and the host may ask again.
+
 ## Events
 
 | Event | When |
@@ -278,6 +344,8 @@ schema). Every other error has the code -32000 and a stable name in `data.code`:
 | `testcase_invalid` | The test case has errors; `data.problems` lists them |
 | `capability_missing` | The test case needs something this process cannot give |
 | `not_found` | A node, pin, variable or file named by the command does not exist |
+| `locator_invalid` | `inspect.test_locator` got a locator that the browser cannot read |
+| `browser_not_ready` | The browser did not answer a command of the inspector in time, or could not start |
 | `internal_error` | Anything else; the details are in the diagnostics on the standard error, not in the message |
 
 `message` is always safe to show to a user: it holds no stack trace, no internal path and no

@@ -641,8 +641,9 @@ file when the host gave a folder for it. A report that cannot be written does no
 of the run: the run log says so. `load` also opens a report file: it gives the test case that ran,
 only to look at, and the test case that the session keeps stays the same. `Run` is also what the
 `alyvix run` command uses, without a host. This version serves `initialize`, `load`, `save`,
-`validate`, `run`, `stop`, `break`, `record.start`, `record.stop` and `shutdown`; the commands of
-debugging, inspecting and vision get the answer "method not found" until their versions come.*
+`validate`, `run`, `stop`, `break`, `record.start`, `record.stop`, the `inspect.` commands and
+`shutdown`; the commands of debugging and vision get the answer "method not found" until their
+versions come.*
 
 ```mermaid
 flowchart LR
@@ -654,7 +655,8 @@ flowchart LR
     subgraph runtime ["Runtime process: the thread of the browser"]
         ACTIONS["web/user_actions.py: UserActions"]
         NODES["session/record.py: RecordedNodes"]
-        RECORDER["session/record.py: Recorder"]
+        RECORDER["session/live.py: LiveBrowser"]
+        INSPECTOR["web/inspector.py: Inspector, with inspector.js in the page"]
     end
     SERVER["session/server.py: Server"]
     HOST["Host"]
@@ -665,8 +667,11 @@ flowchart LR
     ACTIONS -->|"UserAction: name, locator, values, Shot (picture, rectangle)"| NODES
     NODES -->|"record.action: node, replaces, parameter, screenshot"| SERVER
     RECORDER -->|"start, wait in slices of 50 ms, stop"| ACTIONS
-    SERVER -->|"record.start: Recorder.record(Recording) on the thread of the browser; record.stop: Recording.request_stop"| RECORDER
-    SERVER -->|"record.action events, then record.finished"| HOST
+    SERVER -->|"record.start: LiveBrowser.record(Recording) on the thread of the browser; record.stop: Recording.request_stop"| RECORDER
+    SERVER -->|"inspect commands: LiveBrowser.call, done in LiveBrowser.turn between two waits"| RECORDER
+    RECORDER -->|"start, picked, at, by_ref, test, outline, stop"| INSPECTOR
+    RECORDER -->|"inspect.candidates: candidates, rect, properties"| SERVER
+    SERVER -->|"record.action and inspect.candidates events, then record.finished"| HOST
 ```
 
 *A recording (`record.start`). The actions come from the recorder of the browser library, on its
@@ -684,9 +689,12 @@ node reads a secret parameter. `record.finished` is always the last event, also 
 ends the recording in the page or closes the browser. The thread of the browser is a thread of
 the recording when the session is idle: the browser is new and is closed at the end. After a
 run with `until`, it is the thread of the run, which waits after that node (`Run.do`,
-`Run.record`): the user records in the browser as the run left it, and the run ends only with
+`Run.live`): the user records in the browser as the run left it, and the run ends only with
 `stop` or `break`. With `wait_for_user` nothing is told until the user presses "Start
-recording" in the bar of the page.*
+recording" in the bar of the page. The inspector (`inspect.` commands) works in the same
+browser: its commands come from the thread that reads the commands, wait in `LiveBrowser.call`,
+and are done by the thread of the browser. While the user picks elements in the page, the
+recording tells nothing (`UserActions.pause`), so a pick is never a step.*
 
 ```mermaid
 flowchart LR
@@ -1262,9 +1270,11 @@ alyvix/                    Python package
   web/                     session.py, actions.py, locators.py, errors.py, browsers.py,
                            details.py, timing.js: the browser; facade.py: alyvix.web for the
                            code; user_actions.py, user_actions.js: what a user does in the
-                           pages, for a recording
+                           pages, for a recording; inspector.py, inspector.js: the locators
+                           that find an element, and the outline of a page
   session/                 runner.py: one run of a test case; record.py: one recording, and
-                           the nodes of its actions; protocol.py, server.py: the protocol of
+                           the nodes of its actions; live.py: the recordings and the
+                           inspector of one browser; protocol.py, server.py: the protocol of
                            a host program
   cv/                      search.py: searches, objects, text rules on page pictures; page.py:
                            watch the page; errors.py; facade.py: alyvix.cv for the code

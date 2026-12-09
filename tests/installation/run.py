@@ -41,6 +41,7 @@ REQUIRED_ENTRIES = (
     "alyvix/__init__.py",
     "alyvix/web/timing.js",
     "alyvix/web/user_actions.js",
+    "alyvix/web/inspector.js",
     "alyvix/spec/nodes/vision.json",
     "alyvix/spec/schemas/testcase.schema.json",
     "alyvix/ocr/tessdata/eng.traineddata",

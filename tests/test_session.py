@@ -702,7 +702,7 @@ def test_a_stream_that_breaks_during_a_run_stops_the_run(host: Host, tmp_path: P
 
 class _Page(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
-        body = b"<!doctype html><title>Home</title><h1>Welcome</h1>"
+        body = b'<!doctype html><title>Home</title><h1>Welcome</h1><input aria-label="Name">'
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -951,6 +951,83 @@ def test_a_run_that_does_not_reach_its_node_ends_as_any_other(host: Host, tmp_pa
         host.call("run", {**RUN, "until": {"graph": "main", "node": target}})
         assert host.until("run.finished")["exit"] == "failed"
         assert "paused" not in names(host.events)
+
+
+def test_the_inspector_works_in_the_browser_of_a_recording(host: Host, home: str) -> None:
+    host.initialize()
+    # No browser is open.
+    assert host.refused("inspect.start")[1] == "wrong_state"
+    host.call("record.start", {"url": home, "headed": False, "screenshots": False})
+    recorded(host, 2)
+    assert host.call("inspect.start") == {}
+    outline = host.call("inspect.outline")
+    assert outline["truncated"] is False
+    heading = next(row for row in outline["rows"] if row["role"] == "heading")
+    assert (heading["name"], heading["attributes"]) == ("Welcome", {"level": "1"})
+
+    by_row = host.call("inspect.pick", {"ref": heading["ref"]})
+    best = by_row["candidates"][0]
+    assert (best["locator"], best["unique"]) == (
+        {"strategy": "role", "role": "heading", "name": "Welcome", "exact": True},
+        True,
+    )
+    assert by_row["properties"]["tag"] == "h1"
+    rect = by_row["rect"]
+    assert heading["rect"] == rect
+    assert host.call("inspect.pick", {"x": rect["x"] + 2, "y": rect["y"] + 2}) == by_row
+    assert host.call("inspect.pick", {"ref": "e99999"}) == {"candidates": []}
+    assert host.refused("inspect.pick", {"x": 1, "y": 1, "ref": "e1"})[0] == -32602
+
+    assert host.call("inspect.test_locator", {"locator": best["locator"]}) == {
+        "count": 1,
+        "rects": [rect],
+    }
+    broken = {"locator": {"strategy": "css", "value": "h1[["}}
+    assert host.refused("inspect.test_locator", broken)[1:] == (
+        "locator_invalid",
+        "The browser cannot read this locator.",
+    )
+    assert host.call("inspect.stop") == {}
+    host.call("record.stop")
+    assert host.until("record.finished") == {"reason": "stopped"}
+    assert host.refused("inspect.outline")[1] == "wrong_state"
+
+
+def test_the_inspector_of_a_run_that_waits_never_tells_a_secret(
+    host: Host, home: str, tmp_path: Path
+) -> None:
+    field = {"strategy": "role", "role": "textbox", "name": "Name"}
+    logic = document(
+        graph(
+            [
+                START,
+                node("open", "web.goto", inputs={"url": home}),
+                node(
+                    "type",
+                    "web.fill",
+                    inputs={"locator": {"value": field}, "value": {"param": "password"}},
+                ),
+            ],
+            ["start.then -> open", "open.then -> type"],
+        ),
+        parameters=[{"name": "password", "type": "secret"}],
+    )
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, logic))})
+    host.call("run", {**UNTIL_OPEN, "until": {"graph": "main", "node": "type"}})
+    host.until("paused")
+    outline = host.call("inspect.outline")
+    typed = next(row for row in outline["rows"] if row["role"] == "textbox")
+    # The page shows what the run typed; the host does not get it.
+    assert typed["text"] == "***"
+    found = host.call("inspect.pick", {"ref": typed["ref"]})
+    assert found["candidates"][0]["locator"] == {**field, "exact": True}
+    # The run ends while the user can still pick: the rest of it has the page for itself.
+    assert host.call("inspect.start") == {}
+    host.call("stop")
+    host.until("run.finished")
+    assert host.refused("inspect.stop")[1] == "wrong_state"
+    assert "kept-out-123" not in json.dumps([host.events, outline, found])
 
 
 def test_a_browser_that_cannot_start_ends_the_recording_with_its_reason(

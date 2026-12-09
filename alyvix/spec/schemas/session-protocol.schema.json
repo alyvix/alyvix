@@ -169,6 +169,78 @@
       "required": ["locator", "count", "unique", "score", "reason"],
       "additionalProperties": false
     },
+    "inspected": {
+      "description": "An element of the page as the inspector shows it. No candidate: nothing is there.",
+      "type": "object",
+      "properties": {
+        "candidates": {
+          "description": "Best first.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/candidate" }
+        },
+        "rect": {
+          "description": "Where the element is in a picture of the page. Missing when it is not shown.",
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "properties": { "$ref": "#/$defs/elementProperties" }
+      },
+      "required": ["candidates"],
+      "additionalProperties": false
+    },
+    "elementProperties": {
+      "description": "What an element says about itself. The value of a field is never among them.",
+      "type": "object",
+      "properties": {
+        "tag": { "description": "In lower case.", "type": "string" },
+        "role": { "description": "Its role in the accessibility tree.", "type": "string" },
+        "name": { "description": "Its accessible name.", "type": "string" },
+        "id": { "type": "string" },
+        "classes": { "type": "array", "items": { "type": "string" } },
+        "label": { "description": "The text of the label of a field.", "type": "string" },
+        "placeholder": { "type": "string" },
+        "title": { "type": "string" },
+        "alt": { "type": "string" },
+        "test_id": { "type": "string" },
+        "text": { "description": "Its own text, when it is short.", "type": "string" },
+        "attributes": {
+          "description": "Other attributes of the element, and its states in the accessibility tree (checked, level, ...).",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "frames": {
+          "description": "CSS selectors of the frame elements that lead to the element, outermost first.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "required": ["tag", "classes"],
+      "additionalProperties": false
+    },
+    "outlineRow": {
+      "description": "One element of the accessibility tree of a page.",
+      "type": "object",
+      "properties": {
+        "depth": { "description": "0 for the elements at the top.", "type": "integer", "minimum": 0 },
+        "role": { "type": "string" },
+        "name": { "type": "string" },
+        "text": { "type": "string" },
+        "ref": {
+          "description": "Names the element for inspect.pick, until the next outline.",
+          "type": "string"
+        },
+        "rect": {
+          "description": "Where the element is in a picture of the page. Missing when it is not shown, and for what is inside a frame.",
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "attributes": {
+          "description": "States and properties: checked, level, url, ...",
+          "type": "object",
+          "additionalProperties": { "type": ["string", "boolean"] }
+        }
+      },
+      "required": ["depth", "role"],
+      "additionalProperties": false
+    },
     "visionMatch": {
       "type": "object",
       "properties": {
@@ -435,24 +507,28 @@
     "params:inspect.stop": { "$ref": "#/$defs/empty" },
     "result:inspect.stop": { "$ref": "#/$defs/empty" },
     "params:inspect.pick": {
-      "description": "Asks the candidates for the element at a point of the page, in device pixels of the viewport.",
-      "type": "object",
-      "properties": {
-        "x": { "type": "integer", "minimum": 0 },
-        "y": { "type": "integer", "minimum": 0 }
-      },
-      "required": ["x", "y"],
-      "additionalProperties": false
+      "description": "Asks the candidates for one element: the one at a point of a picture of the page (device pixels), or the one of a row of the outline.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "x": { "type": "integer", "minimum": 0 },
+            "y": { "type": "integer", "minimum": 0 }
+          },
+          "required": ["x", "y"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ref": { "description": "From a row of the last inspect.outline.", "type": "string", "minLength": 1 }
+          },
+          "required": ["ref"],
+          "additionalProperties": false
+        }
+      ]
     },
-    "result:inspect.pick": {
-      "type": "object",
-      "properties": {
-        "candidates": { "type": "array", "items": { "$ref": "#/$defs/candidate" } },
-        "rect": { "$ref": "common.schema.json#/$defs/rect" }
-      },
-      "required": ["candidates"],
-      "additionalProperties": false
-    },
+    "result:inspect.pick": { "$ref": "#/$defs/inspected" },
     "params:inspect.test_locator": {
       "type": "object",
       "properties": { "locator": { "$ref": "common.schema.json#/$defs/locator" } },
@@ -467,6 +543,17 @@
         "rects": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/rect" } }
       },
       "required": ["count", "rects"],
+      "additionalProperties": false
+    },
+    "params:inspect.outline": { "$ref": "#/$defs/empty" },
+    "result:inspect.outline": {
+      "description": "The accessibility tree of the current page, in the order of the page.",
+      "type": "object",
+      "properties": {
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/outlineRow" } },
+        "truncated": { "description": "True when the page has more rows than are given.", "type": "boolean" }
+      },
+      "required": ["rows", "truncated"],
       "additionalProperties": false
     },
 
@@ -653,13 +740,7 @@
     },
     "event:inspect.candidates": {
       "description": "The user picked an element in the page while inspecting.",
-      "type": "object",
-      "properties": {
-        "candidates": { "type": "array", "items": { "$ref": "#/$defs/candidate" } },
-        "rect": { "$ref": "common.schema.json#/$defs/rect" }
-      },
-      "required": ["candidates"],
-      "additionalProperties": false
+      "$ref": "#/$defs/inspected"
     },
     "event:debug.attach": {
       "description": "A breakpoint in code was reached: the host opens the file in the IDE of the user and attaches it to the port.",

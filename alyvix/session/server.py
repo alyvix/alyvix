@@ -24,13 +24,14 @@ from jsonschema.exceptions import best_match
 from alyvix import __version__, flow, report, spec, testcase, web
 from alyvix._native import Archive
 from alyvix.session import protocol
-from alyvix.session.record import Recorder, Recording
+from alyvix.session.live import BrowserNotReady, LiveBrowser
+from alyvix.session.record import Recording
 from alyvix.session.runner import CAPABILITIES, Run, RunOptions, RunRefused, new_run_id
 
 _LOG: Final = logging.getLogger(__name__)
 _SCHEMA: Final = "session-protocol.schema.json#/$defs/"
-# The commands of the protocol that this version does not have yet: debugging, inspecting
-# and vision come with later versions.
+# The commands of the protocol that this version does not have yet: debugging and vision
+# come with later versions.
 _LATER: Final = frozenset(
     {
         "debug",
@@ -43,15 +44,12 @@ _LATER: Final = frozenset(
         "get_variables",
         "set_variable",
         "evaluate_pin",
-        "inspect.start",
-        "inspect.stop",
-        "inspect.pick",
-        "inspect.test_locator",
         "capture.screenshot",
         "vision.test",
     }
 )
 # The states where each command is allowed.
+_WITH_BROWSER: Final = frozenset({"paused", "recording"})
 _ALLOWED: Final[Mapping[str, frozenset[str]]] = {
     "initialize": frozenset({"created"}),
     "load": frozenset({"idle"}),
@@ -63,6 +61,11 @@ _ALLOWED: Final[Mapping[str, frozenset[str]]] = {
     "break": frozenset({"running", "paused"}),
     "record.start": frozenset({"idle", "paused"}),
     "record.stop": frozenset({"recording"}),
+    "inspect.start": _WITH_BROWSER,
+    "inspect.stop": _WITH_BROWSER,
+    "inspect.pick": _WITH_BROWSER,
+    "inspect.test_locator": _WITH_BROWSER,
+    "inspect.outline": _WITH_BROWSER,
     "shutdown": frozenset({"created", "idle", "running", "paused", "recording"}),
 }
 _CODE_FILE: Final = re.compile(r"code/(lib/)?[A-Za-z0-9_]+\.py")
@@ -73,6 +76,9 @@ _IN_REPORT: Final = "testcase/"
 _PLATFORMS: Final = {"win32": "windows", "darwin": "macos"}
 # How long `shutdown` waits for a run to end after it asked it to stop.
 _SHUTDOWN_WAIT_S: Final = 30.0
+# How long a command of the inspector waits for the thread of the browser. Reading a large
+# page takes some seconds.
+_BROWSER_WAIT_S: Final = 20.0
 _INTERNAL: Final = "Something went wrong inside Alyvix."
 
 type _Json = dict[str, Any]
@@ -105,13 +111,16 @@ class Server:
         self._writer = writer
         self._write_lock = threading.Lock()
         self._writable = True
-        # Guards the three fields below: the thread of a run changes them when it ends.
+        # Guards the fields below, down to `_thread`: the thread of a run changes them when it
+        # ends.
         self._state_lock = threading.Lock()
         self._state = "created"
         # True from the moment a command asked the run to end.
         self._ending = False
         self._run: Run | None = None
         self._recording: Recording | None = None
+        # The browser of a recording that is not made in the browser of a run.
+        self._live: LiveBrowser | None = None
         self._thread: threading.Thread | None = None
         self._case: testcase.Testcase | None = None
         # The folder of the pictures of the last recording; removed with the next one and at
@@ -129,6 +138,13 @@ class Server:
             "break": self._break,
             "record.start": self._start_recording,
             "record.stop": self._stop_recording,
+            "inspect.start": lambda _params: self._inspect(LiveBrowser.inspect_start),
+            "inspect.stop": lambda _params: self._inspect(LiveBrowser.inspect_stop),
+            "inspect.pick": lambda params: self._inspect(lambda live: live.inspect_pick(params)),
+            "inspect.test_locator": lambda params: self._inspect(
+                lambda live: live.inspect_test(params["locator"])
+            ),
+            "inspect.outline": lambda _params: self._inspect(LiveBrowser.inspect_outline),
             "shutdown": self._shutdown,
         }
 
@@ -397,9 +413,7 @@ class Server:
             with self._state_lock:
                 self._state, self._recording = "recording", recording
             self._after = lambda: shared.do(
-                lambda: self._record(
-                    recording, lambda: shared.record(recording, self._event), "paused"
-                )
+                lambda: self._record(recording, lambda: shared.live.record(recording), "paused")
             )
             return {}
         headless = not params.get("headed", True)
@@ -408,25 +422,21 @@ class Server:
         if self._case is not None:
             of_case: Any = self._case.logic["settings"]
             settings = web.BrowserSettings.of_testcase(of_case["browser"], headless=headless)
+        # Nothing of the browser starts here: it lives on the thread of the recording.
+        session = web.WebSession(settings)
+        live = LiveBrowser(session, self._event)
         thread = threading.Thread(
             target=self._record,
-            args=(recording, lambda: self._record_alone(recording, settings), "idle"),
+            args=(recording, lambda: _record_alone(recording, session, live), "idle"),
             name="alyvix-recording",
             daemon=True,
         )
         with self._state_lock:
             self._state, self._recording, self._thread = "recording", recording, thread
+            self._live = live
         # The answer goes out before the first event of the recording.
         self._after = thread.start
         return {}
-
-    def _record_alone(self, recording: Recording, settings: web.BrowserSettings) -> str:
-        """Make a recording in a browser of its own, which is closed at the end."""
-        session = web.WebSession(settings)
-        try:
-            return Recorder(session, self._event).record(recording)
-        finally:
-            session.close()
 
     def _stop_recording(self, _params: _Json) -> _Json:
         with self._state_lock:
@@ -434,6 +444,23 @@ class Server:
         if recording is not None:
             recording.request_stop()
         return {}
+
+    def _inspect(self, work: Callable[[LiveBrowser], _Json]) -> _Json:
+        """Do a command of the inspector on the thread of the open browser, and wait for
+        it there for a limited time."""
+        with self._state_lock:
+            live = self._live if self._run is None else self._run.live
+        if live is None:
+            raise _Refusal("wrong_state", "The command is not allowed now.")
+        try:
+            return live.call(lambda: work(live), _BROWSER_WAIT_S)
+        except BrowserNotReady:
+            raise _Refusal(
+                "browser_not_ready", "The browser did not answer in time. Try again."
+            ) from None
+        except web.WebFailure as failure:
+            name = "locator_invalid" if failure.code == "locator_invalid" else "browser_not_ready"
+            raise _Refusal(name, failure.message) from None
 
     def _shutdown(self, _params: _Json) -> _Json:
         self._end_run()
@@ -486,7 +513,7 @@ class Server:
             _LOG.exception("the recording ended with an error of the program")
             finished = {"reason": "failed", "error_message": _INTERNAL}
         with self._state_lock:
-            self._state, self._recording = after, None
+            self._state, self._recording, self._live = after, None, None
         self._event("record.finished", finished)
 
     def _end_run(self) -> None:
@@ -536,6 +563,15 @@ class Server:
                 # The host closed its side: the reading loop ends the session.
                 self._writable = False
                 _LOG.warning("the host does not read the messages any more")
+
+
+def _record_alone(recording: Recording, session: web.WebSession, live: LiveBrowser) -> str:
+    """Make a recording in a browser of its own, which is closed at the end."""
+    try:
+        return live.record(recording)
+    finally:
+        live.close()
+        session.close()
 
 
 def _problems(issues: Sequence[flow.Issue]) -> list[_Json]:

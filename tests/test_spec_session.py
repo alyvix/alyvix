@@ -14,8 +14,8 @@ PROTOCOL = "session-protocol.schema.json"
 COMMANDS = (
     "initialize load save validate run debug pause resume step_over step_into step_out stop break "
     "set_breakpoints get_variables set_variable evaluate_pin record.start record.stop "
-    "inspect.start inspect.stop inspect.pick inspect.test_locator capture.screenshot vision.test "
-    "shutdown"
+    "inspect.start inspect.stop inspect.pick inspect.test_locator inspect.outline "
+    "capture.screenshot vision.test shutdown"
 ).split()
 EVENTS = (
     "run.started span.started span.finished node.started node.finished value.changed log "

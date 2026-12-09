@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """A recording: what a user does in the browser becomes nodes of a test case, one
-`record.action` event for each.
+`record.action` event for each. `alyvix.session.live` makes the recording in a browser.
 
 The rules are the ones of Alyvix 4. More text in the same field is one `web.fill` node. An
 address that the user opens is a `web.goto`, and every page that arrives at an address is a
@@ -20,15 +20,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
-from alyvix import web
 from alyvix.web.actions import url_key
-from alyvix.web.user_actions import Shot, UserAction, UserActions, capture_context
+from alyvix.web.user_actions import Shot, UserAction
 
 _LOG = logging.getLogger(__name__)
 
-# How long the thread of a recording lets the events of the browser come in before it looks
-# whether the host asked to stop.
-_SLICE_MS: Final = 50.0
 _PNG_SIGNATURE: Final = b"\x89PNG\r\n\x1a\n"
 # The name of the parameter that a node reads in place of a text that its field hides.
 _HIDDEN_TEXT: Final = "password"
@@ -70,33 +66,6 @@ class Recording:
     @property
     def stop_requested(self) -> bool:
         return self._stop.is_set()
-
-
-class Recorder:
-    """Records in one browser session, one recording after the other. It lives on the thread
-    of the session; it does not close the session."""
-
-    def __init__(self, session: web.WebSession, emit: Emit) -> None:
-        self._session = session
-        self._nodes = RecordedNodes(emit)
-        self._actions = UserActions(session, self._nodes.take)
-
-    def record(self, recording: Recording) -> str:
-        """Record until the host or the user ends it. Gives the reason of the end: `stopped`
-        or `left`.
-
-        Raises `WebFailure` when the browser cannot start."""
-        actions = self._actions
-        self._session.start()
-        self._nodes.begin(recording.folder, capture_context(self._session))
-        actions.pictures = recording.screenshots
-        actions.start(recording.url, wait_for_user=recording.wait_for_user)
-        try:
-            while not recording.stop_requested and actions.wait(_SLICE_MS):
-                pass
-        finally:
-            actions.stop()
-        return "left" if actions.left and not recording.stop_requested else "stopped"
 
 
 class RecordedNodes:
