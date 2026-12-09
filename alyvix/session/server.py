@@ -344,6 +344,7 @@ class Server:
                 archive.remove(testcase.REQUIREMENTS_ENTRY)
             if wanted is not None:
                 pictures.rewrite(case, wanted)
+            pictures.cut_templates(case)
             testcase.save(case, Path(params["path"]))
         except FileNotFoundError:
             raise _Refusal("file_not_found", "The folder of the file does not exist.") from None

@@ -7,12 +7,15 @@ import io
 import json
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import pytest
+from flows import node
 from specs import FIXTURES, load_json, node_descriptors
 
 from alyvix import testcase
-from alyvix._native import FORMAT_VERSION, Archive, ArchiveError
+from alyvix._native import FORMAT_VERSION, Archive, ArchiveError, Picture
+from alyvix.testcase import pictures
 from alyvix.testcase.migrations import (
     FORMAT_MIGRATIONS,
     NODE_MIGRATIONS,
@@ -229,3 +232,71 @@ def test_nodes_are_brought_to_the_newest_version_of_their_type() -> None:
 def test_every_descriptor_version_has_its_migration_chain() -> None:
     for node_type, descriptor in node_descriptors().items():
         assert descriptor["version"] == len(NODE_MIGRATIONS.get(node_type, ())) + 1, node_type
+
+
+def _image(component: str, template: str, x: int, y: int) -> dict[str, Any]:
+    return {
+        "id": component,
+        "type": "image",
+        "rect": {"x": x, "y": y, "width": 8, "height": 6},
+        "image": {"template": template, "threshold": 0.9, "colors": True},
+    }
+
+
+def test_the_templates_are_cut_from_the_definition_screenshot_of_their_node() -> None:
+    case = testcase.load(ARCHIVES / "portal_login.alyvix")
+    whole = pictures.read(case, "s0")
+    assert whole is not None
+    drawn = node(
+        "find",
+        "vision.object",
+        screenshot_id="s0",
+        config={
+            "components": [
+                _image("c1", "find_c1.png", 10, 20),
+                # Not whole on the picture: nothing is cut for it.
+                _image("c2", "find_c2.png", whole.width - 4, 0),
+                # A name that is not a file name of the templates is never written, and the
+                # test case is saved all the same.
+                _image("c3", "../find_c3.png", 0, 0),
+                _image("c4", "find:c4.png", 0, 0),
+            ]
+        },
+    )
+    by_hand = node(
+        "other", "vision.object", config={"components": [_image("c1", "hand.png", 0, 0)]}
+    )
+    lost = node(
+        "lost",
+        "vision.object",
+        screenshot_id="gone",
+        config={"components": [_image("c1", "lost.png", 0, 0)]},
+    )
+    logic: Any = case.logic
+    logic["graphs"]["main"]["nodes"] += [drawn, by_hand]
+    logic["functions"]["look"] = {"nodes": [lost], "edges": []}
+    before = set(case.archive.paths())
+    kept = ("find_c2.png", "hand.png", "lost.png")
+    for name in (*kept, "nobody.png"):
+        case.archive.insert(testcase.TEMPLATE_FOLDER + name, b"kept")
+
+    pictures.cut_templates(case)
+
+    # A template that no component names goes away; nothing else of the archive does.
+    assert case.templates == {"find_c1.png", *kept}
+    assert set(case.archive.paths()) - before == {
+        testcase.TEMPLATE_FOLDER + name for name in case.templates
+    }
+    # Without a picture to cut from, a template stays as it is.
+    assert all(case.archive.get(testcase.TEMPLATE_FOLDER + name) == b"kept" for name in kept)
+    cut = Picture.from_png(case.archive.get(testcase.TEMPLATE_FOLDER + "find_c1.png") or b"")
+    row = whole.width * 3
+    assert (cut.width, cut.height) == (8, 6)
+    assert cut.pixels == b"".join(
+        whole.pixels[(20 + line) * row + 30 : (20 + line) * row + 54] for line in range(6)
+    )
+
+    # The same box of the same picture gives the same file: a save changes nothing.
+    first = case.archive.to_bytes()
+    pictures.cut_templates(case)
+    assert case.archive.to_bytes() == first

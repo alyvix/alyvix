@@ -195,6 +195,20 @@ sequenceDiagram
 _How a recorded picture gets into the file, and how the host gets a stored one back. Pictures
 never travel inside a message: only paths of the session folder do._
 
+**Templates.** The template of an image component of a `vision.object` is a part of the
+definition screenshot of its node, and `save` cuts it. The host sends no template: it gives the
+component a box (`rect`) and a file name (`image.template`, a plain name such as `n7_c1.png`).
+
+- For every image component of a node whose screenshot the file has, the box is written without
+  loss as `assets/templates/<image.template>`. The template follows the box and the picture: a
+  moved box, or a new picture under the same `screenshot_id`, gives a new template at the next
+  `save`.
+- A component of a node without a screenshot in the file, or with a box that is not whole on
+  its picture, keeps the template that the file has under that name (a test case that was made
+  without an editor). When the file has none, `validate` of the loaded test case and a run say
+  `template_missing`.
+- A template that no image component names is removed from the file.
+
 `load` of a report file answers with `kind: "report"`, the manifest of the report and the test
 case that ran, as the report keeps it. A report is only looked at: the test case that the runtime
 keeps does not change. `load` answers only with documents that follow their schema; a file with

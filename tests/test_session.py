@@ -437,6 +437,23 @@ def test_a_screenshot_of_the_loaded_test_case_is_given_as_a_picture(
     for entry in ("assets/screenshots/index.json", "assets/screenshots/definition.axs"):
         assert written.get(entry) == original.get(entry)
 
+    # An image component that is drawn on that picture gets its template with the save.
+    drawn = {
+        "id": "c1",
+        "type": "image",
+        "rect": {"x": 10, "y": 20, "width": 8, "height": 6},
+        "image": {"template": "find_c1.png", "threshold": 0.9, "colors": True},
+    }
+    find = node("find", "vision.object", screenshot_id="s0", config={"components": [drawn]})
+    loaded["testcase"]["graphs"]["main"]["nodes"].append(find)
+    file = {"path": str(path), "testcase": loaded["testcase"], "layout": loaded["layout"]}
+    host.call("save", {**file, "code": {}})
+    template = testcase.load(path).archive.get(testcase.TEMPLATE_FOLDER + "find_c1.png")
+    cut = Picture.from_png(template or b"")
+    assert (cut.width, cut.height) == (8, 6)
+    problems = host.call("validate")["problems"]
+    assert "template_missing" not in [problem["code"] for problem in problems]
+
     # The pictures that the session wrote go away with it.
     host.call("shutdown")
     assert host.ended() == 0

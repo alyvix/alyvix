@@ -9,15 +9,23 @@ that folder says where it is and how it was captured.
 import logging
 import struct
 import zlib
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
-from alyvix._native import Picture, Store, StoreError, StoreWriter
-from alyvix.testcase import SCREENSHOTS_ENTRY, Testcase, put_document
+from alyvix._native import ArchiveError, Picture, Store, StoreError, StoreWriter
+from alyvix.testcase import (
+    SCREENSHOTS_ENTRY,
+    TEMPLATE_FOLDER,
+    Testcase,
+    put_document,
+    templates_of,
+)
 from alyvix.testcase.migrations import JsonObject, JsonValue
 
 FOLDER: Final = "assets/screenshots/"
+
+_VISION_OBJECT: Final = "vision.object"
 
 _LOG: Final = logging.getLogger(__name__)
 _STORE_SUFFIX: Final = ".axs"
@@ -86,6 +94,90 @@ def rewrite(case: Testcase, wanted: Mapping[str, Captured | None]) -> None:
         )
     else:
         archive.remove(SCREENSHOTS_ENTRY)
+
+
+def cut_templates(case: Testcase) -> None:
+    """Make the templates of the archive of `case` the ones that the image components of its
+    vision objects name.
+
+    A component of a node that has a definition screenshot gets the box of the component, cut
+    from that picture without loss: the template follows the box and the picture. A component
+    of a node without a picture, or with a box that is not on its picture, keeps the template
+    that the archive has. A template that no component names is removed.
+    """
+    archive = case.archive
+    named: set[str] = set()
+    # The test case follows its schema: `save` lets no other in.
+    logic: Any = case.logic
+    for body in (*logic["graphs"].values(), *logic["functions"].values()):
+        for node in body["nodes"]:
+            boxes = dict(_image_boxes(node)) if node["type"] == _VISION_OBJECT else {}
+            named.update(boxes)
+            picture = _definition_of(case, node) if boxes else None
+            if picture is None:
+                continue
+            for name, rect in boxes.items():
+                cut = _cut(picture, rect) if "/" not in name else None
+                if cut is None:
+                    continue
+                try:
+                    archive.insert(TEMPLATE_FOLDER + name, png_of(cut))
+                except ArchiveError:
+                    # Not a file name of an archive: the validation says that it is missing.
+                    _LOG.warning("the template of a component of %s has no usable name", node["id"])
+    for name in templates_of(archive) - named:
+        archive.remove(TEMPLATE_FOLDER + name)
+
+
+def _image_boxes(node: Mapping[str, Any]) -> Iterator[tuple[str, object]]:
+    """The template name and the box of every image component of a vision object."""
+    # The config may not follow its schema: the validation says so, the save goes on.
+    config = node.get("config")
+    components = config.get("components") if isinstance(config, dict) else None
+    for component in components if isinstance(components, list) else []:
+        image = component.get("image") if isinstance(component, dict) else None
+        name = image.get("template") if isinstance(image, dict) else None
+        if isinstance(name, str):
+            yield name, component.get("rect")
+
+
+def _definition_of(case: Testcase, node: Mapping[str, Any]) -> Picture | None:
+    """The definition screenshot of a node; None when the archive does not have it whole."""
+    name = node.get("screenshot_id")
+    if not isinstance(name, str):
+        return None
+    try:
+        return read(case, name)
+    except StoreError:
+        _LOG.warning("the screenshot %s cannot be read: no template is cut from it", name)
+        return None
+
+
+def _cut(picture: Picture, rect: object) -> Picture | None:
+    """The part of a picture in a box; None for a box that is not whole on the picture."""
+    if not isinstance(rect, dict):
+        return None
+    x, y, width, height = (rect.get(side) for side in ("x", "y", "width", "height"))
+    if not (
+        isinstance(x, int)
+        and isinstance(y, int)
+        and isinstance(width, int)
+        and isinstance(height, int)
+        and x >= 0
+        and y >= 0
+        and width > 0
+        and height > 0
+        and x + width <= picture.width
+        and y + height <= picture.height
+    ):
+        return None
+    pixels = picture.pixels
+    stride = picture.width * 3
+    rows = (
+        pixels[(y + row) * stride + x * 3 : (y + row) * stride + (x + width) * 3]
+        for row in range(height)
+    )
+    return Picture(width, height, b"".join(rows))
 
 
 def read(case: Testcase, screenshot_id: str) -> Picture | None:

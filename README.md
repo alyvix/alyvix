@@ -874,7 +874,9 @@ watches the current page until it finds what it looks for, and fails with `visio
 at the time limit of the node; with an `image` input it looks once. The
 templates of a test case are its assets (`assets/templates/<name>` in the archive): a template is
 never read from another path of the machine, and `alyvix validate` refuses a `vision.object`
-whose template is not in the archive. The meaning of a text (`read`, `check` against a pattern,
+whose template is not in the archive. A `save` of a session cuts the template of each image
+component from the definition screenshot of its node (`pictures.cut_templates`), so an editor
+sends boxes and no pictures. The meaning of a text (`read`, `check` against a pattern,
 `extract` of a number, a date, a time or the first group of a pattern) is the Python code of
 Alyvix 4, moved to `alyvix.ocr` with its oddities and a comment on each. No message for the user
 names OpenCV, Tesseract or the native code: a failure of the kernels is a `vision_failed` with a

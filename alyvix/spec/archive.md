@@ -43,7 +43,7 @@ folder an archive is unpacked into.
 | `code/lib/<name>.py` | no | Modules shared by the code nodes |
 | `assets/screenshots/index.json` | no | Which screenshot belongs to which node |
 | `assets/screenshots/<name>.axs` | no | Screenshot stores, see `imgstore.md` |
-| `assets/templates/<name>.png` | no | Templates of the vision nodes |
+| `assets/templates/<name>.png` | no | Templates of the vision nodes: the box of an image component, cut without loss from the definition screenshot of its node when the test case is saved through a session (`session-protocol.md`, "Templates") |
 | `assets/files/<name>` | no | Files used by upload nodes |
 
 **Report**
