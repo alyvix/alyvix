@@ -289,7 +289,7 @@ def test_parameters_that_break_their_schema_are_refused_with_the_place(host: Hos
 def test_an_error_of_the_program_gives_a_safe_message(
     host: Host, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    def broken(_document: object, _code: object, _templates: object) -> list[flow.Issue]:
+    def broken(*_what_to_check: object) -> list[flow.Issue]:
         raise RuntimeError("secret detail of the program")
 
     host.initialize()
@@ -478,6 +478,40 @@ def test_save_without_a_loaded_test_case_makes_a_new_file(host: Host, tmp_path: 
             "code": {},
         },
     ) == (-32000, "file_not_found", "The folder of the file does not exist.")
+
+
+def test_the_list_of_packages_goes_with_load_save_and_validate(host: Host, tmp_path: Path) -> None:
+    host.initialize()
+    path = tmp_path / "packages.alyvix"
+    sent: Message = {
+        "path": str(path),
+        "testcase": hello(),
+        "layout": {"format": 1, "graphs": {}, "functions": {}},
+        "code": {},
+    }
+    host.call("save", {**sent, "requirements": "requests==2.32.3\n"})
+    assert host.call("load", {"path": str(path)})["requirements"] == "requests==2.32.3\n"
+    # A host that says nothing about the list keeps it; an empty list takes it out of the file.
+    host.call("save", sent)
+    assert testcase.load(path).requirements == "requests==2.32.3\n"
+    host.call("save", {**sent, "requirements": "\n"})
+    assert "requirements" not in host.call("load", {"path": str(path)})
+    # A line that is not one package with one exact version is a problem of the test case.
+    host.call("save", {**sent, "requirements": "requests>=2\n"})
+    assert [problem["code"] for problem in host.call("validate")["problems"]] == [
+        "requirements_invalid"
+    ]
+    asked = {"testcase": hello(), "requirements": "--index-url https://example.org\n"}
+    assert host.call("validate", asked)["problems"] == [
+        {
+            "severity": "error",
+            "code": "requirements_invalid",
+            "message": "Line 1 of the list of packages cannot be used: a line names one "
+            "package, once, with one exact version, like name==1.2.3.",
+        }
+    ]
+    asked["requirements"] = "requests==2.32.3"
+    assert host.call("validate", asked)["problems"] == []
 
 
 def test_validate_checks_the_loaded_test_case_or_the_one_it_gets(host: Host) -> None:

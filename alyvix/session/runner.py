@@ -41,7 +41,7 @@ from typing import Any, Final, Literal, cast
 from uuid import UUID
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
-from alyvix import flow, nodes, perf, report, spec, web
+from alyvix import flow, nodes, packages, perf, report, spec, web
 from alyvix._native import Archive, Picture, StoreError, StoreWriter
 from alyvix.flow.code import running
 from alyvix.flow.values import MASK
@@ -49,7 +49,7 @@ from alyvix.nodes.code import CodeFiles
 from alyvix.report import new_run_id
 from alyvix.session.code_debug import CodeBreakpoints, Moment
 from alyvix.session.live import LiveBrowser
-from alyvix.testcase import CODE_FILE, TEMPLATE_FOLDER, Testcase
+from alyvix.testcase import CODE_FILE, TEMPLATE_FOLDER, Testcase, pinned
 
 __all__ = [
     "CAPABILITIES",
@@ -97,8 +97,8 @@ class RunRefused(Exception):
 
     def __init__(self, code: str, message: str, problems: Sequence[flow.Issue] = ()) -> None:
         super().__init__(message)
-        # testcase_invalid, capability_missing, arguments_invalid, file_not_found or
-        # file_not_readable.
+        # testcase_invalid, capability_missing, packages_missing, packages_changed,
+        # arguments_invalid, file_not_found or file_not_readable.
         self.code = code
         self.message = message
         self.problems = tuple(problems)
@@ -162,7 +162,8 @@ class Run:
         """`emit` gets the events of the run when they happen: `run.started` first, then
         those of the recorder. Raises `RunRefused`."""
         code = case.code
-        problems = flow.check(case.logic, code, case.templates)
+        requirements = case.requirements
+        problems = flow.check(case.logic, code, case.templates, requirements)
         if problems:
             raise RunRefused(
                 "testcase_invalid", "The test case has problems and cannot run.", problems
@@ -174,6 +175,20 @@ class Run:
             raise RunRefused(
                 "capability_missing",
                 f"This machine cannot give what the test case needs: {', '.join(missing)}.",
+            )
+        wanted = pinned(requirements)[0]
+        extra = packages.folder(wanted) if wanted else None
+        if extra is not None and not extra.is_dir():
+            raise RunRefused(
+                "packages_missing",
+                "The Python packages that the code of the test case asks for are not "
+                "installed on this machine.",
+            )
+        if extra is not None and packages.loaded_from_another(extra):
+            raise RunRefused(
+                "packages_changed",
+                "The Python packages of the test case changed after its code ran. Start "
+                "Alyvix again to use the new ones.",
             )
         self.run_id = run_id
         self._needs_browser = "browser" in needed
@@ -228,7 +243,10 @@ class Run:
                     "file_not_readable", "The code of the test case could not be written."
                 ) from None
         self._code = CodeFiles(
-            code, declared_from_code=settings["measures"]["declared_from_code"], folder=folder
+            code,
+            declared_from_code=settings["measures"]["declared_from_code"],
+            folder=folder,
+            packages=extra,
         )
         self._code_lines = (
             None if folder is None else CodeBreakpoints(self._code_stop, self._off_the_clocks)

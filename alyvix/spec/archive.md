@@ -180,6 +180,12 @@ last line alone._
 | `requirements.txt`, everything under `code/` | The text as UTF-8 without a byte order mark, with every `CR LF` and every single `CR` replaced by `LF` |
 | Every other covered entry | Its bytes as they are |
 
+**`requirements.txt`.** Each line names one package of the package index with one exact
+version, `name==1.2.3`, and each package once. An empty line and a comment (`#` to the end
+of the line) ask for nothing. Nothing else is allowed: no option, no address, no folder, no
+range of versions, no extra, no marker. A file with another line is not refused as an
+archive: it is a problem of the test case (`requirements_invalid`), which then does not run.
+
 So the formatting of a JSON file, the order of its members and the line ends of a Python file do
 not change a hash, while a file under `assets/files/` is hashed exactly as it is, also when it is
 JSON or text.

@@ -18,7 +18,8 @@ component has the settings of its type, every sub its region, a text its pattern
 one). With the code files, `check` also checks that each
 code node has its file, that the file can be read, and that the pins of a `code.python` node
 are those of the signature of its function; with the names of the templates, that every image
-component of a vision object has its template.
+component of a vision object has its template; with the text of `requirements.txt`, that
+each of its lines is a package with one exact version.
 
 Not checked here, and so a failure at run time: `flow.break_loop` outside a loop, and an output
 read before its node ran.
@@ -41,6 +42,7 @@ from alyvix.flow.pins import (
     pins_of,
 )
 from alyvix.flow.values import TEMPLATE_NAME, TypeMismatch, convert
+from alyvix.testcase import pinned
 
 EVENT_GRAPHS: Final = ("main", "fail", "exit")
 _CALL: Final = "flow.call_function"
@@ -68,12 +70,14 @@ def check(
     document: object,
     code: Mapping[str, str] | None = None,
     templates: Collection[str] | None = None,
+    requirements: str | None = None,
 ) -> list[Issue]:
     """Every problem of a `testcase.json` document: those of its schema, or, when it follows
     the schema, those of its graphs. `code` holds the code files by their path in the archive
     (`code/n7.py`); without it the code nodes are not compared with their files. `templates`
     are the file names in `assets/templates/`; without them the templates are not looked
-    for."""
+    for. `requirements` is the text of `requirements.txt`; without it the packages are not
+    looked at."""
     places = dict.fromkeys(
         "/".join(str(step) for step in error.absolute_path) or "the whole document"
         for error in spec.validator_for("testcase.schema.json").iter_errors(document)
@@ -92,6 +96,15 @@ def check(
         issues += _code(testcase, code)
     if templates is not None:
         issues += _templates(testcase, templates)
+    if requirements is not None:
+        issues += [
+            Issue(
+                "requirements_invalid",
+                f"Line {line} of the list of packages cannot be used: a line names one "
+                "package, once, with one exact version, like name==1.2.3.",
+            )
+            for line in pinned(requirements)[1]
+        ]
     return issues
 
 

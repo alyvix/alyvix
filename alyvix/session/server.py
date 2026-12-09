@@ -334,9 +334,14 @@ class Server:
         case = testcase.Testcase(archive, params["testcase"], params["layout"])
         screenshots: Sequence[_Json] | None = params.get("screenshots")
         wanted = None if screenshots is None else self._wanted_pictures(screenshots)
+        requirements: str | None = params.get("requirements")
         try:
             for entry, text in code.items():
                 archive.insert(entry, text.encode())
+            if requirements is not None and requirements.strip():
+                archive.insert(testcase.REQUIREMENTS_ENTRY, requirements.encode())
+            elif requirements is not None:
+                archive.remove(testcase.REQUIREMENTS_ENTRY)
             if wanted is not None:
                 pictures.rewrite(case, wanted)
             testcase.save(case, Path(params["path"]))
@@ -358,14 +363,16 @@ class Server:
         code: Mapping[str, str] | None = params.get("code")
         # The templates are in the archive only: a document of the host is checked without.
         templates: frozenset[str] | None = None
+        requirements: str | None = params.get("requirements")
         if document is None:
             case = self._loaded()
             document, code, templates = case.logic, case.code, case.templates
+            requirements = case.requirements
         # The document follows its schema: `load`, `save` and the parameters of this command
         # let no other in.
         logic = cast("Mapping[str, Any]", document)
         return {
-            "problems": _problems(flow.check(document, code, templates)),
+            "problems": _problems(flow.check(document, code, templates, requirements)),
             "required_capabilities": flow.capabilities(logic, spec.descriptors()),
             "declared_measures": [] if code is None else flow.declared_measures(logic, code),
             "code_pins": [] if code is None else flow.code_pins(logic, code),
@@ -800,6 +807,9 @@ def _content(
     """The answer to `load`. `prefix` is where the entries of the test case are in the archive."""
     manifest = _document(archive, _MANIFEST)
     code = _code_files(archive, prefix)
+    listed = archive.get(prefix + testcase.REQUIREMENTS_ENTRY)
+    requirements = None if listed is None else listed.decode(errors="replace")
+    templates = testcase.templates_of(archive, prefix)
     result: _Json = {
         "kind": kind,
         "manifest": manifest,
@@ -807,8 +817,10 @@ def _content(
         # A test case without a layout has no node placed yet.
         "layout": layout or {"format": manifest["format"], "graphs": {}, "functions": {}},
         "code": code,
-        "problems": _problems(flow.check(logic, code, testcase.templates_of(archive, prefix))),
+        "problems": _problems(flow.check(logic, code, templates, requirements)),
     }
+    if requirements is not None:
+        result["requirements"] = requirements
     if archive.get(prefix + _SCREENSHOTS) is not None:
         result["screenshots"] = _document(archive, prefix + _SCREENSHOTS)
     # A host gets only documents that follow their schema: it could not show the others.

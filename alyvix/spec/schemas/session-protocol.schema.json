@@ -311,6 +311,10 @@
         "layout": { "$ref": "layout.schema.json" },
         "screenshots": { "$ref": "screenshots-index.schema.json" },
         "code": { "$ref": "#/$defs/codeFiles" },
+        "requirements": {
+          "description": "The text of requirements.txt. Missing when the file has none.",
+          "type": "string"
+        },
         "problems": { "type": "array", "items": { "$ref": "#/$defs/problem" } }
       },
       "required": ["kind", "manifest", "testcase", "layout", "code", "problems"],
@@ -324,6 +328,11 @@
         "testcase": { "$ref": "testcase.schema.json" },
         "layout": { "$ref": "layout.schema.json" },
         "code": { "$ref": "#/$defs/codeFiles" },
+        "requirements": {
+          "description": "The text of requirements.txt. Missing: the file keeps the one it has. Empty: the file gets none.",
+          "type": "string",
+          "maxLength": 65536
+        },
         "new_identity": {
           "description": "True for \"save as new test case\": the file gets a new testcase_id and keeps the screenshots and assets of the loaded test case.",
           "type": "boolean"
@@ -383,10 +392,15 @@
       "type": "object",
       "properties": {
         "testcase": { "$ref": "testcase.schema.json" },
-        "code": { "$ref": "#/$defs/codeFiles" }
+        "code": { "$ref": "#/$defs/codeFiles" },
+        "requirements": {
+          "description": "The text of requirements.txt, checked with the test case.",
+          "type": "string",
+          "maxLength": 65536
+        }
       },
       "additionalProperties": false,
-      "dependentRequired": { "code": ["testcase"] }
+      "dependentRequired": { "code": ["testcase"], "requirements": ["testcase"] }
     },
     "result:validate": {
       "type": "object",

@@ -139,6 +139,23 @@ and its identifier. With `new_identity` the file is a copy with a new identifier
 the test case is one that the host made from nothing: the file gets a new identifier and takes
 no entry of the loaded test case.
 
+**Python packages of the code.** `requirements` is the text of `requirements.txt`, the list
+of the extra packages that the code nodes import (`archive.md` says how a line is written).
+`load` gives it when the file has one. `save` with `requirements` writes it, or takes it out
+of the file when the text is empty; without `requirements` the file keeps what it has.
+`validate` checks the text that it gets with a test case, or the one of the loaded test
+case: a line that cannot be used is the problem `requirements_invalid`.
+
+A run installs nothing. The packages of a list are installed by a command of their own,
+`alyvix packages install FILE`, which a host starts as a process after it asked its user.
+They go into a folder of the per-user data folder of Alyvix that is named by a hash of the
+list and of the interpreter, so a list that changed never finds the packages of the old
+one. `run` and `debug` are refused with `packages_missing` when that folder is not there.
+While the code of a node runs the folder is the last entry of the import path: a package
+of the list cannot take the place of a module of the runtime or of Python. The modules
+that the code imported from there stay loaded in the process, so after the list changed
+the next run is refused with `packages_changed` until the host starts the runtime again.
+
 **Definition screenshots.** A node names its picture with `screenshot_id`. The pictures are in
 the file, not in the JSON that the host holds, so they travel as files of the session folder: a
 folder that the runtime makes for the session and removes when the session ends.
@@ -476,6 +493,8 @@ schema). Every other error has the code -32000 and a stable name in `data.code`:
 | `format_too_new` | The file was written by a newer version; the message names it |
 | `testcase_invalid` | The test case has errors; `data.problems` lists them |
 | `capability_missing` | The test case needs something this process cannot give |
+| `packages_missing` | The packages that `requirements.txt` of the test case names are not installed |
+| `packages_changed` | The process has loaded packages of an older `requirements.txt` of the test case: it must be started again |
 | `not_found` | A node, pin, variable, screenshot or file named by the command does not exist, or a pin has no value |
 | `locator_invalid` | `inspect.test_locator` got a locator that the browser cannot read |
 | `browser_not_ready` | The browser did not answer a command of the inspector in time, or could not start |

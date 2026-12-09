@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from typing import Final
 
 from alyvix import __version__
-from alyvix.cli import browsers, report, run, session, validate
+from alyvix.cli import browsers, packages, report, run, session, validate
 
 _LOG: Final = logging.getLogger(__name__)
 # The exit code when the program itself fails: "unknown" for a monitoring check.
@@ -28,7 +28,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--version", action="version", version=f"alyvix {__version__}")
     commands = parser.add_subparsers(dest="command", title="commands")
-    for command in (run, validate, report, session, browsers):
+    for command in (run, validate, report, session, browsers, packages):
         command.register(commands)
     arguments = parser.parse_args(argv)
     if arguments.command is None:

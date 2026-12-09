@@ -1028,6 +1028,7 @@ another-venv/Scripts/python -m pip install dist/alyvix_alpha-*.whl
 alyvix --version
 python -m alyvix --version      # the same command
 alyvix browsers install         # the browser binaries: chromium, or the names that follow
+alyvix packages install login.alyvix    # the Python packages that its code asks for
 alyvix run login.alyvix -p base_url=https://example.com    # runs it and prints its measures
 alyvix validate login.alyvix    # the problems of a test case file, and what it needs to run
 alyvix report show login_20261203_092000_000_UTC+0100.report.alyvix   # summary of a report
@@ -1246,6 +1247,8 @@ main module and has no data pins.
   not fail the node.
 - The modules of `code/lib/` can be imported while the node runs; they are forgotten when it
   ends, so two runs in one session never see each other's code.
+- The code can import the extra packages that `requirements.txt` of the test case names,
+  once they are installed (see "Extra packages" below).
 
 ```mermaid
 sequenceDiagram
@@ -1275,6 +1278,55 @@ each node and closes the ones that are left open when the node ends.*
 
 The functions of `alyvix.cv` work in the same way (see "Vision nodes" above). Not there yet:
 `web.raw_page()` (the page object of the browser library).
+
+#### Extra packages
+
+A test case names the Python packages that its code needs in `requirements.txt`: one
+package on a line, with one exact version (`requests==2.32.3`). `alyvix validate` and the
+editor show a line that is written in another way as a problem.
+
+```mermaid
+flowchart TD
+    FILE["requirements.txt of the test case"]
+    PINNED["testcase.pinned: name==version of each line"]
+    INSTALL["packages.install, from alyvix packages install FILE"]
+    PIP["pip of this environment, a process of its own"]
+    FOLDER["data folder of Alyvix: packages/hash of the list"]
+    RUN["session.Run"]
+    CODE["CodeFiles.importable: the code of a node"]
+    FILE -->|"its lines"| PINNED
+    PINNED -->|"the list, only when a person asks"| INSTALL
+    INSTALL -->|"starts with --target and --only-binary"| PIP
+    PIP -->|"writes a folder that gets its name when it is whole"| FOLDER
+    PINNED -->|"the list, at the start of a run"| RUN
+    RUN -->|"looks for the folder: packages_missing without it"| FOLDER
+    RUN -->|"gives the folder"| CODE
+    CODE -->|"last entry of the import path while the code runs"| FOLDER
+```
+
+*From the list of a test case to the packages that its code imports. Only the command
+installs; a run only looks for the folder.*
+
+- **A run installs nothing.** `alyvix packages install FILE` installs the list of a test
+  case, with what the packages depend on, into a folder of the per-user data folder of
+  Alyvix. The name of the folder is a hash of the list and of the interpreter: test cases
+  with the same list share it, and a list that changed has another folder. A run of a test
+  case whose folder is missing is refused (`packages_missing`).
+- **What can be asked for.** Only packages of the package index that the settings of `pip`
+  on the machine name, by name and exact version. A line cannot hold an option, an address
+  or a folder, so a test case file cannot send the installer anywhere else. Only built
+  packages (wheels) are taken: nothing of a package runs while it is installed.
+- **The runtime comes first.** The folder is the last entry of the import path, and only
+  while the code of a node runs: a package of the list cannot replace a module of Alyvix,
+  of its own packages or of Python. A package that needs another version of something the
+  runtime has gets the version of the runtime.
+- **One list for a process.** The modules that the code imported stay loaded. When the
+  list of the test case changed after its code ran, the next run in the same session is
+  refused (`packages_changed`) until the session is started again.
+- **Limits.** The packages that the listed ones depend on are not pinned, and no hash of a
+  package file is checked. A package that has only a source distribution cannot be
+  installed. The environment of the runtime needs `pip`, as a virtual environment has it.
+  The folders of lists that no test case uses any more are not removed.
 
 #### A breakpoint in the code
 
@@ -1331,8 +1383,10 @@ alyvix/                    Python package
   __main__.py              python -m alyvix
   _native.pyi              types of the extension module
   cli/                     the alyvix command: --version; a module for each command
-                           (run.py, validate.py, report.py, session.py, browsers.py);
+                           (run.py, validate.py, report.py, session.py, browsers.py,
+                           packages.py);
                            options.py: what every command has
+  packages.py              the extra Python packages of the code: their folder, install
   testcase/                load and save test case files; migrations.py: older formats and nodes;
                            pictures.py: the definition screenshots in the stores of the file
   report/                  write the report file of a run, read one back
@@ -1416,6 +1470,9 @@ The web tests (`tests/test_web_*.py`, also `tests/test_web_code.py` for the call
 against a small server on the same machine (`tests/conftest.py`); they fail when the browser
 binaries are not installed. `tests/test_vision_golden.py` runs the golden corpus through
 `alyvix.cv` and `alyvix.ocr` (see [tools/golden/README.md](tools/golden/README.md)).
+
+`tests/test_packages.py` starts the real installer of packages. It takes them from a folder
+of the test, so it needs no network, and it fails in an environment without `pip`.
 
 The installation test builds the wheel of the source tree (or takes the one in the folder it
 is given), checks that it holds the package with its descriptors, schemas, language file and

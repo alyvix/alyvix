@@ -78,13 +78,20 @@ class CodeFiles:
     """The code files of the test case that runs: a service of the run for its code nodes."""
 
     def __init__(
-        self, files: Mapping[str, str], *, declared_from_code: bool, folder: Path | None = None
+        self,
+        files: Mapping[str, str],
+        *,
+        declared_from_code: bool,
+        folder: Path | None = None,
+        packages: Path | None = None,
     ) -> None:
         """`files` are the entries under `code/` by their path; `declared_from_code` is the
         setting of the test case that reads the measures declared in the code. `folder` is
         where a debug run wrote the files: the compiled code then carries the names of those
-        files, so that the debugger of an IDE finds them."""
+        files, so that the debugger of an IDE finds them. `packages` is the folder of the
+        installed packages that `requirements.txt` asks for."""
         self._files = dict(files)
+        self._packages = None if packages is None else str(packages)
         self._declared_from_code = declared_from_code
         self._folder = folder
         self._loaded: dict[str, _Loaded] = {}
@@ -123,8 +130,9 @@ class CodeFiles:
 
     @contextmanager
     def importable(self) -> Iterator[None]:
-        """`code/lib/` on the import path for the time of the block. Then the modules loaded
-        from there are forgotten."""
+        """`code/lib/` and the packages of the test case on the import path for the time of
+        the block. Then the modules loaded from `code/lib/` are forgotten; those of the
+        packages stay, as a compiled module cannot be loaded twice."""
         library = _Library(
             {
                 path.removeprefix(_LIB).removesuffix(".py"): source
@@ -135,9 +143,13 @@ class CodeFiles:
         )
         # Last: a module of the program or of an installed package keeps its name.
         sys.meta_path.append(library)
+        if self._packages is not None:
+            sys.path.append(self._packages)
         try:
             yield
         finally:
+            if self._packages is not None:
+                sys.path.remove(self._packages)
             sys.meta_path.remove(library)
             for name in library.loaded:
                 sys.modules.pop(name, None)

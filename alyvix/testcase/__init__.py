@@ -28,6 +28,7 @@ __all__ = [
     "Testcase",
     "load",
     "new",
+    "pinned",
     "put_document",
     "put_documents",
     "replace_file",
@@ -41,6 +42,13 @@ LAYOUT_ENTRY = "layout.json"
 CODE_FOLDER = "code/"
 # The code files of a test case: one for a node, and the modules of `code/lib/`.
 CODE_FILE = re.compile(r"code/(lib/)?[A-Za-z0-9_]+\.py")
+# The extra Python packages of the code nodes.
+REQUIREMENTS_ENTRY = "requirements.txt"
+# One line of it: a package of the index with one exact version. Nothing else can be
+# asked for: no option, no address, no folder, no range of versions.
+_PINNED = re.compile(
+    r"([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*==\s*([A-Za-z0-9]+(?:[.!+_-][A-Za-z0-9]+)*)"
+)
 # The pictures that the vision nodes look for, by file name.
 TEMPLATE_FOLDER = "assets/templates/"
 # Which definition screenshot belongs to which node, and how each was captured.
@@ -89,6 +97,12 @@ class Testcase:
         return files
 
     @property
+    def requirements(self) -> str:
+        """The text of `requirements.txt`; empty without that file."""
+        data = self.archive.get(REQUIREMENTS_ENTRY)
+        return "" if data is None else data.decode(errors="replace")
+
+    @property
     def templates(self) -> frozenset[str]:
         """The file names of the templates of the vision nodes (`assets/templates/logo.png`
         is `logo.png`)."""
@@ -111,6 +125,26 @@ class Testcase:
             _LOG.warning("%s does not follow its schema and is not used", SCREENSHOTS_ENTRY)
             return {}
         return {entry["id"]: entry for entry in index["screenshots"]}
+
+
+def pinned(requirements: str) -> tuple[list[str], list[int]]:
+    """The packages that a `requirements.txt` asks for, each as `name==version` with the
+    name as the package index writes it, in the order of the names; and the numbers of
+    the lines that cannot be used. An empty line and a comment (`#`) ask for nothing. A
+    package that is named again is a line that cannot be used."""
+    packages: dict[str, str] = {}
+    wrong: list[int] = []
+    for number, line in enumerate(requirements.splitlines(), start=1):
+        text = line.split("#", 1)[0].strip()
+        if not text:
+            continue
+        match = _PINNED.fullmatch(text)
+        name = "" if match is None else re.sub(r"[-_.]+", "-", match[1]).lower()
+        if match is None or name in packages:
+            wrong.append(number)
+        else:
+            packages[name] = match[2]
+    return [f"{name}=={packages[name]}" for name in sorted(packages)], wrong
 
 
 def templates_of(archive: Archive, prefix: str = "") -> frozenset[str]:
