@@ -535,11 +535,15 @@ class Server:
             )
             return {}
         headless = not params.get("headed", True)
-        # The browser of the loaded test case; without one, the browser of a new test case.
-        settings = web.BrowserSettings(headless=headless)
-        if self._case is not None:
+        # The browser that the host names: the test case it edits may be new, or changed since
+        # it was loaded. Without one, the browser of the loaded test case, or the default one.
+        named: Any = params.get("browser")
+        if named is None and self._case is not None:
             of_case: Any = self._case.logic["settings"]
-            settings = web.BrowserSettings.of_testcase(of_case["browser"], headless=headless)
+            named = of_case["browser"]
+        settings = web.BrowserSettings(headless=headless)
+        if named is not None:
+            settings = web.BrowserSettings.of_testcase(named, headless=headless)
         # Nothing of the browser starts here: it lives on the thread of the recording.
         session = web.WebSession(settings)
         live = LiveBrowser(session, self._event)

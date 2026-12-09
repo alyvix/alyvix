@@ -567,6 +567,10 @@
         "screenshots": {
           "description": "False: no picture is taken for the recorded actions. Missing means true.",
           "type": "boolean"
+        },
+        "browser": {
+          "description": "The browser settings of the test case that the host edits, for a recording in a new browser: the pictures of the recording then have the size that a run of that test case gives. Missing: the settings of the loaded test case, or the default browser of the runtime when none is loaded. A recording in the browser of a run that waits uses that browser as it is.",
+          "$ref": "testcase.schema.json#/$defs/settings/properties/browser"
         }
       },
       "additionalProperties": false

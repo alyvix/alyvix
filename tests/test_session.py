@@ -1586,3 +1586,24 @@ def test_a_picture_of_the_page_is_captured_and_an_object_is_tried_on_it(
     host.until("record.finished")
     assert host.refused("vision.test", live)[1] == "wrong_state"
     assert host.call("vision.test", {**drawn, "config": {"components": [main]}})["found"]
+
+
+def test_a_recording_has_the_browser_that_the_host_names(host: Host, home: str) -> None:
+    host.initialize()
+    browser = {
+        "engine": "chromium",
+        "viewport": {"width": 1000, "height": 700},
+        "device_scale_factor": 1,
+        "locale": "en-US",
+    }
+    start = {"url": home, "headed": False, "screenshots": False}
+    host.call("record.start", {**start, "browser": browser})
+    recorded(host, 2)
+    shot = host.call("capture.screenshot")
+    assert (shot["width"], shot["height"]) == (1000, 700)
+    assert shot["context"]["viewport"] == browser["viewport"]
+    host.call("record.stop")
+    host.until("record.finished")
+    # Settings that no test case can have start no browser.
+    small = {**browser, "viewport": {"width": 0, "height": 700}}
+    assert host.refused("record.start", {**start, "browser": small})[0] == protocol.INVALID_PARAMS

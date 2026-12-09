@@ -417,9 +417,13 @@ sequenceDiagram
 _"Record from here": the run brings the browser to the place, waits there, and the user records in
 the same browser. Nothing of the test case runs while the session is paused or records._
 
-- In `Idle`, `record.start` opens a browser with the settings of the loaded test case (the
-  settings of a new test case when none is loaded) and a window, and goes to `url`. Without
-  `url` the browser starts on an empty page. The browser is closed when the recording ends.
+- In `Idle`, `record.start` opens a browser and a window, and goes to `url`. Without `url` the
+  browser starts on an empty page. The browser is closed when the recording ends. The browser
+  has the settings that the host gives in `browser`: those of the test case it edits
+  (`settings.browser`), which may be new or changed since it was loaded. So a picture of the
+  recording has the size that a run of that test case gives, and a vision object drawn on it is
+  found at run time. Without `browser` the settings are those of the loaded test case, or the
+  default browser of the runtime (1280 by 720 pixels) when none is loaded.
 - In `Paused`, `record.start` records in the browser of the run, as the run left it, and the
   browser stays open afterwards: the session is `Paused` again after `record.finished`, and
   another recording can follow. The ids of the nodes go on from one recording to the next.
