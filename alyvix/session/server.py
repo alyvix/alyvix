@@ -368,6 +368,7 @@ class Server:
             "problems": _problems(flow.check(document, code, templates)),
             "required_capabilities": flow.capabilities(logic, spec.descriptors()),
             "declared_measures": [] if code is None else flow.declared_measures(logic, code),
+            "code_pins": [] if code is None else flow.code_pins(logic, code),
         }
 
     def _start_debug(self, params: _Json) -> _Json:

@@ -3,7 +3,7 @@
 
 """The graph of a test case: its validation, its program, its values and the interpreter."""
 
-from alyvix.flow.code import declared_measures
+from alyvix.flow.code import code_pins, declared_measures
 from alyvix.flow.errors import NodeFailure, NodeTimeout, ProgramError
 from alyvix.flow.interpreter import (
     Implementation,
@@ -50,6 +50,7 @@ __all__ = [
     "Variable",
     "capabilities",
     "check",
+    "code_pins",
     "compile_testcase",
     "convert",
     "declared_measures",

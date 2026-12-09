@@ -410,9 +410,24 @@
             "required": ["graph", "node", "name"],
             "additionalProperties": false
           }
+        },
+        "code_pins": {
+          "description": "The pins of each code.python node whose file can be read, as the signature of its function says them: what the config of the node must repeat. An editor takes them from here when the code changed.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "graph": { "$ref": "common.schema.json#/$defs/identifier" },
+              "node": { "$ref": "common.schema.json#/$defs/identifier" },
+              "inputs": { "type": "array", "items": { "type": "object" } },
+              "outputs": { "type": "array", "items": { "type": "object" } }
+            },
+            "required": ["graph", "node", "inputs", "outputs"],
+            "additionalProperties": false
+          }
         }
       },
-      "required": ["problems", "required_capabilities", "declared_measures"],
+      "required": ["problems", "required_capabilities", "declared_measures", "code_pins"],
       "additionalProperties": false
     },
 
@@ -814,16 +829,6 @@
         "port": { "description": "Loopback port of the debug server.", "type": "integer", "minimum": 1, "maximum": 65535 }
       },
       "required": ["file", "line", "port"],
-      "additionalProperties": false
-    },
-    "event:code.changed": {
-      "description": "A code file was changed in the workspace folder, for example in the IDE of the user.",
-      "type": "object",
-      "properties": {
-        "file": { "type": "string", "pattern": "^code/(lib/)?[A-Za-z0-9_]+\\.py$" },
-        "content": { "type": "string" }
-      },
-      "required": ["file", "content"],
       "additionalProperties": false
     },
     "event:run.finished": {

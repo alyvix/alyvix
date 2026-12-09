@@ -112,7 +112,7 @@ whenever a browser is open: in `Paused` and in `Recording`._
 | `initialize` | Created | Agrees on the protocol version; returns versions and capabilities |
 | `load` | Idle | Opens a test case or a report file and returns its content as JSON |
 | `save` | Idle, Paused, Recording | Writes the test case file from the JSON the host sends |
-| `validate` | any | Full validation of the loaded test case, or of the one sent; lists problems, required capabilities and the measures declared in code |
+| `validate` | any | Full validation of the loaded test case, or of the one sent; lists problems, required capabilities, the measures declared in code and, in `code_pins`, the pins that the file of each `code.python` node has (an editor writes them into the config of the node when the code changed) |
 | `run` | Idle | Starts a run |
 | `debug` | Idle | Starts a run that stops at breakpoints |
 | `pause` | Running | Pauses before the next node |
@@ -252,6 +252,10 @@ _A debug run. Every wait of a run is announced by `paused` and ended by `resumed
   after the first step is the time of the node. An IDE that stays attached is used again by
   the next stop and by the next run, without `debug.attach`. `stop` does not take the code out
   of the IDE: the run ends when the user lets the code go on.
+
+  The workspace folder belongs to the host. Code that the user changes there, in the IDE, is
+  the business of the host: it watches the folder and puts the changes into the test case that
+  it edits. The runtime only writes the folder, at the start of a debug run.
 - **`pause`** makes any run wait before its next node, also one started with `run`. A node that
   runs is not interrupted.
 - **Steps.** `resume` lets the run go on to its end or to its next wait. A step lets it go on
@@ -443,7 +447,6 @@ or by a row of the outline._
 | `screenshot.captured` | A picture was written to the session folder |
 | `paused`, `resumed` | The run stopped at a node, or continues |
 | `debug.attach` | A breakpoint in a code file was reached: the host opens the file in the IDE of the user and attaches it to the given port |
-| `code.changed` | A code file was edited outside, in the workspace folder |
 | `record.action` | One recorded action, as a node |
 | `record.finished` | The recording is over; always the last event of a recording |
 | `inspect.candidates` | The user picked an element in the page |

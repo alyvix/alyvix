@@ -487,6 +487,7 @@ def test_validate_checks_the_loaded_test_case_or_the_one_it_gets(host: Host) -> 
         "problems": [],
         "required_capabilities": ["browser"],
         "declared_measures": [],
+        "code_pins": [],
     }
     edited = document(graph([START, node("say", "util.log")]))
     result = host.call("validate", {"testcase": edited})
@@ -502,11 +503,41 @@ def test_validate_reads_the_code_it_gets(host: Host) -> None:
         "problems": [],
         "required_capabilities": ["browser"],
         "declared_measures": [{"graph": "main", "node": "n1", "name": "login"}],
+        "code_pins": [],
     }
     result = host.call("validate", {"testcase": script, "code": {}})
     assert [problem["code"] for problem in result["problems"]] == ["code_missing"]
     # Without the code, the nodes are not compared with their files.
     assert host.call("validate", {"testcase": script})["problems"] == []
+
+
+def test_validate_gives_the_pins_that_the_code_of_a_node_has(host: Host) -> None:
+    host.initialize()
+    stale = node("n1", "code.python", config={"inputs": [], "outputs": []})
+    logic = document(graph([START, stale], ["start.then -> n1"]))
+    source = (
+        "from alyvix import node\n\n\n@node\n"
+        'def run(ctx, name: str, times: int = 1) -> {"total": float}:\n'
+        '    return {"total": 1.0}\n'
+    )
+    result = host.call("validate", {"testcase": logic, "code": {"code/n1.py": source}})
+    # The config of the node is older than its file: the editor takes the pins from here.
+    assert "code_signature_mismatch" in [problem["code"] for problem in result["problems"]]
+    assert result["code_pins"] == [
+        {
+            "graph": "main",
+            "node": "n1",
+            "inputs": [
+                {"id": "name", "type": "string"},
+                {"id": "times", "type": "integer", "optional": True},
+            ],
+            "outputs": [{"id": "total", "type": "float"}],
+        }
+    ]
+    # A file that cannot be read gives no pins; the problem says why.
+    broken = host.call("validate", {"testcase": logic, "code": {"code/n1.py": "def run(:\n"}})
+    assert broken["code_pins"] == []
+    assert [problem["code"] for problem in broken["problems"]] == ["code_invalid"]
 
 
 # Runs ----------------------------------------------------------------------------------------

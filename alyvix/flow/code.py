@@ -128,6 +128,27 @@ def measures_in(tree: ast.Module, *, script: bool) -> list[Declared]:
     return list(found.values())
 
 
+def code_pins(testcase: Mapping[str, Any], code: Mapping[str, str]) -> list[dict[str, Any]]:
+    """The pins of the `code.python` nodes of a test case that follows its schema, as their
+    files say them and as the config of each node must repeat them: graph, node, inputs,
+    outputs. A file that is missing or cannot be read gives nothing (the validation says
+    why)."""
+    found: list[dict[str, Any]] = []
+    for graph, body in (*testcase["graphs"].items(), *testcase["functions"].items()):
+        for node in body["nodes"]:
+            source = code.get(path_of(node["id"]))
+            if node["type"] != PYTHON or source is None:
+                continue
+            try:
+                read = signature(parse(source, path_of(node["id"]))[0])
+            except CodeInvalid:
+                continue
+            found.append(
+                {"graph": graph, "node": node["id"], "inputs": read.inputs, "outputs": read.outputs}
+            )
+    return found
+
+
 def declared_measures(testcase: Mapping[str, Any], code: Mapping[str, str]) -> list[dict[str, str]]:
     """The measures declared in the code nodes of a test case that follows its schema, as
     `validate` gives them: graph, node, name. Empty when `measures.declared_from_code` is off;
