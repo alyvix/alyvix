@@ -37,8 +37,8 @@
       "pattern": "^(?:(?:boolean|integer|float|string|duration|datetime|image|rect|point|locator|measure|secret|any)|list<(?:boolean|integer|float|string|duration|datetime|image|rect|point|locator|measure|secret|any)>|map<string,(?:boolean|integer|float|string|duration|datetime|image|rect|point|locator|measure|secret|any)>)$"
     },
     "parameterType": {
-      "description": "Types a parameter of the test case can have: the ones that can be typed by a person or sent by a server.",
-      "enum": ["boolean", "integer", "float", "string", "duration", "datetime", "secret"]
+      "description": "Types a parameter of the test case can have: the ones that can be typed by a person or sent by a server. A file is a file that the one who starts the run gives; a node reads it as a string, the path of the copy that the run keeps.",
+      "enum": ["boolean", "integer", "float", "string", "duration", "datetime", "secret", "file"]
     },
     "milliseconds": {
       "type": "number",

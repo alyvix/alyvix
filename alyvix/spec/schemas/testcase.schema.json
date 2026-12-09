@@ -137,7 +137,7 @@
       "additionalProperties": false
     },
     "parameter": {
-      "description": "A typed input of the whole test case. A secret has no default: its value is never in the file.",
+      "description": "A typed input of the whole test case. A secret has no default: its value is never in the file. A file has none either: it is given when the run starts.",
       "type": "object",
       "properties": {
         "name": { "$ref": "common.schema.json#/$defs/identifier" },
@@ -147,7 +147,7 @@
       },
       "required": ["name", "type"],
       "additionalProperties": false,
-      "if": { "properties": { "type": { "const": "secret" } } },
+      "if": { "properties": { "type": { "enum": ["secret", "file"] } } },
       "then": { "properties": { "default": false } }
     },
     "variable": {

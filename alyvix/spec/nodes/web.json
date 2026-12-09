@@ -1120,7 +1120,7 @@
       "id": "web.upload_file",
       "version": 1,
       "title": "Upload file",
-      "description": "Gives a file to a file input: a file of the test case, by its name, or a file that a step of this run wrote.",
+      "description": "Gives a file to a file input: a file of the test case, by its name, the file of a file parameter, or a file that a step of this run wrote.",
       "capabilities": [
         "browser",
         "filesystem"

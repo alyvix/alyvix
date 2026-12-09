@@ -27,6 +27,8 @@ _CANNOT_RUN: Final = 3
 # How long the command waits for the end of a run that it asked to stop.
 _STOP_WAIT_S: Final = 60.0
 _MEASURES: Final = ("node", "group", "function_call", "detail")
+# The parameter types whose value on the command line is taken as it is written.
+_AS_WRITTEN: Final = ("string", "file")
 
 
 class _Refused(Exception):
@@ -42,7 +44,8 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
         action="append",
         default=[],
         metavar="NAME=VALUE",
-        help="The value of a parameter that is not a secret. Can be given more than once.",
+        help="The value of a parameter that is not a secret; for a file parameter, the path "
+        "of the file. Can be given more than once.",
     )
     parser.add_argument(
         "--params-file",
@@ -73,11 +76,12 @@ def _run(arguments: argparse.Namespace) -> int:
     # The document follows its schema: it was checked just above.
     parameters: Any = case.logic["parameters"]
     try:
-        values, secrets = _values(parameters, arguments.param, arguments.params_file)
+        values, secrets, files = _values(parameters, arguments.param, arguments.params_file)
         options = RunOptions(
             testcase_name=file.stem[:100] or "testcase",
             arguments=values,
             secrets=secrets,
+            files=files,
             headed=arguments.headed,
             report_dir=arguments.output_dir or file.resolve().parent,
         )
@@ -128,8 +132,8 @@ def _print_event(event: str, record: Mapping[str, Any]) -> None:
 
 def _values(
     parameters: Sequence[Mapping[str, Any]], given: Sequence[str], file: Path | None
-) -> tuple[dict[str, object], dict[str, str]]:
-    """The values of the parameters, the secret ones apart."""
+) -> tuple[dict[str, object], dict[str, str], dict[str, Path]]:
+    """The values of the parameters; the secret ones and the files apart."""
     types = {item["name"]: item["type"] for item in parameters}
     values: dict[str, object] = _file_values(file) if file is not None else {}
     for text in given:
@@ -141,9 +145,15 @@ def _values(
                 f"The parameter '{name}' is a secret: its value is not written on the command "
                 "line. Put it in the parameters file, or leave it out to be asked for it."
             )
-        values[name] = value if types.get(name, "string") == "string" else _typed(value)
+        values[name] = value if types.get(name, "string") in _AS_WRITTEN else _typed(value)
     secrets: dict[str, str] = {}
+    files: dict[str, Path] = {}
     for name, kind in types.items():
+        if kind == "file" and name in values:
+            path = values.pop(name)
+            if not isinstance(path, str) or not path:
+                raise _Refused(f"The parameter '{name}' is a file: its value must be a path.")
+            files[name] = Path(path)
         if kind != "secret":
             continue
         if name in values:
@@ -153,7 +163,7 @@ def _values(
             secrets[name] = secret
         elif sys.stdin.isatty():
             secrets[name] = getpass.getpass(f"Value of the secret parameter '{name}': ")
-    return values, secrets
+    return values, secrets, files
 
 
 def _file_values(file: Path) -> dict[str, object]:

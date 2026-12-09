@@ -1242,8 +1242,8 @@ def test_a_pdf_of_the_page_is_a_file_of_the_run(browser: WebSession, site: str) 
 NOT_ALLOWED = (
     "failed",
     "file_not_allowed",
-    "The file must be a file of the assets of the test case, by its name, or a file that a "
-    "step of this run wrote.",
+    "The file must be a file of the assets of the test case, by its name, the file of a "
+    "file parameter, or a file that a step of this run wrote.",
 )
 
 

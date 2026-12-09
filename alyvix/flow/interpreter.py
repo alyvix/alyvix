@@ -200,10 +200,13 @@ class Interpreter:
         *,
         arguments: Mapping[str, object] | None = None,
         secrets: Mapping[str, str] | None = None,
+        files: Mapping[str, str] | None = None,
         observer: Observer | None = None,
         services: Mapping[type, object] | None = None,
     ) -> None:
         """`arguments` and `secrets` are the values of the parameters as JSON gives them.
+        `files` are the paths of the files of the file parameters: the test case reads each
+        one as a string.
         `services` are the objects that nodes work with (a recorder of measures, a browser
         session), by their class: `NodeContext.service` gives them to a node.
         Raises `ProgramError` when the arguments do not fit the parameters of the test case."""
@@ -212,7 +215,7 @@ class Interpreter:
         self._implementations = implementations
         self._observer = observer if observer is not None else Observer()
         self._services = dict(services or {})
-        self._parameters = _parameter_values(program, arguments or {}, secrets or {})
+        self._parameters = _parameter_values(program, arguments or {}, secrets or {}, files or {})
         self._variables = _defaults(program.variables)
         self._types: dict[str, _NodeType | None] = {}
         self._certain: dict[tuple[bool, str], dict[str, tuple[str, ...]]] = {}
@@ -856,27 +859,34 @@ def _defaults(variables: Mapping[str, Named]) -> dict[str, object]:
 
 
 def _parameter_values(
-    program: Program, arguments: Mapping[str, object], secrets: Mapping[str, str]
+    program: Program,
+    arguments: Mapping[str, object],
+    secrets: Mapping[str, str],
+    files: Mapping[str, str],
 ) -> dict[str, object]:
-    unknown = sorted((arguments.keys() | secrets.keys()) - program.parameters.keys())
+    unknown = sorted((arguments.keys() | secrets.keys() | files.keys()) - program.parameters.keys())
     if unknown:
         raise ProgramError(
             "unknown_argument", f"The test case has no parameter named {', '.join(unknown)}."
         )
+    # A secret and a file come apart from the other values: each kind has its own way in.
+    ways: dict[str, Mapping[str, object]] = {"secret": secrets, "file": files}
     values: dict[str, object] = {}
     for parameter in program.parameters.values():
-        name, secret = parameter.name, parameter.type == "secret"
-        if name in (arguments if secret else secrets):
+        name, kind = parameter.name, parameter.type
+        given = ways.get(kind, arguments)
+        if kind in ways and name in arguments:
             raise ProgramError(
-                "argument_invalid",
-                f"The parameter '{name}' is a secret and must be given as one."
-                if secret
-                else f"The parameter '{name}' is not a secret.",
+                "argument_invalid", f"The parameter '{name}' is a {kind} and must be given as one."
             )
-        given: Mapping[str, object] = secrets if secret else arguments
+        for other, way in ways.items():
+            if other != kind and name in way:
+                raise ProgramError("argument_invalid", f"The parameter '{name}' is not a {other}.")
         if name in given:
             try:
-                values[name] = convert(given[name], parameter.type, literal=True)
+                # A node reads a file as the path of its copy.
+                wanted = "string" if kind == "file" else kind
+                values[name] = convert(given[name], wanted, literal=True)
             except TypeMismatch as error:
                 raise ProgramError(
                     "argument_invalid", f"The parameter '{name}': {error}."

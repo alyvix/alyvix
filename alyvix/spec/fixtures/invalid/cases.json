@@ -68,6 +68,11 @@
   },
   {
     "schema": "testcase.schema.json#/$defs/parameter",
+    "reason": "a file parameter has a default value: the file is given when the run starts",
+    "document": { "name": "invoice", "type": "file", "default": "invoice.pdf" }
+  },
+  {
+    "schema": "testcase.schema.json#/$defs/parameter",
     "reason": "an image is not a parameter type",
     "document": { "name": "picture", "type": "image" }
   },

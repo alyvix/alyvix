@@ -613,6 +613,70 @@ def test_a_run_takes_arguments_and_secrets(host: Host, tmp_path: Path) -> None:
     assert "not-a-real-password" not in json.dumps(host.events)
 
 
+def test_a_run_gives_a_page_the_file_that_its_starter_gave(
+    host: Host, home: str, tmp_path: Path
+) -> None:
+    given = tmp_path / "notes.txt"
+    given.write_text("from the machine", encoding="utf-8")
+
+    def uploading(file: object) -> Message:
+        return document(
+            graph(
+                [
+                    START,
+                    node("open", "web.goto", inputs={"url": home}),
+                    node(
+                        "give",
+                        "web.upload_file",
+                        inputs={
+                            "locator": {"value": {"strategy": "label", "name": "Document"}},
+                            "file": file,
+                        },
+                    ),
+                    node(
+                        "check",
+                        "web.assert_text",
+                        inputs={
+                            "locator": {"value": {"strategy": "css", "value": "#got"}},
+                            "expected": "notes.txt: from the machine",
+                        },
+                    ),
+                ],
+                ["start.then -> open", "open.then -> give", "give.then -> check"],
+            ),
+            parameters=[{"name": "document", "type": "file"}],
+        )
+
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, uploading({"param": "document"})))})
+    # The file must be given, as a file, and it must be there.
+    assert host.refused("run", RUN) == (-32602, None, "The parameter 'document' has no value.")
+    assert host.refused("run", {**RUN, "arguments": {"document": str(given)}}) == (
+        -32602,
+        None,
+        "The parameter 'document' is a file and must be given as one.",
+    )
+    missing = {"document": str(tmp_path / "missing.txt")}
+    assert host.refused("run", {**RUN, "files": missing})[1:] == (
+        "file_not_found",
+        "The file of the parameter 'document' does not exist.",
+    )
+    files = {"document": str(given)}
+    host.call("run", {**RUN, "files": files, "report_dir": str(tmp_path)})
+    finished = host.until("run.finished")
+    assert finished["exit"] == "ok", host.events
+    # The report names the file, not the place where its starter keeps it.
+    told = report.read(Path(finished["report_path"])).run["arguments"]
+    assert told == {"document": "notes.txt"}
+
+    # The same file, by a path that the test case writes itself, is still refused.
+    host.events.clear()
+    host.call("load", {"path": str(saved(tmp_path, uploading(str(given)), "written.alyvix"))})
+    host.call("run", {**RUN, "files": files})
+    finished = host.until("run.finished")
+    assert (finished["exit"], finished["error_code"]) == ("failed", "file_not_allowed")
+
+
 def test_a_test_case_with_problems_does_not_run(host: Host, tmp_path: Path) -> None:
     host.initialize()
     assert host.refused("run", RUN)[1:] == ("not_found", "No test case is loaded.")
@@ -702,7 +766,14 @@ def test_a_stream_that_breaks_during_a_run_stops_the_run(host: Host, tmp_path: P
 
 class _Page(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
-        body = b'<!doctype html><title>Home</title><h1>Welcome</h1><input aria-label="Name">'
+        body = (
+            b"<!doctype html><title>Home</title><h1>Welcome</h1>"
+            b'<input aria-label="Name"><input type="file" aria-label="Document"><p id="got"></p>'
+            b"<script>document.querySelector('[type=file]').addEventListener('change',"
+            b" async (event) => { const file = event.target.files[0];"
+            b" document.getElementById('got').textContent = file.name + ': ' + await file.text();"
+            b" });</script>"
+        )
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

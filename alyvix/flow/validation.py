@@ -726,7 +726,9 @@ def _indexed(node: Mapping[str, Any], descriptor: Mapping[str, Any]) -> Mapping[
 
 
 def _type_of(items: list[Mapping[str, Any]], name: str) -> str | None:
-    return next((str(item["type"]) for item in items if item["name"] == name), None)
+    """The type that a node reads from a parameter: a file is the path of its copy."""
+    kind = next((str(item["type"]) for item in items if item["name"] == name), None)
+    return "string" if kind == "file" else kind
 
 
 def _is_literal(value: object, kind: str) -> bool:

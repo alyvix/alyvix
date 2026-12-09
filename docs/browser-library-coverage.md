@@ -85,7 +85,8 @@ the browser. The other settings of the context change at any time.
   values of `web.get_cookies` and `web.get_storage`. A storage state is given only as a file.
 - A file that a node reads is a file of the assets of the test case (`assets/files/<name>`, by
   its name) or a file that a step of the run wrote (`web.download`, `web.pdf`,
-  `web.save_storage_state`), by the path the step gave. No other path of the machine, no `..`,
+  `web.save_storage_state`), by the path the step gave, or the file of a file parameter, which
+  the one who starts the run gives. No other path of the machine, no `..`,
   no link that leaves the folder. The files that steps write stay in a folder of the run, which
   goes away when the browser closes.
 - `web.route_from_har` reads only a network log of the assets, and refuses a log whose answers

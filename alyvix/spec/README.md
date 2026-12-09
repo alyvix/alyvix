@@ -114,6 +114,9 @@ The schemas are stricter than a general description, so every reader and writer 
 - **Types are written in one way.** `list<T>` and `map<string,T>` without spaces, one level deep.
 - **A secret parameter has no default.** The value of a secret is never in a file. In a report it
   is the string `***`.
+- **A file parameter has no default.** Its type is `file`, and it is not a type of the type
+  system: the file is given when the run starts, the run keeps a copy, and a node reads the
+  parameter as a `string`, the path of that copy. In a report it is the name of the file.
 - **`inputs` and `config` of a node.** `inputs` are data pins that no edge feeds. `config` holds
   fixed settings that are not pins. This schema checks only their shape; the descriptor of the node
   type says which names and types are allowed.

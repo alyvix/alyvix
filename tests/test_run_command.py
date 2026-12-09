@@ -139,6 +139,30 @@ def test_parameters_come_from_the_command_line_and_from_a_file(
     assert lines(capsys)[0] == ["info", "from", "the", "file", "x4"]
 
 
+def test_a_file_parameter_takes_a_path_and_the_test_case_gets_a_copy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    given = tmp_path / "notes with spaces.txt"
+    given.write_text("from the machine", encoding="utf-8")
+    logic = says({"param": "document"}, parameters=[{"name": "document", "type": "file"}])
+    path = saved(tmp_path, logic)
+    assert main(["run", path, "-p", f"document={given}"]) == 0
+    line = capsys.readouterr().out.splitlines()[0]
+    # The test case reads the path of a copy that the run keeps, not the path it was given.
+    assert line.endswith("notes with spaces.txt") and str(given) not in line
+
+    assert main(["run", path, "-p", f"document={tmp_path / 'missing.txt'}"]) == 3
+    assert capsys.readouterr().err.startswith(
+        "The file of the parameter 'document' does not exist."
+    )
+    values = tmp_path / "values.json"
+    values.write_text(json.dumps({"document": 5}), encoding="utf-8")
+    assert main(["run", path, "--params-file", str(values)]) == 3
+    assert capsys.readouterr().err.startswith(
+        "The parameter 'document' is a file: its value must be a path."
+    )
+
+
 @pytest.mark.parametrize(
     ("arguments", "message"),
     [

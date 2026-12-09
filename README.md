@@ -498,7 +498,11 @@ the table says which node and which function reach it. A few rules hold for all 
   The files that steps write (`web.download`, `web.pdf`, `web.save_storage_state`) are in a
   working folder of the session (`WebSession.new_file`), which goes away when the browser
   closes. A file is a download, then an upload, in the same way on every host. No other path
-  of the machine, no `..` and no link that leaves the folder is taken. A network log of
+  of the machine, no `..` and no link that leaves the folder is taken. A file of the machine
+  comes in through a **file parameter** (type `file`): the one who starts the run gives its
+  path (`files` of the `run` command of a session, `-p NAME=PATH` of `alyvix run`), the run
+  copies it into the same working folder before the first node (`Run._copied_files`), and a
+  node reads the parameter as the path of the copy. The report names the file, not its path. A network log of
   `web.route_from_har` comes only from the assets, and a log whose answers name files outside
   of it is refused.
 - **Secrets.** A secret that a step gives to the browser outside a field (a header, a cookie,
@@ -1010,7 +1014,8 @@ alyvix session --stdio          # the protocol of a host program, on standard in
 lines that the test case writes in its log, and at the end the exit of the run. Its exit code
 is the state of the run, as a monitoring check gives it: 0 ok, 1 warning, 2 critical, 3 failed
 or not able to run. `-p NAME=VALUE` gives a parameter (a text as it is, another type as JSON
-writes it: `5`, `true`, `[1, 2]`); `--params-file FILE` reads the values from a JSON object.
+writes it: `5`, `true`, `[1, 2]`; for a file parameter, the path of the file);
+`--params-file FILE` reads the values from a JSON object.
 The value of a secret parameter is never written on the command line: it comes from the
 parameters file, or the command asks for it at the terminal without showing it. `--headed`
 shows the browser window. Ctrl+C asks the run to stop: the `exit` graph still runs.

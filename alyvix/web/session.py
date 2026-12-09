@@ -731,7 +731,8 @@ class WebSession:
 
     def input_file(self, file: str) -> FilePayload:
         """A file that a step gives to the page: a file of the assets of the test case, by its
-        name, or a file that a step of this run wrote, by the path the step gave. Nothing else
+        name, or a file of the working folder of the session, by its path: one that a step of
+        this run wrote, or the copy of the file of a file parameter. Nothing else
         of the machine: no other absolute path, no `..`, no link that leaves the folder.
 
         Raises `WebFailure`."""
@@ -1123,8 +1124,8 @@ def _private_of_credentials(username: str, password: Secret) -> tuple[str, str]:
 def _not_allowed() -> NodeFailure:
     return WebFailure(
         "file_not_allowed",
-        "The file must be a file of the assets of the test case, by its name, or a file that a "
-        "step of this run wrote.",
+        "The file must be a file of the assets of the test case, by its name, the file of a "
+        "file parameter, or a file that a step of this run wrote.",
     )
 
 

@@ -27,6 +27,7 @@ import io
 import json
 import logging
 import queue
+import shutil
 import tempfile
 import threading
 from collections.abc import Callable, Mapping, Sequence
@@ -72,7 +73,8 @@ class RunRefused(Exception):
 
     def __init__(self, code: str, message: str, problems: Sequence[flow.Issue] = ()) -> None:
         super().__init__(message)
-        # testcase_invalid, capability_missing or arguments_invalid.
+        # testcase_invalid, capability_missing, arguments_invalid, file_not_found or
+        # file_not_readable.
         self.code = code
         self.message = message
         self.problems = tuple(problems)
@@ -87,6 +89,8 @@ class RunOptions:
     # The values of the parameters as JSON gives them; the secret ones apart.
     arguments: Mapping[str, object] = field(default_factory=dict)
     secrets: Mapping[str, str] = field(default_factory=dict)
+    # The files of the file parameters, as paths of this machine. The run works on a copy.
+    files: Mapping[str, Path] = field(default_factory=dict)
     # True: the browser shows its window.
     headed: bool = False
     # Where the report file is written; None: no report file, and so no screenshot and no
@@ -189,6 +193,7 @@ class Run:
                 nodes.builtin(),
                 arguments=options.arguments,
                 secrets=options.secrets,
+                files=self._copied_files(program),
                 observer=self._recorder,
                 services={
                     perf.SpanRecorder: self._recorder,
@@ -198,7 +203,11 @@ class Run:
                     ),
                 },
             )
-        except flow.ProgramError as error:
+        except (flow.ProgramError, RunRefused) as error:
+            # The copies of the files go away with the working folder of the session.
+            self._session.close()
+            if isinstance(error, RunRefused):
+                raise
             raise RunRefused("arguments_invalid", error.message) from None
         mask = self._recorder.mask
         # What the host does in the browser of the run while the run waits; its events and
@@ -208,6 +217,33 @@ class Run:
             emit or (lambda _event, _params: None),
             lambda told: cast("dict[str, Any]", _masked_json(told, mask)),
         )
+
+    def _copied_files(self, program: flow.Program) -> dict[str, str]:
+        """Copy the files of the file parameters into the working folder of the session; the
+        paths of the copies by name. A node may give a file of that folder to a page, and no
+        other file of the machine: so the test case uses the file without reading its path.
+
+        Raises `RunRefused` when a file cannot be copied."""
+        copies: dict[str, str] = {}
+        for name, source in self._options.files.items():
+            parameter = program.parameters.get(name)
+            if parameter is None or parameter.type != "file":
+                # Not a file parameter: the interpreter refuses it with its reason.
+                copies[name] = str(source)
+                continue
+            target = self._session.new_file(source.name)
+            try:
+                shutil.copyfile(source, target)
+            except FileNotFoundError:
+                raise RunRefused(
+                    "file_not_found", f"The file of the parameter '{name}' does not exist."
+                ) from None
+            except OSError:
+                raise RunRefused(
+                    "file_not_readable", f"The file of the parameter '{name}' could not be read."
+                ) from None
+            copies[name] = str(target)
+        return copies
 
     def execute(self) -> Outcome:
         _TECHNICAL_LOG.hide(self._options.secrets)
@@ -365,7 +401,11 @@ class Run:
                 run_id=self.run_id,
                 name=options.testcase_name,
                 trigger=options.trigger,
-                arguments=options.arguments,
+                # A file is told by its name: its path says where the starter keeps it.
+                arguments={
+                    **options.arguments,
+                    **{name: path.name for name, path in options.files.items()},
+                },
                 secrets=options.secrets,
                 browser=browser,
                 folder=options.report_dir,

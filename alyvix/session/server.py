@@ -339,6 +339,7 @@ class Server:
             trigger=params["trigger"],
             arguments=params.get("arguments", {}),
             secrets=params.get("secrets", {}),
+            files={name: Path(path) for name, path in params.get("files", {}).items()},
             headed=params.get("headed", False),
             report_dir=Path(params["report_dir"]) if "report_dir" in params else None,
             store_screenshots=params.get("store_screenshots", True),

@@ -29,6 +29,11 @@ how they are used.
   The runtime sends no requests; the host sends no notifications.
 - Secrets travel only in the `secrets` property of `run` and `debug`. They are never on the command
   line, in the environment or in an event.
+- Files of the machine travel only as paths in the `files` property of `run` and `debug`, one for
+  each file parameter of the test case. The runtime copies each file into the working folder of
+  the run before the first node, and the test case gets the path of the copy: a path that the
+  test case writes itself is refused by the node that reads it (`file_not_allowed`). A host lets
+  the user choose the file; it never takes a path from the test case.
 
 ## A session
 
@@ -338,7 +343,7 @@ schema). Every other error has the code -32000 and a stable name in `data.code`:
 | --- | --- |
 | `protocol_version_not_supported` | `initialize` asked for another protocol version |
 | `wrong_state` | The command is not allowed in the current state |
-| `file_not_found`, `file_not_readable` | `load` or `save` could not use the path |
+| `file_not_found`, `file_not_readable` | `load` or `save` could not use the path, or `run` a file of `files` |
 | `archive_invalid` | The file is not an Alyvix archive, or it is damaged or unsafe |
 | `format_too_new` | The file was written by a newer version; the message names it |
 | `testcase_invalid` | The test case has errors; `data.problems` lists them |

@@ -119,7 +119,7 @@
       "type": "object",
       "properties": {
         "arguments": {
-          "description": "Values of the parameters that are not secrets, by name.",
+          "description": "Values of the parameters that are not secrets and not files, by name.",
           "type": "object",
           "propertyNames": { "$ref": "common.schema.json#/$defs/identifier" }
         },
@@ -128,6 +128,12 @@
           "type": "object",
           "propertyNames": { "$ref": "common.schema.json#/$defs/identifier" },
           "additionalProperties": { "type": "string" }
+        },
+        "files": {
+          "description": "Paths of the files of the file parameters, by name. The runtime copies each file into the working folder of the run before the first node; the test case never reads the path itself.",
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/identifier" },
+          "additionalProperties": { "type": "string", "minLength": 1 }
         },
         "headed": {
           "description": "Show the browser window. Refused by a host that has no display.",
