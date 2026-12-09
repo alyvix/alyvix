@@ -688,7 +688,9 @@ runtime takes the picture of the page at once, before the page reacts. `UserActi
 actions and the navigations of the pages in the order they happened: a click that leads to
 another address comes before the arrival, and redirects are one arrival. `RecordedNodes` makes
 one node of each action (the rules are in the protocol document) and writes the pictures into a
-folder of the recording. A text typed into a field that hides it never leaves the web layer: the
+folder of the recording, inside the folder of the session. They stay there until the session
+ends: `save` puts the ones the host names into the file as definition screenshots
+(`alyvix.testcase.pictures`), and `screenshot.read` writes a stored one back as a PNG file. A text typed into a field that hides it never leaves the web layer: the
 node reads a secret parameter. `record.finished` is always the last event, also when the user
 ends the recording in the page or closes the browser. The thread of the browser is a thread of
 the recording when the session is idle: the browser is new and is closed at the end. After a
@@ -1262,7 +1264,8 @@ alyvix/                    Python package
   cli/                     the alyvix command: --version; a module for each command
                            (run.py, validate.py, report.py, session.py, browsers.py);
                            options.py: what every command has
-  testcase/                load and save test case files; migrations.py: older formats and nodes
+  testcase/                load and save test case files; migrations.py: older formats and nodes;
+                           pictures.py: the definition screenshots in the stores of the file
   report/                  write the report file of a run, read one back
   flow/                    program.py, values.py, interpreter.py, postdominators.py, errors.py:
                            running the graphs; pins.py, validation.py: checking them before;

@@ -27,6 +27,7 @@ __all__ = [
     "Testcase",
     "load",
     "new",
+    "put_document",
     "put_documents",
     "replace_file",
     "save",
@@ -151,11 +152,11 @@ def save(testcase: Testcase, path: Path) -> None:
 def put_documents(testcase: Testcase, archive: Archive, prefix: str = "") -> None:
     """Put `logic` and `layout` of the test case into an archive, as `testcase.json` and
     `layout.json` under `prefix`: its own archive, or the copy a report keeps (`testcase/`)."""
-    _put(archive, prefix + TESTCASE_ENTRY, testcase.logic)
+    put_document(archive, prefix + TESTCASE_ENTRY, testcase.logic)
     if testcase.layout is None:
         archive.remove(prefix + LAYOUT_ENTRY)
     else:
-        _put(archive, prefix + LAYOUT_ENTRY, testcase.layout)
+        put_document(archive, prefix + LAYOUT_ENTRY, testcase.layout)
 
 
 def _manifest(archive: Archive) -> Manifest:
@@ -200,7 +201,8 @@ def _document(path: str, data: bytes, format_version: int) -> JsonObject:
     return document
 
 
-def _put(archive: Archive, path: str, document: JsonObject) -> None:
+def put_document(archive: Archive, path: str, document: JsonObject) -> None:
+    """Put a JSON document into an archive as the entry `path`."""
     stored = archive.get(path)
     # An unchanged document keeps its bytes, so a file that is loaded and saved stays the same.
     # Comparing the written text tells 1, 1.0 and true apart, which == does not.

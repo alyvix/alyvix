@@ -331,6 +331,35 @@
         "fresh": {
           "description": "True for a test case that the host made from nothing: the file gets a new testcase_id and takes no entry of the loaded test case.",
           "type": "boolean"
+        },
+        "screenshots": {
+          "description": "The definition screenshots of the file, each id once. Missing: the file keeps the ones it has. A screenshot that is not in the list is removed from the file.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "description": "A screenshot that the file has already.",
+                "type": "object",
+                "properties": {
+                  "id": { "$ref": "common.schema.json#/$defs/identifier" }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+              },
+              {
+                "description": "A new screenshot: a picture that the runtime wrote in this session, with what the runtime said about it.",
+                "type": "object",
+                "properties": {
+                  "id": { "$ref": "common.schema.json#/$defs/identifier" },
+                  "path": { "description": "A PNG file in the session folder.", "type": "string" },
+                  "control_rect": { "$ref": "common.schema.json#/$defs/rect" },
+                  "context": { "$ref": "screenshots-index.schema.json#/$defs/captureContext" }
+                },
+                "required": ["id", "path", "context"],
+                "additionalProperties": false
+              }
+            ]
+          }
         }
       },
       "required": ["path", "testcase", "layout", "code"],
@@ -339,7 +368,11 @@
     "result:save": {
       "type": "object",
       "properties": {
-        "manifest": { "$ref": "manifest.schema.json#/$defs/testcase" }
+        "manifest": { "$ref": "manifest.schema.json#/$defs/testcase" },
+        "screenshots": {
+          "description": "The definition screenshots that the file has now. Missing when it has none.",
+          "$ref": "screenshots-index.schema.json"
+        }
       },
       "required": ["manifest"],
       "additionalProperties": false
@@ -563,6 +596,25 @@
       "additionalProperties": false
     },
 
+    "params:screenshot.read": {
+      "type": "object",
+      "properties": {
+        "id": { "description": "A definition screenshot of the loaded test case.", "$ref": "common.schema.json#/$defs/identifier" }
+      },
+      "required": ["id"],
+      "additionalProperties": false
+    },
+    "result:screenshot.read": {
+      "type": "object",
+      "properties": {
+        "path": { "description": "A PNG file in the session folder. Every call for the same id writes it again.", "type": "string" },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["path", "width", "height"],
+      "additionalProperties": false
+    },
+
     "params:capture.screenshot": {
       "type": "object",
       "properties": {
@@ -715,7 +767,7 @@
           "$ref": "testcase.schema.json#/$defs/parameter"
         },
         "screenshot": {
-          "description": "The page just before the action, as a PNG file in a folder of the recording, which the runtime removes when the next recording starts and when the session ends.",
+          "description": "The page just before the action, as a PNG file in the session folder, which the runtime removes when the session ends. The save command puts it into the file.",
           "type": "object",
           "properties": {
             "path": { "type": "string" },

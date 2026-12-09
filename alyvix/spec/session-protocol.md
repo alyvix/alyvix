@@ -123,6 +123,7 @@ whenever a browser is open: in `Paused` and in `Recording`._
 | `inspect.pick` | Paused, Recording | Candidates for the element at a point, or of a row of the outline |
 | `inspect.test_locator` | Paused, Recording | Counts and highlights the matches of a locator |
 | `inspect.outline` | Paused, Recording | The accessibility tree of the page, as rows |
+| `screenshot.read` | Idle, Running, Paused, Recording | Writes a definition screenshot of the loaded test case as a PNG file |
 | `capture.screenshot` | Paused, Recording | Takes a picture of the page for a vision node |
 | `vision.test` | Paused, Recording | Tries the components of a vision node on a picture |
 | `shutdown` | any | Ends the process |
@@ -135,6 +136,44 @@ last test case that was loaded or saved.
 and its identifier. With `new_identity` the file is a copy with a new identifier. With `fresh`
 the test case is one that the host made from nothing: the file gets a new identifier and takes
 no entry of the loaded test case.
+
+**Definition screenshots.** A node names its picture with `screenshot_id`. The pictures are in
+the file, not in the JSON that the host holds, so they travel as files of the session folder: a
+folder that the runtime makes for the session and removes when the session ends.
+
+- `save` with `screenshots` says which screenshots the file has from now on. An entry with only
+  an `id` keeps a screenshot of the file. An entry with a `path` is a new one: the picture of a
+  `record.action` event, with the `context` and the `control_rect` that the event gave. A
+  screenshot of the file that the list does not name is removed. Without `screenshots` the file
+  keeps what it has.
+- A save never fails for a picture. The runtime reads a `path` only when it is a file of the
+  session folder; a new picture with another path, one whose file is gone, and a kept `id`
+  that the file does not have are left out. The answer gives the index of the screenshots that
+  the file has now, so the host sees what was stored.
+- `screenshot.read` rebuilds one screenshot of the loaded test case and writes it as a PNG file
+  in the session folder. It is the way to show a picture of a file that was loaded.
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant R as Runtime (Server)
+    participant F as Session folder
+    participant A as Test case file
+
+    R--)H: event record.action (node, screenshot: path, context, control_rect)
+    Note over R,F: the PNG is in the session folder
+    H->>R: save (testcase, layout, code, screenshots: [{id}, {id, path, context}])
+    R->>F: reads each new PNG
+    R->>A: writes a new store, index.json and the documents
+    R-->>H: result (manifest, screenshots: the index)
+    H->>R: screenshot.read (id)
+    R->>A: rebuilds the frame of the store
+    R->>F: writes screenshot-<id>.png
+    R-->>H: result (path, width, height)
+```
+
+_How a recorded picture gets into the file, and how the host gets a stored one back. Pictures
+never travel inside a message: only paths of the session folder do._
 
 `load` of a report file answers with `kind: "report"`, the manifest of the report and the test
 case that ran, as the report keeps it. A report is only looked at: the test case that the runtime
@@ -234,9 +273,9 @@ the same browser. Nothing of the test case runs while the session is paused or r
   | Opens or closes a tab | `web.new_page`, `web.close_page`. Closing the last one ends the recording |
 
 - `screenshot` is the page just before the action, with the rectangle of the element in device
-  pixels of the picture. The pictures are PNG files in a folder of the recording, which the
-  runtime removes when the next recording starts and when the session ends: a host that keeps
-  a picture copies it first. `screenshots: false` records without pictures.
+  pixels of the picture. The pictures are PNG files in the session folder, which the runtime
+  removes when the session ends; `save` puts them into the file (see "Definition
+  screenshots"). `screenshots: false` records without pictures.
 - Not recorded yet: a file given to a page, a download, a dialog of the page.
 
 ## Inspecting
@@ -348,7 +387,7 @@ schema). Every other error has the code -32000 and a stable name in `data.code`:
 | `format_too_new` | The file was written by a newer version; the message names it |
 | `testcase_invalid` | The test case has errors; `data.problems` lists them |
 | `capability_missing` | The test case needs something this process cannot give |
-| `not_found` | A node, pin, variable or file named by the command does not exist |
+| `not_found` | A node, pin, variable, screenshot or file named by the command does not exist |
 | `locator_invalid` | `inspect.test_locator` got a locator that the browser cannot read |
 | `browser_not_ready` | The browser did not answer a command of the inspector in time, or could not start |
 | `internal_error` | Anything else; the details are in the diagnostics on the standard error, not in the message |

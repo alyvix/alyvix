@@ -23,6 +23,7 @@ from flows import START, document, graph, node
 from specs import FIXTURES, load_json, validator_for
 
 from alyvix import __version__, flow, report, testcase, web
+from alyvix._native import Picture
 from alyvix.session import Run, RunOptions, Server, new_run_id, protocol
 from alyvix.session import server as session_server
 
@@ -405,6 +406,41 @@ def test_save_writes_the_test_case_the_host_sends(host: Host, tmp_path: Path) ->
     assert again["manifest"]["testcase_id"] != loaded["manifest"]["testcase_id"]
     # The saved test case is the loaded one from now on.
     assert host.call("validate")["problems"] == []
+
+
+def test_a_screenshot_of_the_loaded_test_case_is_given_as_a_picture(
+    host: Host, tmp_path: Path
+) -> None:
+    host.initialize()
+    assert host.refused("screenshot.read", {"id": "s0"})[1] == "not_found"
+    source = ARCHIVES / "portal_login.alyvix"
+    loaded = host.call("load", {"path": str(source)})
+    stored = host.call("screenshot.read", {"id": "s0"})
+    picture = Picture.from_png(Path(stored["path"]).read_bytes())
+    assert (stored["width"], stored["height"]) == (picture.width, picture.height) == (1280, 800)
+    assert host.refused("screenshot.read", {"id": "none"})[1] == "not_found"
+
+    # A screenshot that the host keeps by its id stays as it is, byte for byte.
+    path = tmp_path / "copy.alyvix"
+    result = host.call(
+        "save",
+        {
+            "path": str(path),
+            "testcase": loaded["testcase"],
+            "layout": loaded["layout"],
+            "code": {},
+            "screenshots": [{"id": "s0"}],
+        },
+    )
+    assert result["screenshots"] == loaded["screenshots"]
+    written, original = testcase.load(path).archive, testcase.load(source).archive
+    for entry in ("assets/screenshots/index.json", "assets/screenshots/definition.axs"):
+        assert written.get(entry) == original.get(entry)
+
+    # The pictures that the session wrote go away with it.
+    host.call("shutdown")
+    assert host.ended() == 0
+    assert not Path(stored["path"]).exists()
 
 
 def test_save_of_a_fresh_test_case_takes_nothing_from_the_loaded_one(
@@ -862,16 +898,75 @@ def test_a_recording_tells_its_nodes_until_the_host_stops_it(host: Host, home: s
     assert host.call("record.stop") == {}
     assert host.until("record.finished") == {"reason": "stopped"}
     assert names(host.events)[-1] == "record.finished"
-    # The pictures stay until the next recording, and go away with the session at the latest.
-    assert Path(picture["path"]).exists()
+    # The pictures stay for `save`, also when another recording starts, and go away with the
+    # session.
     host.events.clear()
     host.call("record.start", {"headed": False, "screenshots": False})
-    assert not Path(picture["path"]).exists()
+    assert Path(picture["path"]).exists()
     host.call("record.stop")
     assert host.until("record.finished") == {"reason": "stopped"}
     assert "record.action" not in names(host.events)
     host.call("shutdown")
     assert host.ended() == 0
+    assert not Path(picture["path"]).exists()
+
+
+def test_save_puts_the_pictures_of_a_recording_into_the_file(
+    host: Host, home: str, tmp_path: Path
+) -> None:
+    host.initialize()
+    host.call("record.start", {"url": home, "headed": False})
+    picture = recorded(host, 1)[0]["screenshot"]
+    host.call("record.stop")
+    host.until("record.finished")
+    taken = Path(picture["path"])
+    path = tmp_path / "recorded.alyvix"
+    file = {
+        "path": str(path),
+        "testcase": hello(),
+        "layout": {"format": 1, "graphs": {}, "functions": {}},
+        "code": {},
+    }
+    new = {"id": "shot", "path": str(taken), "context": picture["context"]}
+
+    # A picture that was lost, a file that the session did not write (it is never read) and a
+    # screenshot that the file never had are left out, and the test case is saved.
+    lost = {**new, "id": "lost", "path": str(taken.with_name("lost.png"))}
+    other = tmp_path / "other.png"
+    other.write_bytes(taken.read_bytes())
+    foreign = {**new, "id": "foreign", "path": str(other)}
+    result = host.call("save", {**file, "screenshots": [new, lost, foreign, {"id": "never"}]})
+    (entry,) = result["screenshots"]["screenshots"]
+    assert (entry["id"], entry["store"], entry["frame"]) == ("shot", "rec-1.axs", 0)
+    assert (entry["width"], entry["height"], entry["context"]) == (1280, 720, picture["context"])
+
+    # The file gives the same picture back.
+    stored = host.call("screenshot.read", {"id": "shot"})
+    assert (stored["width"], stored["height"]) == (1280, 720)
+    read = Picture.from_png(Path(stored["path"]).read_bytes())
+    assert read.pixels == Picture.from_png(taken.read_bytes()).pixels
+
+    # Each id once.
+    twice = host.refused("save", {**file, "screenshots": [{"id": "shot"}, {"id": "shot"}]})
+    assert twice[0] == protocol.INVALID_PARAMS
+
+    # A new picture goes into a new store; a store that no screenshot uses goes away.
+    result = host.call("save", {**file, "screenshots": [{"id": "shot"}, {**new, "id": "again"}]})
+    assert [(entry["id"], entry["store"]) for entry in result["screenshots"]["screenshots"]] == [
+        ("shot", "rec-1.axs"),
+        ("again", "rec-2.axs"),
+    ]
+    kept = host.call("save", {**file, "screenshots": [{"id": "again"}]})["screenshots"]
+    entries = testcase.load(path).archive.paths()
+    assert "assets/screenshots/rec-2.axs" in entries
+    assert "assets/screenshots/rec-1.axs" not in entries
+    assert host.refused("screenshot.read", {"id": "shot"})[1] == "not_found"
+
+    # Without the list the file keeps what it has; an empty list removes everything.
+    assert host.call("save", file)["screenshots"] == kept
+    assert "screenshots" not in host.call("save", {**file, "screenshots": []})
+    entries = testcase.load(path).archive.paths()
+    assert not any(entry.startswith("assets/screenshots/") for entry in entries)
 
 
 def test_a_recording_uses_the_browser_of_the_loaded_test_case(

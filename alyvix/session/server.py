@@ -16,17 +16,19 @@ import sys
 import tempfile
 import threading
 from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any, Final, cast
 
 from jsonschema.exceptions import best_match
 
 from alyvix import __version__, flow, report, spec, testcase, web
-from alyvix._native import Archive
+from alyvix._native import Archive, StoreError
 from alyvix.session import protocol
 from alyvix.session.live import BrowserNotReady, LiveBrowser
 from alyvix.session.record import Recording
 from alyvix.session.runner import CAPABILITIES, Run, RunOptions, RunRefused, new_run_id
+from alyvix.testcase import pictures
 
 _LOG: Final = logging.getLogger(__name__)
 _SCHEMA: Final = "session-protocol.schema.json#/$defs/"
@@ -66,6 +68,7 @@ _ALLOWED: Final[Mapping[str, frozenset[str]]] = {
     "inspect.pick": _WITH_BROWSER,
     "inspect.test_locator": _WITH_BROWSER,
     "inspect.outline": _WITH_BROWSER,
+    "screenshot.read": frozenset({"idle", "running", "paused", "recording"}),
     "shutdown": frozenset({"created", "idle", "running", "paused", "recording"}),
 }
 _CODE_FILE: Final = re.compile(r"code/(lib/)?[A-Za-z0-9_]+\.py")
@@ -123,9 +126,9 @@ class Server:
         self._live: LiveBrowser | None = None
         self._thread: threading.Thread | None = None
         self._case: testcase.Testcase | None = None
-        # The folder of the pictures of the last recording; removed with the next one and at
-        # the end of the session.
-        self._recorded: Path | None = None
+        # The folder of the pictures of this session: those of its recordings, which `save`
+        # puts into the file, and those it reads from the file. Removed at the end.
+        self._pictures: Path | None = None
         # What a command asks to do after its answer was sent.
         self._after: Callable[[], None] | None = None
         self._commands: Mapping[str, Callable[[_Json], _Json]] = {
@@ -145,6 +148,7 @@ class Server:
                 lambda live: live.inspect_test(params["locator"])
             ),
             "inspect.outline": lambda _params: self._inspect(LiveBrowser.inspect_outline),
+            "screenshot.read": self._read_screenshot,
             "shutdown": self._shutdown,
         }
 
@@ -154,7 +158,7 @@ class Server:
         try:
             return self._serve()
         finally:
-            self._forget_recorded()
+            self._forget_pictures()
 
     def _serve(self) -> int:
         while True:
@@ -301,9 +305,13 @@ class Server:
             if entry.startswith("code/") and entry not in code:
                 archive.remove(entry)
         case = testcase.Testcase(archive, params["testcase"], params["layout"])
+        screenshots: Sequence[_Json] | None = params.get("screenshots")
+        wanted = None if screenshots is None else self._wanted_pictures(screenshots)
         try:
             for entry, text in code.items():
                 archive.insert(entry, text.encode())
+            if wanted is not None:
+                pictures.rewrite(case, wanted)
             testcase.save(case, Path(params["path"]))
         except FileNotFoundError:
             raise _Refusal("file_not_found", "The folder of the file does not exist.") from None
@@ -312,7 +320,10 @@ class Server:
         except testcase.ArchiveError as error:
             raise _archive_refusal(error) from None
         self._case = case
-        return {"manifest": _document(archive, _MANIFEST)}
+        result: _Json = {"manifest": _document(archive, _MANIFEST)}
+        if archive.get(_SCREENSHOTS) is not None:
+            result["screenshots"] = _document(archive, _SCREENSHOTS)
+        return result
 
     def _validate(self, params: _Json) -> _Json:
         document: object = params.get("testcase")
@@ -395,14 +406,12 @@ class Server:
         with self._state_lock:
             # A run that waits: the recording is made in its browser, on its thread.
             run = self._run if self._state == "paused" else None
-        self._forget_recorded()
         try:
-            folder = Path(tempfile.mkdtemp(prefix="alyvix-recording-"))
+            folder = Path(tempfile.mkdtemp(prefix="recording-", dir=self._session_folder()))
         except OSError:
             raise _Refusal(
                 "file_not_readable", "The folder of the recording could not be made."
             ) from None
-        self._recorded = folder
         recording = Recording(
             folder,
             url=params.get("url"),
@@ -530,9 +539,81 @@ class Server:
         if thread is not None and thread.is_alive():
             thread.join(_SHUTDOWN_WAIT_S)
 
-    def _forget_recorded(self) -> None:
-        """Remove the pictures of the last recording."""
-        folder, self._recorded = self._recorded, None
+    def _wanted_pictures(self, items: Sequence[_Json]) -> dict[str, pictures.Captured | None]:
+        """The screenshots that `save` asks for, by their id: a new picture, or None for one
+        that the file has already. A new picture is a file that this session wrote: a host
+        cannot make the runtime read another file of the machine. A picture that cannot be
+        taken is left out, so that the test case is saved all the same."""
+        wanted: dict[str, pictures.Captured | None] = {}
+        for item in items:
+            name: str = item["id"]
+            if name in wanted:
+                raise _Refusal(
+                    None,
+                    "The parameters of the command are not valid: a screenshot is there twice.",
+                    code=protocol.INVALID_PARAMS,
+                )
+            if "path" not in item:
+                wanted[name] = None
+                continue
+            try:
+                path = Path(item["path"]).resolve()
+                inside = self._pictures is not None and path.is_relative_to(self._pictures)
+            except (OSError, ValueError):
+                inside = False
+            if not inside:
+                # Never read. A host that started the runtime again still has old paths.
+                _LOG.warning("the picture of the screenshot %s is not of this session", name)
+                continue
+            details: _Json = {}
+            if "control_rect" in item:
+                details["control_rect"] = item["control_rect"]
+            try:
+                details["captured_at"] = _utc(path.stat().st_mtime)
+                png = path.read_bytes()
+            except OSError:
+                _LOG.warning("the picture of the screenshot %s is not there any more", name)
+                continue
+            details["context"] = item["context"]
+            wanted[name] = pictures.Captured(png, details)
+        return wanted
+
+    def _read_screenshot(self, params: _Json) -> _Json:
+        name: str = params["id"]
+        try:
+            picture = pictures.read(self._loaded(), name)
+        except StoreError:
+            _LOG.warning("the screenshot %s could not be read", name, exc_info=True)
+            raise _Refusal(
+                "archive_invalid", "The picture cannot be read: the file is damaged."
+            ) from None
+        if picture is None:
+            raise _Refusal("not_found", "The test case has no screenshot with this id.")
+        try:
+            folder = self._session_folder() / "stored"
+            folder.mkdir(exist_ok=True)
+            # The name has a prefix: an id alone can be a name that Windows does not allow.
+            path = folder / f"screenshot-{name}.png"
+            path.write_bytes(pictures.png_of(picture))
+        except OSError:
+            raise _Refusal("file_not_readable", "The picture could not be written.") from None
+        return {"path": str(path), "width": picture.width, "height": picture.height}
+
+    def _session_folder(self) -> Path:
+        """The folder of the pictures of this session; made when the first one is needed."""
+        if self._pictures is None:
+            try:
+                # Resolved, so that the paths that `save` gets back can be compared with it.
+                self._pictures = Path(tempfile.mkdtemp(prefix="alyvix-session-")).resolve()
+            except OSError:
+                raise _Refusal(
+                    "file_not_readable", "The folder of the pictures could not be made."
+                ) from None
+        return self._pictures
+
+    def _forget_pictures(self) -> None:
+        """Remove the pictures of the session."""
+        folder, self._pictures = self._pictures, None
         if folder is not None:
             shutil.rmtree(folder, ignore_errors=True)
 
@@ -601,6 +682,12 @@ def _document(archive: Archive, path: str) -> _Json:
     if not isinstance(document, dict):
         raise _Refusal("archive_invalid", "The file cannot be used: an entry is not valid JSON.")
     return document
+
+
+def _utc(seconds: float) -> str:
+    """A time of the clock of the machine, as the documents of the format write it."""
+    moment = datetime.fromtimestamp(seconds, UTC)
+    return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def _content(
