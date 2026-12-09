@@ -946,6 +946,10 @@ def test_save_puts_the_pictures_of_a_recording_into_the_file(
     read = Picture.from_png(Path(stored["path"]).read_bytes())
     assert read.pixels == Picture.from_png(taken.read_bytes()).pixels
 
+    # A new picture that cannot be taken, under the id of a stored one: the stored one stays.
+    again = host.call("save", {**file, "screenshots": [{**lost, "id": "shot"}]})
+    assert again["screenshots"] == result["screenshots"]
+
     # Each id once.
     twice = host.refused("save", {**file, "screenshots": [{"id": "shot"}, {"id": "shot"}]})
     assert twice[0] == protocol.INVALID_PARAMS

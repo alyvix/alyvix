@@ -149,9 +149,10 @@ folder that the runtime makes for the session and removes when the session ends.
   screenshot of the file that the list does not name is removed. Without `screenshots` the file
   keeps what it has.
 - A save never fails for a picture. The runtime reads a `path` only when it is a file of the
-  session folder; a new picture with another path, one whose file is gone, and a kept `id`
-  that the file does not have are left out. The answer gives the index of the screenshots that
-  the file has now, so the host sees what was stored.
+  session folder; a new picture with another path, or one whose file is gone, counts as a kept
+  `id`: the file keeps the picture it has under that id. A kept `id` that the file does not
+  have is left out. The answer gives the index of the screenshots that the file has now, so
+  the host sees what was stored.
 - `screenshot.read` rebuilds one screenshot of the loaded test case and writes it as a PNG file
   in the session folder. It is the way to show a picture of a file that was loaded.
 

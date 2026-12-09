@@ -644,7 +644,7 @@ class Server:
         """The screenshots that `save` asks for, by their id: a new picture, or None for one
         that the file has already. A new picture is a file that this session wrote: a host
         cannot make the runtime read another file of the machine. A picture that cannot be
-        taken is left out, so that the test case is saved all the same."""
+        taken does not stop the save: the file keeps the one it has under that id, if any."""
         wanted: dict[str, pictures.Captured | None] = {}
         for item in items:
             name: str = item["id"]
@@ -665,6 +665,7 @@ class Server:
             if not inside:
                 # Never read. A host that started the runtime again still has old paths.
                 _LOG.warning("the picture of the screenshot %s is not of this session", name)
+                wanted[name] = None
                 continue
             details: _Json = {}
             if "control_rect" in item:
@@ -674,6 +675,7 @@ class Server:
                 png = path.read_bytes()
             except OSError:
                 _LOG.warning("the picture of the screenshot %s is not there any more", name)
+                wanted[name] = None
                 continue
             details["context"] = item["context"]
             wanted[name] = pictures.Captured(png, details)
