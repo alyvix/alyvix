@@ -8,6 +8,7 @@ rectangle around the words. The date logics run on the clock that the tool froze
 4: here it is given to `alyvix.ocr` as `now`."""
 
 import json
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -49,6 +50,9 @@ def _answer(case: dict[str, Any], screen: tuple[int, int], now: datetime) -> dic
             reading = ocr.scrape(
                 region, area, words, case.get("map"), case.get("logic"), now=lambda: now
             )
+    except re.error:
+        # The name of the class from Python 3.13 on; before, it is `error`.
+        return {"error": "PatternError"}
     except Exception as error:
         return {"error": type(error).__name__}
     return {

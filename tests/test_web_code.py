@@ -206,7 +206,9 @@ def test_the_wait_of_level_full_in_code_is_in_no_measure(site: str) -> None:
     assert done.outcome.exit == "ok", done.outcome.error_message
     call = done.span(f"goto {site.partition('://')[2]}/late")
     stable = call["attributes"]["dom_stable_ms"]
-    assert stable >= call["attributes"]["load_ms"] + 300
+    # The change comes 300 ms after the load event. The two times are not taken by the same
+    # clock, so a few milliseconds may be missing.
+    assert stable >= call["attributes"]["load_ms"] + 250
     # The call and the measure around it ended before the DOM changed: the wait of 500 ms
     # after the change is in neither of them.
     for measured in (call, done.span("open")):
