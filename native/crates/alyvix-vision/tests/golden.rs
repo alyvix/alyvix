@@ -352,7 +352,7 @@ fn check(corpus: &Path) -> Counts {
         // The whole object. A text sub is decided by what can be checked here without the
         // Python patterns: a reading without a pattern is found at the rectangle around its
         // words, as in Alyvix 4. For a regular expression and a number, whether the sub is
-        // found and, for an expression, which word it is, come from Python `re` (P3-06): they
+        // found and, for an expression, which word it is, come from Python `re`: they
         // are taken from what Alyvix 4 kept, after the words and the place were checked.
         let mut readings = 0;
         let decide = |reading: &TextReading<'_>| -> Result<Option<Rectangle>, Error> {

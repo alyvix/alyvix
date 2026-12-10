@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The example of "Measures in hand-written code" (chapter 2, section 2.5 of the plan) on
-local pages: a code node whose calls of `alyvix.web` are measured without a line of code for
-it, and one named measure with its limits."""
+"""The example of "Measures in hand-written code" on local pages: a code node whose calls of
+`alyvix.web` are measured without a line of code for it, and one named measure with its
+limits."""
 
 import json
 from typing import Any

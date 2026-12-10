@@ -97,7 +97,7 @@ is not, so the Windows configuration gives it that folder (`symbolSearchPath`).
 
 ## What works where
 
-- **Windows.** Done by the owner in spike S5 with Visual Studio Code, as described above. With
+- **Windows.** Tried with Visual Studio Code, as described above. With
   the module of the debug profile, a breakpoint on `ax_match_template` was also checked with the
   console debugger of the Windows SDK (`cdb`) and the same symbol folder: it stopped at
   `image.cpp` line 55, with the Rust frames below it down to `search.rs` and the PyO3 entry

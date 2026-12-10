@@ -89,9 +89,8 @@ def write(
     `WebSession.info()` says. `screenshots` is the screenshot store of the run, whose frames the
     spans name. `artifacts` are the files of `artifacts/` by name (`video.webm`, `network.har`,
     `diagnostic.zip`); one that would make the file larger than an archive may be is left out,
-    and a warning in the log of the run says so. The file is named as chapter 1.9 of the plan
-    says, from the start of the run in the local time of the host, and it is either written
-    whole or not at all.
+    and a warning in the log of the run says so. The file is named from the start of the run
+    in the local time of the host, and it is either written whole or not at all.
     """
     runs = [span for span in recorder.spans if span["kind"] == "run"]
     if not runs:
