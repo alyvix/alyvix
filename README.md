@@ -1032,6 +1032,7 @@ alyvix --version
 python -m alyvix --version      # the same command
 alyvix browsers install         # the browser binaries: chromium, or the names that follow
 alyvix packages install login.alyvix    # the Python packages that its code asks for
+alyvix packages install login.alyvix --hashes hashes.json   # the same, each file checked by its SHA-256
 alyvix run login.alyvix -p base_url=https://example.com    # runs it and prints its measures
 alyvix validate login.alyvix    # the problems of a test case file, and what it needs to run
 alyvix report show login_20261203_092000_000_UTC+0100.report.alyvix   # summary of a report
@@ -1294,7 +1295,7 @@ flowchart TD
     PINNED["testcase.pinned: name==version of each line"]
     INSTALL["packages.install, from alyvix packages install FILE"]
     PIP["pip of this environment, a process of its own"]
-    FOLDER["data folder of Alyvix: packages/hash of the list"]
+    FOLDER["data folder of Alyvix, or ALYVIX_PACKAGES_DIR: packages/hash of the list"]
     RUN["session.Run"]
     CODE["CodeFiles.importable: the code of a node"]
     FILE -->|"its lines"| PINNED
@@ -1314,7 +1315,21 @@ installs; a run only looks for the folder.*
   case, with what the packages depend on, into a folder of the per-user data folder of
   Alyvix. The name of the folder is a hash of the list and of the interpreter: test cases
   with the same list share it, and a list that changed has another folder. A run of a test
-  case whose folder is missing is refused (`packages_missing`).
+  case whose folder is missing is refused (`packages_missing`). The variable
+  `ALYVIX_PACKAGES_DIR` names another folder for every list, in place of `packages` of the
+  data folder, for the command and for the runs alike; a relative folder is not used. A
+  runner of the server sets it, because each of its runs has per-user folders of its own.
+- **Checked by hash.** With `--hashes FILE`, a JSON object with the SHA-256 of the file of
+  each package (`{"requests==2.32.3": "<64 lowercase hexadecimal digits>"}`), every package of
+  the list must have its hash, `pip` runs in its hash-checking mode (`--require-hashes`) and
+  with `--no-deps`: a file with another hash is not installed, and no package outside the
+  list is, not even what the listed ones depend on, so the list names those too. Exit code
+  0 when the packages are installed, 1 when they could not be (no package index, a package
+  it does not have), 2 when the test case file or the file of the hashes cannot be used, 3
+  when a file does not have its hash, 4 when the installer did not end in time (30 minutes).
+  In every case but 0 the folder is not made. A folder that is there already is used as it
+  is, without a check: keep the folders installed with hashes apart from the others with
+  `ALYVIX_PACKAGES_DIR`.
 - **What can be asked for.** Only packages of the package index that the settings of `pip`
   on the machine name, by name and exact version. A line cannot hold an option, an address
   or a folder, so a test case file cannot send the installer anywhere else. Only built
@@ -1326,8 +1341,9 @@ installs; a run only looks for the folder.*
 - **One list for a process.** The modules that the code imported stay loaded. When the
   list of the test case changed after its code ran, the next run in the same session is
   refused (`packages_changed`) until the session is started again.
-- **Limits.** The packages that the listed ones depend on are not pinned, and no hash of a
-  package file is checked. A package that has only a source distribution cannot be
+- **Limits.** Without `--hashes`, the packages that the listed ones depend on are not
+  pinned, and no hash of a package file is checked. A package that has only a source
+  distribution cannot be
   installed. The environment of the runtime needs `pip`, as a virtual environment has it.
   The folders of lists that no test case uses any more are not removed.
 

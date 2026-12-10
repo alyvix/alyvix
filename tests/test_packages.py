@@ -8,6 +8,8 @@ The installer is the real one. It takes the packages from a folder of this test,
 the package index, so the tests need no network.
 """
 
+import hashlib
+import json
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -32,19 +34,24 @@ def run(ctx):
 """
 
 
-def build(shelf: Path, version: str, answer: int) -> None:
-    """A built package with one module, as the package index would give it."""
-    about = f"{MODULE}-{version}.dist-info"
-    with ZipFile(shelf / f"{MODULE}-{version}-py3-none-any.whl", "w") as wheel:
-        wheel.writestr(f"{MODULE}.py", f"ANSWER = {answer}\n")
+def build(shelf: Path, version: str, answer: int, module: str = MODULE, needs: str = "") -> str:
+    """A built package with one module, as the package index would give it; `needs` is a
+    package that it depends on. The SHA-256 of its file."""
+    about = f"{module}-{version}.dist-info"
+    built = shelf / f"{module}-{version}-py3-none-any.whl"
+    requires = f"Requires-Dist: {needs}\n" if needs else ""
+    with ZipFile(built, "w") as wheel:
+        wheel.writestr(f"{module}.py", f"ANSWER = {answer}\n")
         wheel.writestr(
-            f"{about}/METADATA", f"Metadata-Version: 2.1\nName: {MODULE}\nVersion: {version}\n"
+            f"{about}/METADATA",
+            f"Metadata-Version: 2.1\nName: {module}\nVersion: {version}\n{requires}",
         )
         wheel.writestr(
             f"{about}/WHEEL",
             "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
         )
         wheel.writestr(f"{about}/RECORD", "")
+    return hashlib.sha256(built.read_bytes()).hexdigest()
 
 
 @pytest.fixture
@@ -56,6 +63,7 @@ def shelf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     build(made, "1.0", 42)
     build(made, "2.0", 43)
     monkeypatch.setenv("ALYVIX_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.delenv("ALYVIX_PACKAGES_DIR", raising=False)
     monkeypatch.setenv("PIP_NO_INDEX", "1")
     monkeypatch.setenv("PIP_FIND_LINKS", str(made))
     # The settings of the installer on this machine stay out of the test.
@@ -112,11 +120,16 @@ def test_a_line_that_cannot_be_used_is_a_problem_and_the_test_case_does_not_run(
     assert refusal(case) == "testcase_invalid"
 
 
-def test_the_folder_of_a_set_is_its_own(shelf: Path) -> None:
+def test_the_folder_of_a_set_is_its_own(shelf: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     one = packages.folder(["a==1", "b==2"])
     assert one == packages.folder(["a==1", "b==2"])
     assert one != packages.folder(["a==1", "b==3"])
     assert one.parent == shelf.parent / "data" / "packages"
+    # A runner names the folder of the packages; a relative folder is not used.
+    monkeypatch.setenv("ALYVIX_PACKAGES_DIR", str(shelf.parent / "runner"))
+    assert packages.folder(["a==1", "b==2"]) == shelf.parent / "runner" / one.name
+    monkeypatch.setenv("ALYVIX_PACKAGES_DIR", "runner")
+    assert packages.folder(["a==1", "b==2"]) == one
 
 
 def test_a_run_is_refused_until_the_packages_are_installed_then_its_code_uses_them(
@@ -145,7 +158,7 @@ def test_a_run_is_refused_until_the_packages_are_installed_then_its_code_uses_th
     # loaded: the run is refused, not given the wrong package.
     newer = case_with(f"{MODULE}==2.0\n")
     assert refusal(newer) == "packages_missing"
-    assert packages.install(testcase.pinned(newer.requirements)[0])
+    assert packages.install(testcase.pinned(newer.requirements)[0]) is packages.Installed.YES
     assert refusal(newer) == "packages_changed"
     # A process that has not loaded the old module takes the new set.
     del sys.modules[MODULE]
@@ -173,3 +186,55 @@ def test_the_command_installs_nothing_for_a_list_it_cannot_use(
     assert main(["packages", "install", str(path)]) == 0
     assert capfd.readouterr().out == "The test case asks for no packages.\n"
     assert not (shelf.parent / "data").exists()
+
+
+def test_with_hashes_only_a_file_with_its_hash_and_only_the_listed_packages_are_installed(
+    shelf: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # The new version depends on another package of the shelf.
+    digest = build(shelf, "3.0", 44, needs="alyvix-test-dep")
+    build(shelf, "1.0", 1, module="alyvix_test_dep")
+    root = tmp_path / "runner-packages"
+    monkeypatch.setenv("ALYVIX_PACKAGES_DIR", str(root))
+    case = case_with(f"{MODULE}==3.0\n")
+    path, hashes = tmp_path / "extra.alyvix", tmp_path / "hashes.json"
+    testcase.save(case, path)
+
+    def install(given: object) -> int:
+        hashes.write_text(json.dumps(given))
+        return main(["packages", "install", str(path), "--hashes", str(hashes)])
+
+    # A file of another hash is refused, and nothing is left of the work.
+    assert install({f"{MODULE.replace('_', '-')}==3.0": "0" * 64}) == 3
+    assert capfd.readouterr().err.endswith(
+        "A package file does not have the SHA-256 that was given: nothing was installed.\n"
+    )
+    assert list(root.iterdir()) == []
+
+    # A file of the hashes without the package, or that is not of hashes, installs nothing.
+    assert install({"other==1.0": digest}) == 2
+    assert "no SHA-256 for: alyvix-test-extra==3.0" in capfd.readouterr().err
+    assert install({f"{MODULE.replace('_', '-')}==3.0": digest.upper()}) == 2
+    assert install([digest]) == 2
+    assert list(root.iterdir()) == []
+
+    # With its hash the package is installed, without the package it depends on.
+    assert install({f"{MODULE.replace('_', '-')}==3.0": digest, "unused==1.0": "1" * 64}) == 0
+    folder = packages.folder(testcase.pinned(case.requirements)[0])
+    assert list(root.iterdir()) == [folder]
+    assert (folder / f"{MODULE}.py").is_file()
+    assert not (folder / "alyvix_test_dep.py").exists()
+    assert run_code(case).logs() == ["44"]
+
+
+def test_an_installer_that_does_not_end_in_time_leaves_no_folder(
+    shelf: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(packages, "_INSTALL_TIMEOUT_S", 0.01)
+    path = tmp_path / "slow.alyvix"
+    testcase.save(case_with(f"{MODULE}==1.0\n"), path)
+    assert main(["packages", "install", str(path)]) == 4
+    assert capfd.readouterr().err.endswith(
+        "The installer did not end in time: nothing was installed.\n"
+    )
+    assert list((shelf.parent / "data" / "packages").iterdir()) == []
