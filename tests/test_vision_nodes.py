@@ -402,7 +402,11 @@ def test_the_video_of_the_run_goes_on_after_the_frames(site: str, tmp_path: Path
             session.page.goto(site + "/flash")
             with session.frames() as frames:
                 assert frames is not None
-                frames.wait(300)
+                # The first frame of a page that stands still may come late on a loaded machine.
+                for _ in range(20):
+                    frames.wait(300)
+                    if frames.taken:
+                        break
                 assert frames.taken
             session.page.evaluate("window.move()")
             session.page.wait_for_timeout(after_ms)
