@@ -311,10 +311,12 @@ def test_the_timing_script_keeps_the_entries_that_only_an_observer_gets(
         "window.__alyvix_timing.take.length === 0 && "
         "performance.getEntriesByType('paint').length > 0"
     )
-    kinds = {entry["entryType"] for entry in session.page.evaluate("__alyvix_timing.take()")}
-    assert "paint" in kinds
-    # Taking them empties the buffer.
-    assert session.page.evaluate("window.__alyvix_timing.take()") == []
+    taken = session.page.evaluate("__alyvix_timing.take()")
+    assert "paint" in {entry["entryType"] for entry in taken}
+    # Taking them empties the buffer. A slow machine may have a new entry by now (a long
+    # frame), never one that was taken.
+    again = session.page.evaluate("window.__alyvix_timing.take()")
+    assert all(entry not in taken for entry in again)
 
 
 # Failures ----------------------------------------------------------------------------------
