@@ -435,7 +435,7 @@ flowchart TB
         ERRORS["errors.py: WebFailure, WebTimeout"]
         BROWSERS["browsers.py: data_dir, browsers_dir, install"]
     end
-    CLI["cli: alyvix browsers install"]
+    CLI["cli: alyvix browsers install, alyvix browsers check"]
     LIBRARY["Browser library (Playwright)"]
     FOLDER[("Data folder of the user: browsers/")]
     NODES -->|"an action, with the time that is left to the node"| ACTIONS
@@ -459,6 +459,7 @@ flowchart TB
     SESSION -->|"raises, with a message for the user"| ERRORS
     SESSION -->|"use_browsers_dir, before the library starts"| BROWSERS
     CLI -->|"install"| BROWSERS
+    CLI -->|"check: start, sandboxed, close"| SESSION
     BROWSERS -->|"runs the installer of the library with this Python"| LIBRARY
     LIBRARY -->|"reads and writes the browser binaries"| FOLDER
 ```
@@ -484,7 +485,8 @@ says so. An element that
 every later picture of its page: every picture is taken by `WebSession.screenshot`, and a
 covered locator that finds nothing in a new document covers nothing and does not stop the
 picture. The browser starts with its sandbox,
-and without it only where the sandbox cannot start, which the log of the run says. The browser
+and without it only where the sandbox cannot start, which the log of the run says;
+`alyvix browsers check` starts it in the same way and says which of the two it was. The browser
 binaries are in the data folder of the user (`alyvix-alpha/browsers` under the application data
 folder of the platform, or under `ALYVIX_DATA_DIR`), so every environment on the machine shares
 them.*
@@ -1031,8 +1033,10 @@ another-venv/Scripts/python -m pip install dist/alyvix_alpha-*.whl
 alyvix --version
 python -m alyvix --version      # the same command
 alyvix browsers install         # the browser binaries: chromium, or the names that follow
+alyvix browsers check           # starts the browser as a run does: 0 with its sandbox, 3 only without it, 1 not at all
 alyvix packages install login.alyvix    # the Python packages that its code asks for
 alyvix packages install login.alyvix --hashes hashes.json   # the same, each file checked by its SHA-256
+alyvix packages install --hashes hashes.json   # the packages that hashes.json names, without a test case
 alyvix run login.alyvix -p base_url=https://example.com    # runs it and prints its measures
 alyvix validate login.alyvix    # the problems of a test case file, and what it needs to run
 alyvix report show login_20261203_092000_000_UTC+0100.report.alyvix   # summary of a report
@@ -1326,6 +1330,10 @@ installs; a run only looks for the folder.*
   hash-checking mode (`--require-hashes`) and with `--no-deps`: it takes a file with one of
   the hashes of its package, a file with another hash is not installed, and no package
   outside the list is, not even what the listed ones depend on, so the list names those too.
+  Without a test case file the list is the names of the file of the hashes, read as the
+  lines of a `requirements.txt`: the folder is the one that a test case with the same
+  packages finds, so a runner can install a list before a run needs it. A name must be
+  written as the package index writes it (`ruamel-yaml==0.18.6`, not `Ruamel_Yaml==0.18.6`).
   Exit code 0 when the packages are installed, 1 when they could not be (no package index, a
   package it does not have), 2 when the test case file or the file of the hashes cannot be
   used, 3 when a file has none of the hashes of its package, 4 when the installer did not end

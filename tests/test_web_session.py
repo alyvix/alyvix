@@ -12,7 +12,9 @@ import socket
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from flows import DESCRIPTORS, START, document, graph, node
@@ -158,6 +160,64 @@ def test_a_browser_that_is_not_installed_is_not_tried_without_its_sandbox() -> N
     with pytest.raises(LibraryError):
         WebSession(BrowserSettings())._launch(launcher)
     assert launcher.calls == 1
+
+
+class _Broken:
+    """A launcher whose browser never starts."""
+
+    def launch(self, *, headless: bool, chromium_sandbox: bool | None = None) -> Any:
+        raise LibraryError("Target page, context or browser has been closed")
+
+
+class _Sandboxed:
+    """A launcher whose browser starts with its sandbox."""
+
+    def __init__(self) -> None:
+        self.browser: Any = MagicMock()
+
+    def launch(self, *, headless: bool, chromium_sandbox: bool | None = None) -> Any:
+        return self.browser
+
+
+def test_the_check_of_the_browser_says_whether_it_starts_and_with_its_sandbox(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    def checked(launcher: object) -> tuple[int, str]:
+        library = SimpleNamespace(chromium=launcher)
+        monkeypatch.setattr(WebSession, "_playwright", lambda _: library)
+        code = main(["browsers", "check"])
+        captured = capfd.readouterr()
+        return code, captured.out + captured.err
+
+    code, said = checked(_Sandboxed())
+    assert (code, said) == (0, "The browser starts with its sandbox.\n")
+    no_sandbox = _NoSandbox()
+    no_sandbox.browser = MagicMock()
+    code, said = checked(no_sandbox)
+    assert (code, no_sandbox.calls) == (3, [True, False])
+    assert said.endswith("The browser starts only without its sandbox.\n")
+    code, said = checked(_Broken())
+    assert code == 1
+    assert said.endswith("The browser does not start: The browser could not be started.\n")
+
+
+def test_the_check_of_a_browser_that_is_not_installed_says_how_to_install_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path))
+    assert main(["browsers", "check"]) == 1
+    assert capfd.readouterr().err.endswith(
+        "The browser does not start: The browser is not installed. Install it with: "
+        "alyvix browsers install\n"
+    )
+
+
+def test_the_check_of_the_installed_browser_starts_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The browsers of the data folder, whatever a test before this one set.
+    monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
+    # Where the sandbox cannot start (a container with the default system call filter, a
+    # root user) the browser starts without it.
+    assert main(["browsers", "check"]) in (0, 3)
 
 
 # Pages -------------------------------------------------------------------------------------

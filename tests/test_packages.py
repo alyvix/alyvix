@@ -230,6 +230,43 @@ def test_with_hashes_only_a_file_with_its_hash_and_only_the_listed_packages_are_
     assert run_code(case).logs() == ["44"]
 
 
+def test_without_a_test_case_the_packages_of_the_hashes_are_installed_where_a_run_finds_them(
+    shelf: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    digest = build(shelf, "3.0", 44)
+    dep = build(shelf, "1.0", 1, module="alyvix_test_dep")
+    root = tmp_path / "runner-packages"
+    monkeypatch.setenv("ALYVIX_PACKAGES_DIR", str(root))
+    hashes = tmp_path / "hashes.json"
+
+    def install(given: object) -> int:
+        hashes.write_text(json.dumps(given))
+        return main(["packages", "install", "--hashes", str(hashes)])
+
+    # Without a test case file and without hashes there is nothing to install.
+    assert main(["packages", "install"]) == 2
+    assert "Give a test case file, the file of the hashes, or both." in capfd.readouterr().err
+    assert install({}) == 0
+    assert capfd.readouterr().out == "The file of the hashes names no packages.\n"
+    # A name that is not one package with one exact version, and a name that is not written
+    # as the package index writes it, install nothing.
+    assert install({"alyvix-test-extra>=3": [digest]}) == 2
+    assert "see line 1" in capfd.readouterr().err
+    assert install({"Alyvix_Test_Extra==3.0": [digest]}) == 2
+    assert "no SHA-256 for: alyvix-test-extra==3.0" in capfd.readouterr().err
+    assert install({"alyvix-test-extra==3.0": ["0" * 64]}) == 3
+    assert not root.exists() or list(root.iterdir()) == []
+
+    # The names are the keys, in any order: the folder is the one of a test case that asks
+    # for the same packages, and its run uses them.
+    assert install({"alyvix-test-extra==3.0": [digest], "alyvix-test-dep==1.0": [dep]}) == 0
+    case = case_with(f"{MODULE}==3.0\nalyvix_test_dep==1.0\n")
+    folder = packages.folder(testcase.pinned(case.requirements)[0])
+    assert list(root.iterdir()) == [folder]
+    assert (folder / "alyvix_test_dep.py").is_file()
+    assert run_code(case).logs() == ["44"]
+
+
 def test_an_installer_that_does_not_end_in_time_leaves_no_folder(
     shelf: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:

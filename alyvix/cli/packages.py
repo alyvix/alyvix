@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """`alyvix packages install FILE`: the Python packages that the code of a test case asks for
-in its `requirements.txt`. Exit code 0 when they are installed, 1 when they could not be
+in its `requirements.txt`. With `--hashes HASHES` and no test case file, the packages that the
+file of the hashes names. Exit code 0 when they are installed, 1 when they could not be
 installed, 2 when the file or the file of the hashes cannot be used, 3 when a package file
 has none of the hashes of its package, 4 when the installer did not end in time."""
 
@@ -36,7 +37,13 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
     install = parser.add_subparsers(dest="action", required=True).add_parser(
         "install", help="Install the packages that a test case asks for."
     )
-    install.add_argument("file", type=Path, metavar="FILE", help="A .alyvix test case file.")
+    install.add_argument(
+        "file",
+        type=Path,
+        nargs="?",
+        metavar="FILE",
+        help="A .alyvix test case file. Without it, the packages that --hashes names.",
+    )
     install.add_argument(
         "--hashes",
         type=Path,
@@ -78,26 +85,41 @@ def _digests(path: Path) -> dict[str, list[str]] | None:
 
 
 def _install(arguments: argparse.Namespace) -> int:
-    case = load(arguments.file)
-    if case is None:
+    digests = None
+    if arguments.hashes is not None:
+        digests = _digests(arguments.hashes)
+        if digests is None:
+            return 2
+    if arguments.file is not None:
+        case = load(arguments.file)
+        if case is None:
+            return 2
+        requirements = case.requirements
+    elif digests is not None:
+        # The names are read as the lines of a test case, so the folder of the list is the one
+        # that a run of a test case with these packages looks for.
+        requirements = "\n".join(digests)
+    else:
+        print("Give a test case file, the file of the hashes, or both.", file=sys.stderr)
         return 2
-    wanted, wrong = testcase.pinned(case.requirements)
+    wanted, wrong = testcase.pinned(requirements)
     if wrong:
         print(
-            "The list of packages of the test case cannot be used: see line "
+            "The list of packages cannot be used: see line "
             f"{', '.join(str(line) for line in wrong)}. Each line names one package with one "
             "exact version, like name==1.2.3.",
             file=sys.stderr,
         )
         return 2
     if not wanted:
-        print("The test case asks for no packages.")
+        given = (
+            "The test case asks for"
+            if arguments.file is not None
+            else "The file of the hashes names"
+        )
+        print(f"{given} no packages.")
         return 0
-    digests = None
-    if arguments.hashes is not None:
-        digests = _digests(arguments.hashes)
-        if digests is None:
-            return 2
+    if digests is not None:
         missing = [package for package in wanted if package not in digests]
         if missing:
             print(
