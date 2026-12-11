@@ -400,6 +400,7 @@ class UserActions:
         if frame != page.main_frame or frame.url in _NO_PAGE:
             return
         self._navigations.append(_Navigation(page, frame.url, time.monotonic()))
+        _LOG.debug("a navigation came at %.3f", self._navigations[-1].at)
 
     def _live_page(self) -> Page | None:
         context = self._context
@@ -477,7 +478,15 @@ class UserActions:
             event = self._event_of(told.page, told.data)
             # A page that went away before the action is told first, but not the page whose
             # address the user typed: that navigation is the action itself.
-            self._arrive(self._happened(told, event), skip=told.page if told.typed else None)
+            happened = self._happened(told, event)
+            _LOG.debug(
+                "the action %s came at %.3f and happened at %.3f, %s a page event",
+                told.data.get("name"),
+                told.at,
+                happened,
+                "without" if event is None else "with",
+            )
+            self._arrive(happened, skip=told.page if told.typed else None)
             action = self._action(told, event, final=final)
             if isinstance(action, _Wait):
                 return

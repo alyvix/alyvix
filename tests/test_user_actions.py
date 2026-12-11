@@ -6,6 +6,7 @@ of the browser library, whose events the pages take for real ones."""
 
 import inspect
 import json
+import logging
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -121,8 +122,10 @@ def test_the_recorder_of_the_library_is_where_alyvix_uses_it() -> None:
 
 
 def test_the_actions_of_a_user_are_told_in_their_order(
-    watch: Callable[..., Watch], site: str
+    watch: Callable[..., Watch], site: str, caplog: pytest.LogCaptureFixture
 ) -> None:
+    # A failure shows when each action and each navigation came.
+    caplog.set_level(logging.DEBUG, logger="alyvix.web.user_actions")
     made = watch()
     made.actions.start(site + "/form")
     page = made.page
