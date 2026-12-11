@@ -60,12 +60,16 @@ def folder(packages: Sequence[str]) -> Path:
     return _root() / key
 
 
-def install(packages: Sequence[str], digests: Mapping[str, str] | None = None) -> Installed:
+def install(
+    packages: Sequence[str], digests: Mapping[str, Sequence[str]] | None = None
+) -> Installed:
     """Install a set of packages into its folder. Without `digests` the packages come with
-    what they depend on. `digests` is the SHA-256 of the file of each package of the set, by
-    `name==version`: the installer then refuses a file with another hash and installs no
-    package that is not in the set, not even what the packages depend on. The installer
-    writes what it does to the standard output."""
+    what they depend on. `digests` is the SHA-256 of each file that may be installed for each
+    package of the set, by `name==version`, so that a package with compiled code fits more
+    than one system: the installer then takes a file that has one of the hashes of its
+    package, refuses a file with another hash and installs no package that is not in the set,
+    not even what the packages depend on. The installer writes what it does to the standard
+    output."""
     target = folder(packages)
     if target.is_dir():
         return Installed.YES
@@ -94,7 +98,10 @@ def install(packages: Sequence[str], digests: Mapping[str, str] | None = None) -
     try:
         if digests is not None:
             listed.write_text(
-                "".join(f"{package} --hash=sha256:{digests[package]}\n" for package in packages)
+                "".join(
+                    " --hash=sha256:".join([package, *digests[package]]) + "\n"
+                    for package in packages
+                )
             )
         done = subprocess.run(  # noqa: S603
             command,

@@ -1319,14 +1319,17 @@ installs; a run only looks for the folder.*
   `ALYVIX_PACKAGES_DIR` names another folder for every list, in place of `packages` of the
   data folder, for the command and for the runs alike; a relative folder is not used. A
   runner of the server sets it, because each of its runs has per-user folders of its own.
-- **Checked by hash.** With `--hashes FILE`, a JSON object with the SHA-256 of the file of
-  each package (`{"requests==2.32.3": "<64 lowercase hexadecimal digits>"}`), every package of
-  the list must have its hash, `pip` runs in its hash-checking mode (`--require-hashes`) and
-  with `--no-deps`: a file with another hash is not installed, and no package outside the
-  list is, not even what the listed ones depend on, so the list names those too. Exit code
-  0 when the packages are installed, 1 when they could not be (no package index, a package
-  it does not have), 2 when the test case file or the file of the hashes cannot be used, 3
-  when a file does not have its hash, 4 when the installer did not end in time (30 minutes).
+- **Checked by hash.** With `--hashes FILE`, a JSON object with a list of the SHA-256 values
+  of the files of each package (`{"requests==2.32.3": ["<64 lowercase hexadecimal
+  digits>"]}`, 1 to 256 values; a package with compiled code has a file for each system and
+  version of Python), every package of the list must have its hashes, `pip` runs in its
+  hash-checking mode (`--require-hashes`) and with `--no-deps`: it takes a file with one of
+  the hashes of its package, a file with another hash is not installed, and no package
+  outside the list is, not even what the listed ones depend on, so the list names those too.
+  Exit code 0 when the packages are installed, 1 when they could not be (no package index, a
+  package it does not have), 2 when the test case file or the file of the hashes cannot be
+  used, 3 when a file has none of the hashes of its package, 4 when the installer did not end
+  in time (30 minutes).
   In every case but 0 the folder is not made. A folder that is there already is used as it
   is, without a check: keep the folders installed with hashes apart from the others with
   `ALYVIX_PACKAGES_DIR`.

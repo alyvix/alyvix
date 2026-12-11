@@ -204,22 +204,25 @@ def test_with_hashes_only_a_file_with_its_hash_and_only_the_listed_packages_are_
         hashes.write_text(json.dumps(given))
         return main(["packages", "install", str(path), "--hashes", str(hashes)])
 
+    named = f"{MODULE.replace('_', '-')}==3.0"
     # A file of another hash is refused, and nothing is left of the work.
-    assert install({f"{MODULE.replace('_', '-')}==3.0": "0" * 64}) == 3
+    assert install({named: ["0" * 64, "1" * 64]}) == 3
     assert capfd.readouterr().err.endswith(
-        "A package file does not have the SHA-256 that was given: nothing was installed.\n"
+        "A package file has none of the SHA-256 values that were given: nothing was installed.\n"
     )
     assert list(root.iterdir()) == []
 
     # A file of the hashes without the package, or that is not of hashes, installs nothing.
-    assert install({"other==1.0": digest}) == 2
+    assert install({"other==1.0": [digest]}) == 2
     assert "no SHA-256 for: alyvix-test-extra==3.0" in capfd.readouterr().err
-    assert install({f"{MODULE.replace('_', '-')}==3.0": digest.upper()}) == 2
+    for wrong in ([digest.upper()], digest, [], [digest] * 257):
+        assert install({named: wrong}) == 2
     assert install([digest]) == 2
     assert list(root.iterdir()) == []
 
-    # With its hash the package is installed, without the package it depends on.
-    assert install({f"{MODULE.replace('_', '-')}==3.0": digest, "unused==1.0": "1" * 64}) == 0
+    # With one of its hashes the package is installed, without the package it depends on: the
+    # first hash is the one of a file for another system.
+    assert install({named: ["0" * 64, digest], "unused==1.0": ["1" * 64]}) == 0
     folder = packages.folder(testcase.pinned(case.requirements)[0])
     assert list(root.iterdir()) == [folder]
     assert (folder / f"{MODULE}.py").is_file()

@@ -4,7 +4,7 @@
 """`alyvix packages install FILE`: the Python packages that the code of a test case asks for
 in its `requirements.txt`. Exit code 0 when they are installed, 1 when they could not be
 installed, 2 when the file or the file of the hashes cannot be used, 3 when a package file
-does not have its hash, 4 when the installer did not end in time."""
+has none of the hashes of its package, 4 when the installer did not end in time."""
 
 import argparse
 import json
@@ -18,10 +18,12 @@ from alyvix.cli.options import add_verbose
 from alyvix.cli.validate import load
 
 _DIGEST: Final = re.compile(r"[0-9a-f]{64}")
+# A package with compiled code has one file for each system and Python version.
+_DIGESTS_MAX: Final = 256
 _FAILED: Final = {
     packages.Installed.NO: "The packages could not be installed.",
     packages.Installed.HASH_MISMATCH: (
-        "A package file does not have the SHA-256 that was given: nothing was installed."
+        "A package file has none of the SHA-256 values that were given: nothing was installed."
     ),
     packages.Installed.TIME_LIMIT: "The installer did not end in time: nothing was installed.",
 }
@@ -40,29 +42,35 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
         type=Path,
         metavar="HASHES",
         help=(
-            "A JSON object with the SHA-256 of the file of each package, by name==version. "
-            "Every file is checked, and only the listed packages are installed: not what "
-            "they depend on."
+            "A JSON object with a list of the SHA-256 values of the files of each package, "
+            "by name==version. Every file is checked against the list of its package, and "
+            "only the listed packages are installed: not what they depend on."
         ),
     )
     add_verbose(install)
     install.set_defaults(handler=_install)
 
 
-def _digests(path: Path) -> dict[str, str] | None:
-    """The SHA-256 of the package files, by `name==version`; None, after a message for the
-    user, when the file cannot be used."""
+def _is_digest_list(value: object) -> bool:
+    return (
+        isinstance(value, list)
+        and 0 < len(value) <= _DIGESTS_MAX
+        and all(isinstance(digest, str) and _DIGEST.fullmatch(digest) for digest in value)
+    )
+
+
+def _digests(path: Path) -> dict[str, list[str]] | None:
+    """The SHA-256 values of the files of each package, by `name==version`; None, after a
+    message for the user, when the file cannot be used."""
     try:
         read: object = json.loads(path.read_bytes())
     except (OSError, ValueError):
         print("The file of the hashes cannot be read as JSON.", file=sys.stderr)
         return None
-    if not isinstance(read, dict) or not all(
-        isinstance(digest, str) and _DIGEST.fullmatch(digest) for digest in read.values()
-    ):
+    if not isinstance(read, dict) or not all(_is_digest_list(value) for value in read.values()):
         print(
-            "The file of the hashes must be a JSON object with 64 lowercase hexadecimal "
-            "digits for each package.",
+            "The file of the hashes must be a JSON object with a list of 1 to 256 values of "
+            "64 lowercase hexadecimal digits for each package.",
             file=sys.stderr,
         )
         return None
