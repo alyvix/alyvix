@@ -1,0 +1,72 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The Python tests several times on each system, to find a test that fails only sometimes:
+# many tests measure times, and a shared machine is slow now and then. Started by a push to a
+# branch named `repeat/...`; the summary of each job lists the tests that failed in each round.
+
+name: Tests, repeated
+
+on:
+  push:
+    branches: ["repeat/**"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUST_SETUP: rustup toolchain install stable --no-self-update --profile minimal --component clippy,rustfmt && rustup default stable
+  ROUNDS: 5
+
+jobs:
+  python:
+    name: Python 3.12, repeated (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the Rust toolchain
+        run: ${{ env.RUST_SETUP }}
+      - name: Keep the libraries that Conan built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.conan2/p
+          key: conan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/conan/**', 'native/crates/alyvix-vision-sys/build.rs') }}
+      - name: Install the package and the development tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --group dev -e .
+      - name: Install the browser of the web tests
+        run: alyvix browsers install ${{ runner.os == 'Linux' && '--with-deps' || '' }}
+      - name: Test, several times
+        run: |
+          failed_rounds=0
+          for round in $(seq 1 "$ROUNDS"); do
+            echo "::group::Round $round"
+            if pytest -q -p no:cacheprovider -rf 2>&1 | tee "round-$round.log"; then
+              echo "Round $round: passed" >> "$GITHUB_STEP_SUMMARY"
+            else
+              failed_rounds=$((failed_rounds + 1))
+              {
+                echo "Round $round: failed"
+                echo '```'
+                grep -a -E '^(FAILED|ERROR) ' "round-$round.log" || true
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+            echo "::endgroup::"
+          done
+          echo "Rounds that failed: $failed_rounds of $ROUNDS"
+          grep -a -h -E '^(FAILED|ERROR) ' round-*.log | sort | uniq -c || true
+          [ "$failed_rounds" -eq 0 ]

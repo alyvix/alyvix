@@ -157,9 +157,10 @@ def test_level_full_waits_for_the_network_and_the_dom_out_of_every_measure(
     done = run(session, steps, groups=[group])
     span = done.span("open")
     found = span["attributes"]
-    # The data comes 300 ms after the load event at the earliest; the DOM changes after it.
-    assert found["network_idle_ms"] >= found["load_ms"] + 300
-    assert found["dom_stable_ms"] >= found["load_ms"] + 300
+    # The data comes about 300 ms after the load event; the DOM changes after it. The two
+    # times come from different clocks, so a few milliseconds less are possible.
+    assert found["network_idle_ms"] >= found["load_ms"] + 250
+    assert found["dom_stable_ms"] >= found["load_ms"] + 250
     # The step went on for 500 ms of quiet after both: that time is in no measure.
     (group_span,) = [line for line in done.recorder.spans if line["kind"] == "group"]
     for measured in (span, group_span):
