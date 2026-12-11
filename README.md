@@ -1466,7 +1466,9 @@ tests/                     Python tests
 tools/golden/              the golden corpus of the vision: pages, screenshots, definitions and
                            the answers of Alyvix 4, with the tools that write them;
                            text_cases.json: answers of the text logic of Alyvix 4
-.github/workflows/ci.yml   checks on Windows and Linux; the Rust checks also on macOS
+.github/workflows/ci.yml   checks on Windows, Linux and macOS
+.github/workflows/test-repeat.yml  the Python tests five times on each system, for a push to
+                           a branch repeat/...: finds a test that fails only sometimes
 .github/workflows/wheels.yml  the wheels of the five targets, on demand and for version tags
 ```
 
