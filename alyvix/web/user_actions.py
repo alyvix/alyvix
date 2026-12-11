@@ -53,6 +53,9 @@ _NAVIGATION_SETTLE_S: Final = 0.8
 _CLICK_PATIENCE_S: Final = 3.0
 _START_TIMEOUT_MS: Final = 15_000
 _PICTURE_TIMEOUT_MS: Final = 5_000
+# The picture of a target shows the page before the action: one that takes longer than
+# this is too late for that, and it holds back the pictures that come after it.
+_TARGET_PICTURE_TIMEOUT_MS: Final = 2_000
 # How many targets and page events are remembered: an action is matched within a few events.
 _KEPT: Final = 64
 _NO_PAGE: Final = frozenset({"", "about:blank"})
@@ -127,6 +130,7 @@ class UserAction:
 class _Target:
     """An element that the page script announced, and the picture taken then."""
 
+    page: Page
     # False while the picture is being taken.
     ready: bool = False
     shot: Shot | None = None
@@ -407,7 +411,14 @@ class UserActions:
     def _navigated(self, page: Page, frame: Frame) -> None:
         if not self._recording or self._waiting or self._paused:
             return
-        if frame != page.main_frame or frame.url in _NO_PAGE:
+        if frame != page.main_frame:
+            return
+        # A picture that is not complete when its page leaves is given up: the browser may
+        # never answer, and a late picture may show the next page.
+        for target in self._targets.values():
+            if target.page is page:
+                target.ready = True
+        if frame.url in _NO_PAGE:
             return
         self._navigations.append(_Navigation(page, frame.url, self._now()))
         _LOG.debug("a navigation came at %.3f", self._navigations[-1].at)
@@ -461,19 +472,28 @@ class UserActions:
         return None
 
     def _aim(self, page: Page, frame: Frame, target_id: str, rect: object) -> None:
-        target = _Target()
+        target = _Target(page)
         self._targets[target_id] = target
         while len(self._targets) > _KEPT:
             del self._targets[next(iter(self._targets))]
         if self.pictures:
-            target.shot = self._picture(page, _in_picture(self._session, frame, rect))
+            place = _in_picture(self._session, frame, rect)
+            shot = self._picture(page, place, _TARGET_PICTURE_TIMEOUT_MS)
+            # The page may have left meanwhile: this picture was given up then.
+            if not target.ready:
+                target.shot = shot
         target.ready = True
 
-    def _picture(self, page: Page, rect: tuple[int, int, int, int] | None) -> Shot | None:
+    def _picture(
+        self,
+        page: Page,
+        rect: tuple[int, int, int, int] | None,
+        timeout_ms: float = _PICTURE_TIMEOUT_MS,
+    ) -> Shot | None:
         if not self.pictures:
             return None
         try:
-            return Shot(page.screenshot(style=_NO_BAR, timeout=_PICTURE_TIMEOUT_MS), rect)
+            return Shot(page.screenshot(style=_NO_BAR, timeout=timeout_ms), rect)
         except Error as error:
             _LOG.info("a picture of a recorded action could not be taken: %s", error.message)
             return None

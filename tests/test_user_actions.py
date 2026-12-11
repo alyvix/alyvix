@@ -18,7 +18,13 @@ from playwright.sync_api import Locator, Page
 from specs import validator_for
 
 from alyvix.web import BrowserSettings, WebSession, user_actions
-from alyvix.web.user_actions import UserAction, UserActions, capture_context, to_locator
+from alyvix.web.user_actions import (
+    Shot,
+    UserAction,
+    UserActions,
+    capture_context,
+    to_locator,
+)
 
 PASSWORD = "not-a-real-password"  # noqa: S105
 FORM = """
@@ -131,6 +137,33 @@ def test_a_click_comes_before_its_navigation_when_the_clock_stands_still(
         made.page.wait_for_url("**/next")
     assert made.settle()
     assert made.names() == ["goto", "reached", "click", "reached"]
+
+
+def test_a_click_that_leaves_the_page_does_not_wait_for_its_picture(
+    watch: Callable[..., Watch], site: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = watch()
+    made.actions.start(site + "/form")
+    assert made.settle()
+    # The browser may never answer a screenshot that it gets while the page leaves:
+    # the picture of the link comes long after the next page, and shows that page.
+    take = made.actions._picture
+    late = iter([True])
+
+    def picture(page: Page, *given: Any) -> Shot | None:
+        if next(late, False):
+            page.wait_for_timeout(SETTLED_MS + 500)
+            return Shot(b"the next page")
+        return take(page, *given)
+
+    monkeypatch.setattr(made.actions, "_picture", picture)
+    made.click(made.page.get_by_role("link", name="Next page"))
+    made.page.wait_for_url("**/next")
+    assert made.settle()
+    assert made.names() == ["goto", "reached", "click", "reached"]
+    # The late picture has come by now, and nothing takes it.
+    assert made.settle(1000)
+    assert made.nodes()[2].shot is None
 
 
 def test_the_recorder_of_the_library_is_where_alyvix_uses_it() -> None:
