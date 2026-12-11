@@ -29,7 +29,7 @@ PAGES: dict[str, str | bytes] = {
             .then((answer) => answer.text())
             .then(() => document.body.append("done"));
         </script><button id="go" onclick="login()">Go</button>""",
-    # Six pictures, each 100 ms slower than the one before.
+    # Six pictures, each 200 ms slower than the one before.
     "/slow": "".join(f'<img src="/slow/{n}">' for n in range(1, 7)),
     **{f"/slow/{n}": b"not really a picture" for n in range(1, 7)},
     # A request whose URL holds the secret of the run.
@@ -47,7 +47,8 @@ PAGES: dict[str, str | bytes] = {
     # The picture comes late, so the text is painted before the load event ends.
     "/timed": '<p elementtiming="headline">Hello</p><img src="/picture">',
 }
-DELAYS = {"/picture": 0.3, **{f"/slow/{n}": n / 10 for n in range(1, 7)}}
+# The slow pictures are far enough from each other to keep their order on a loaded machine.
+DELAYS = {"/picture": 0.3, **{f"/slow/{n}": n / 5 for n in range(1, 7)}}
 
 _WEB_VITALS = {"ttfb_ms", "fcp_ms", "dom_content_loaded_ms", "load_ms", "cls"}
 _PHASES = {"dns_ms", "connect_ms", "tls_ms", "request_ms", "response_ms"}
@@ -113,7 +114,7 @@ def test_level_network_names_the_slowest_requests_in_order(session: WebSession, 
     assert urls == [f"{site}/slow/{n}" for n in range(last_heard, last_heard - 5, -1)]
     durations = [found[f"slowest.{n}.ms"] for n in range(1, 6)]
     assert durations == sorted(durations, reverse=True)
-    assert durations[0] >= last_heard * 100
+    assert durations[0] >= last_heard * 200
     # Five at most.
     assert "slowest.6.url" not in found
 

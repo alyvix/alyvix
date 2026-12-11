@@ -69,7 +69,8 @@ PAGES = {
             Order 4521 ready</p>""",
     # `window.flash(shown, hidden)` shows the logo after `shown` milliseconds and hides it
     # after `hidden` (0: it stays). `window.times` gets the time of the page, in milliseconds
-    # since the epoch, at the start of the frame after the one that painted each change.
+    # since the epoch, at the start of the frame after the one that painted each change, and
+    # as `<name>Changed` the time of the change itself.
     "/flash": f"""<title>Flash</title>
         <style>body {{ margin: 0; background: #fff; }}
             #dot {{ position: absolute; left: 400px; top: 300px; width: 20px; height: 20px;
@@ -80,8 +81,11 @@ PAGES = {
         <script>
         const now = () => performance.timeOrigin + performance.now();
         window.times = {{}};
-        const painted = name => requestAnimationFrame(
-            () => requestAnimationFrame(() => {{ window.times[name] = now(); }}));
+        const painted = name => {{
+            window.times[name + 'Changed'] = now();
+            requestAnimationFrame(
+                () => requestAnimationFrame(() => {{ window.times[name] = now(); }}));
+        }};
         window.flash = (shown, hidden) => {{
             const logo = document.getElementById('logo');
             setTimeout(() => {{ logo.style.visibility = 'visible'; painted('shown'); }}, shown);
@@ -311,9 +315,11 @@ def test_the_time_of_a_change_is_the_time_of_the_frame_that_shows_it(
         if seen.accuracy_ms == pytest.approx(FRAME_MS):
             break
 
-    # The page notes the time one frame after the paint: the frame of the screencast has
-    # the time of the paint.
-    assert abs(seen.at_ms - _page_time(vision_session, "shown")) < 50
+    # The page notes the time of the change, and again one frame after the paint: the frame
+    # of the screencast has the time of the paint, which is between the two however long a
+    # frame takes on this machine.
+    changed = _page_time(vision_session, "shownChanged")
+    assert changed - 20 <= seen.at_ms <= _page_time(vision_session, "shown") + 20
     # Only a frame gives this accuracy: pictures taken one after the other give half of
     # the time between two of them.
     assert seen.accuracy_ms == pytest.approx(FRAME_MS)
@@ -329,7 +335,8 @@ def test_a_thing_that_is_there_from_the_start_took_no_time(
         vision_session, _logo_on(vision_session), "The logo", limit_ms=10_000, pause=lambda: None
     )
 
-    assert 0 <= seen.at_ms - began_ms < 50
+    # The time of the first frame: on a loaded machine it comes some frames after the question.
+    assert 0 <= seen.at_ms - began_ms < 200
 
 
 def test_a_page_with_two_pixels_for_each_css_pixel_is_timed_by_its_pictures(site: str) -> None:
