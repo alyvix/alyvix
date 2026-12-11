@@ -92,6 +92,27 @@ def watch() -> Iterator[Callable[..., Watch]]:
         session.close()
 
 
+def test_a_click_that_the_library_tells_late_comes_before_its_navigation(
+    watch: Callable[..., Watch], site: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = watch()
+    made.actions.start(site + "/form")
+    assert made.settle()
+    # A busy machine: the library tells the click long after the page arrived.
+    tell = made.actions.action_added
+    late: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(made.actions, "action_added", lambda *told: late.append(told))
+    made.click(made.page.get_by_role("link", name="Next page"))
+    made.page.wait_for_url("**/next")
+    assert made.settle()
+    assert made.names() == ["goto", "reached"]
+
+    for told in late:
+        tell(*told)
+    assert made.settle()
+    assert made.names() == ["goto", "reached", "click", "reached"]
+
+
 def test_the_recorder_of_the_library_is_where_alyvix_uses_it() -> None:
     # An internal part of the browser library: an upgrade that moves it must fail here.
     start = inspect.signature(BrowserContext._start_recording)

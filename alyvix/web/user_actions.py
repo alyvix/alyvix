@@ -47,6 +47,9 @@ _HELD_S: Final = 0.5
 # A navigation is told this long after its last redirect: an action that the library held
 # comes out first when it caused the navigation.
 _NAVIGATION_SETTLE_S: Final = 0.8
+# A navigation waits this long, at most, for a click that the page saw before it and that
+# the library has not told yet: a busy machine tells a click later than the time above.
+_CLICK_PATIENCE_S: Final = 3.0
 _START_TIMEOUT_MS: Final = 15_000
 _PICTURE_TIMEOUT_MS: Final = 5_000
 # How many targets and page events are remembered: an action is matched within a few events.
@@ -488,7 +491,7 @@ class UserActions:
                 self._at.pop(told.page, None)
                 self._arrive(time.monotonic(), only=told.page)
         settled = time.monotonic() - (0.0 if final else _NAVIGATION_SETTLE_S)
-        self._arrive(settled, settled=True)
+        self._arrive(settled, settled=True, patient=not final)
 
     @staticmethod
     def _happened(told: _Told, event: _PageEvent | None) -> float:
@@ -508,11 +511,15 @@ class UserActions:
         skip: Page | None = None,
         only: Page | None = None,
         settled: bool = False,
+        patient: bool = False,
     ) -> None:
         """Tell where the pages arrived with the navigations up to `moment`. The navigations
         of one page are one arrival, at the last address: no action was between them.
-        `settled`: a page that navigated after `moment` too is still on its way."""
+        `settled`: a page that navigated after `moment` too is still on its way.
+        `patient`: so is a page whose navigation waits for a click."""
         moving = {step.page for step in self._navigations if settled and step.at > moment}
+        if patient:
+            moving |= {step.page for step in self._navigations if self._waits(step)}
         arrived: dict[Page, str] = {}
         kept: list[_Navigation] = []
         for step in self._navigations:
@@ -524,6 +531,17 @@ class UserActions:
         self._navigations = kept
         for page, url in arrived.items():
             self._reached(page, url)
+
+    def _waits(self, step: _Navigation) -> bool:
+        """True when the page saw a click before this navigation and the library has not
+        told it yet: the click caused the navigation and is told first. The library tells
+        no action for some clicks, so the navigation does not wait for long."""
+        if time.monotonic() - step.at > _CLICK_PATIENCE_S:
+            return False
+        return any(
+            event.page is step.page and event.type in _POINTER_EVENTS and event.at <= step.at
+            for event in self._events
+        )
 
     def _reached(self, page: Page, url: str) -> None:
         """Tell that a page arrived at an address."""
