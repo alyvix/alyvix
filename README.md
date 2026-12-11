@@ -678,7 +678,7 @@ flowchart LR
     USER["User, in the window of the browser"]
     subgraph page ["Page"]
         LIBRARY["Recorder of the browser library: its toolbar and its listeners on the document"]
-        SCRIPT["web/user_actions.js: listeners on the window, the bar that begins and ends the recording"]
+        SCRIPT["web/user_actions.js: listeners on the window, the mark around the element under the mouse, the bar that begins and ends the recording"]
     end
     subgraph runtime ["Runtime process: the thread of the browser"]
         ACTIONS["web/user_actions.py: UserActions"]
@@ -708,7 +708,11 @@ That is an internal part of the library, so its version is pinned and a test fai
 function moves. The library does not say where an element was, whether a field hides its text,
 or when exactly the user acted, and it tells a click half a second late; the page script
 `user_actions.js` sees the same DOM events first and tells the rest. For each new element the
-runtime takes the picture of the page at once, before the page reacts. `UserActions` puts the
+runtime takes the picture of the page at once, before the page reacts. While the actions are
+told, the page script marks the element under the mouse with a blue rectangle (the library
+shows none in this form of recording); a picture never shows the mark or the bar. The address
+of `record.start` is taken as the address bar of a browser takes it: without a scheme it gets
+`https://` (`http://` for this machine itself). `UserActions` puts the
 actions and the navigations of the pages in the order they happened: a click that leads to
 another address comes before the arrival, and redirects are one arrival. `RecordedNodes` makes
 one node of each action (the rules are in the protocol document) and writes the pictures into a

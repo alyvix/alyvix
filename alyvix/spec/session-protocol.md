@@ -418,7 +418,10 @@ _"Record from here": the run brings the browser to the place, waits there, and t
 the same browser. Nothing of the test case runs while the session is paused or records._
 
 - In `Idle`, `record.start` opens a browser and a window, and goes to `url`. Without `url` the
-  browser starts on an empty page. The browser is closed when the recording ends. The browser
+  browser starts on an empty page. A `url` without a scheme is completed as the address bar of
+  a browser does it: `https://`, and `http://` for `localhost`, `127.0.0.1` and `[::1]`; the
+  recorded `goto` node has the completed address. While the actions are recorded, the page
+  marks the element under the mouse. The browser is closed when the recording ends. The browser
   has the settings that the host gives in `browser`: those of the test case it edits
   (`settings.browser`), which may be new or changed since it was loaded. So a picture of the
   recording has the size that a run of that test case gives, and a vision object drawn on it is

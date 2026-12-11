@@ -35,6 +35,7 @@ _LOG = logging.getLogger(__name__)
 
 _BINDING: Final = "__alyvix_recorder"
 _SHOW_BAR: Final = "label => window.__alyvix_recorder_bar && window.__alyvix_recorder_bar(label)"
+_MARK: Final = "on => window.__alyvix_recorder_mark && window.__alyvix_recorder_mark(on)"
 # A picture never shows the bar that ends the recording. The library hides its own toolbar.
 _NO_BAR: Final = "x-alyvix-recorder { display: none !important; }"
 # The corner of the document of a frame in the viewport of the frame above it.
@@ -263,6 +264,7 @@ class UserActions:
         for open_page in self._session.pages():
             self._watch(open_page)
         if url is not None:
+            url = _address(url)
             try:
                 page.goto(url, wait_until="domcontentloaded", timeout=_START_TIMEOUT_MS)
             except Error as error:
@@ -280,6 +282,7 @@ class UserActions:
         context._sync(context._impl_obj._start_recording({"language": "jsonl"}, self))
         self._primed = True
         self._show_bar(self._end_label)
+        self._mark(True)
 
     def prime(self) -> None:
         """Make the recorder of the library for this browser, in the form a recording needs.
@@ -304,6 +307,7 @@ class UserActions:
                 context._sync(context._impl_obj._stop_recording())
             except Error as error:
                 _LOG.info("the recorder of a browser did not stop: %s", error.message)
+        self._mark(False)
         self._process(final=True)
         self._targets.clear()
         self._events.clear()
@@ -355,6 +359,7 @@ class UserActions:
                 self._show_bar(None)
             except Error as error:
                 _LOG.info("the recorder of a browser did not stop: %s", error.message)
+            self._mark(False)
         self._process(final=True)
         self._recording = False
         self._waiting = False
@@ -439,14 +444,30 @@ class UserActions:
             except Error as error:
                 _LOG.debug("a page did not change its recording bar: %s", error.message)
 
+    def _mark(self, on: bool) -> None:
+        """Whether the pages mark the element under the mouse: only while the actions of the
+        user are told. A frame marks its own elements, so every frame is told."""
+        for page in list(self._watched):
+            try:
+                frames = page.frames
+            except Error:
+                continue
+            for frame in frames:
+                try:
+                    frame.evaluate(_MARK, on)
+                except Error as error:
+                    _LOG.debug("a frame did not change its mark: %s", error.message)
+
     # Messages of the page script -------------------------------------------------------------
 
-    def _from_page(self, source: Mapping[str, Any], message: object) -> str | None:
+    def _from_page(self, source: Mapping[str, Any], message: object) -> dict[str, Any] | None:
         if not self._recording or not isinstance(message, dict):
             return None
         kind = message.get("kind")
         if kind == "hello":
-            return self._start_label if self._waiting else self._end_label
+            told = not self._waiting and not self._paused
+            label = self._start_label if self._waiting else self._end_label
+            return {"label": label, "recording": told}
         if kind == "button":
             # The one button of the bar: it begins a recording that waits, or ends one.
             if self._waiting:
@@ -667,6 +688,16 @@ class UserActions:
     def _last_target(self) -> _Target | None:
         """The newest target: what an assertion of the toolbar is about."""
         return next(reversed(self._targets.values()), None)
+
+
+def _address(typed: str) -> str:
+    """The address of the first page as the address bar of a browser takes it: without a
+    scheme it is a site with TLS, and this machine itself without."""
+    typed = typed.strip()
+    if "://" in typed or typed.startswith(("about:", "data:")):
+        return typed
+    local = typed.startswith(("localhost", "127.0.0.1", "[::1]"))
+    return f"{'http' if local else 'https'}://{typed}"
 
 
 def capture_context(session: WebSession) -> dict[str, Any]:

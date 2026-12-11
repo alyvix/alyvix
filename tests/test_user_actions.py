@@ -166,6 +166,65 @@ def test_a_click_that_leaves_the_page_does_not_wait_for_its_picture(
     assert made.nodes()[2].shot is None
 
 
+MARKS = """() => [...document.querySelectorAll('x-alyvix-recorder')]
+    .filter(host => host.style.pointerEvents === 'none')
+    .map(host => host.getBoundingClientRect())
+    .map(box => [box.x, box.y, box.width, box.height])"""
+
+
+def test_the_element_under_the_mouse_is_marked_only_while_the_actions_are_told(
+    watch: Callable[..., Watch], site: str
+) -> None:
+    made = watch()
+    made.actions.start(site + "/form", wait_for_user=True)
+    assert made.settle(300)
+    button = made.page.get_by_role("button", name="Save")
+    box = button.bounding_box()
+    assert box is not None
+    over = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    # The user still prepares the page: nothing is told, nothing is marked.
+    made.page.mouse.move(*over)
+    assert made.page.evaluate(MARKS) == []
+
+    made.page.get_by_role("button", name="Start recording").click()
+    assert made.settle(300)
+    made.page.mouse.move(over[0] + 1, over[1])
+    assert made.page.evaluate(MARKS) == [[box["x"], box["y"], box["width"], box["height"]]]
+    # A frame marks its own element, and the page does not mark the frame.
+    frame = made.page.frame_locator("iframe")
+    inner = frame.get_by_role("button", name="Inner").bounding_box()
+    assert inner is not None
+    made.page.mouse.move(inner["x"] + inner["width"] / 2, inner["y"] + inner["height"] / 2)
+    assert made.page.evaluate(MARKS) == []
+    assert len(made.page.frames[1].evaluate(MARKS)) == 1
+    # A picture of the page does not show the mark.
+    made.page.mouse.move(over[0], over[1])
+    assert made.page.evaluate(MARKS) != []
+    marked = made.page.screenshot()
+    assert made.page.screenshot(style=user_actions._NO_BAR) != marked
+
+    made.actions.stop()
+    made.page.mouse.move(over[0] + 1, over[1])
+    assert made.page.evaluate(MARKS) == []
+
+
+@pytest.mark.parametrize(
+    ("typed", "address"),
+    [
+        ("www.example.com/a?b=1", "https://www.example.com/a?b=1"),
+        (" example.com ", "https://example.com"),
+        ("localhost:8080/app", "http://localhost:8080/app"),
+        ("127.0.0.1:8080", "http://127.0.0.1:8080"),
+        ("http://example.com", "http://example.com"),
+        ("about:blank", "about:blank"),
+    ],
+)
+def test_an_address_without_a_scheme_is_completed_as_a_browser_does(
+    typed: str, address: str
+) -> None:
+    assert user_actions._address(typed) == address
+
+
 def test_the_recorder_of_the_library_is_where_alyvix_uses_it() -> None:
     # An internal part of the browser library: an upgrade that moves it must fail here.
     start = inspect.signature(BrowserContext._start_recording)

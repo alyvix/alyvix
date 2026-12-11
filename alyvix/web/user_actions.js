@@ -3,8 +3,9 @@
 
 // The page side of a recording that is Alyvix's own. The recorder of the browser library
 // tells which action the user did; this script tells, for the same DOM event, where the
-// element was and whether it hides its text, and it shows the bar with the one button that
-// begins a recording that waits for the user, and ends a recording.
+// element was and whether it hides its text, it marks the element under the mouse, and it
+// shows the bar with the one button that begins a recording that waits for the user, and ends
+// a recording.
 //
 // Every listener is on the window in the capture phase, so it runs before the listeners of
 // the library, which are on the document: the message of an event leaves the page before the
@@ -101,7 +102,66 @@
     );
   }
 
+  // The mark around the element under the mouse, while the actions of the user are told:
+  // the library shows none in the form of recording that Alyvix uses. It has the tag of the
+  // bar, so a picture does not show it.
+  const mark = { on: false, host: null };
+  const unmark = () => {
+    if (mark.host !== null) {
+      mark.host.remove();
+      mark.host = null;
+    }
+  };
+  const onMove = (event) => {
+    const element = targetOf(event);
+    // A frame marks its own elements, and the whole page is not an element to point at.
+    const marked =
+      mark.on &&
+      element !== null &&
+      !inBar(event) &&
+      element !== document.documentElement &&
+      element !== document.body &&
+      !(element instanceof HTMLIFrameElement) &&
+      !(element instanceof HTMLFrameElement);
+    if (!marked) {
+      unmark();
+      return;
+    }
+    if (mark.host === null) {
+      mark.host = document.createElement('x-alyvix-recorder');
+      document.documentElement.appendChild(mark.host);
+    }
+    const box = element.getBoundingClientRect();
+    mark.host.style.cssText =
+      'all: initial; position: fixed; pointer-events: none; z-index: 2147483646;' +
+      'box-sizing: border-box; border: 2px solid #0f62fe; background: rgba(15, 98, 254, 0.15);' +
+      `left: ${box.x}px; top: ${box.y}px; width: ${box.width}px; height: ${box.height}px;`;
+  };
+  // Over a frame the page gets no move of the mouse, only its entry.
+  for (const type of ['mousemove', 'mouseover']) {
+    window.addEventListener(type, onMove, true);
+  }
+  // The mouse left the document, or the page moved under the mark.
+  window.addEventListener('mouseout', (event) => event.relatedTarget === null && unmark(), true);
+  window.addEventListener('scroll', unmark, true);
+  const setMark = (on) => {
+    mark.on = on === true;
+    if (!mark.on) {
+      unmark();
+    }
+  };
+  window.__alyvix_recorder_mark = setMark;
+
+  // What the runtime answers to a new document: the label of the bar, and whether the
+  // actions are told now. Nothing when no recording goes on.
+  const greeted = (state, show) => {
+    const recording = typeof state === 'object' && state !== null;
+    setMark(recording && state.recording);
+    show(recording ? state.label : null);
+  };
+
   if (window.top !== window) {
+    tell({ kind: 'hello' }).then((state) => greeted(state, () => undefined));
     return;
   }
 
@@ -132,7 +192,7 @@
   };
   window.__alyvix_recorder_bar = show;
 
-  const greet = () => tell({ kind: 'hello' }).then(show);
+  const greet = () => tell({ kind: 'hello' }).then((state) => greeted(state, show));
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', greet, { once: true });
   } else {
