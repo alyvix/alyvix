@@ -871,12 +871,14 @@ class WebSession:
         element: Locator | None = None,
         mask: Sequence[Locator] = (),
         timeout_ms: float,
+        style: str | None = None,
     ) -> bytes:
         """A PNG picture of a page, of its whole length, or of one element. The elements of
         `mask`, and those that received a secret or a sensitive value on this page, are covered
         by a box, and so is a text of the page that holds a private text. A covered locator
         that finds nothing any more (the page went on to another document) covers nothing and
-        does not stop the picture.
+        does not stop the picture. `style` is a style sheet that the page has only for the
+        picture.
 
         Raises the errors of the browser library."""
         covered = [*mask, *self._covered.get(page, {}).values()]
@@ -888,8 +890,8 @@ class WebSession:
             if len(text) >= MIN_MASKED_CHARACTERS
         )
         if element is not None:
-            return element.screenshot(mask=covered, timeout=timeout_ms)
-        return page.screenshot(full_page=full_page, mask=covered, timeout=timeout_ms)
+            return element.screenshot(mask=covered, timeout=timeout_ms, style=style)
+        return page.screenshot(full_page=full_page, mask=covered, timeout=timeout_ms, style=style)
 
     def run_screenshot(self, *, timeout_ms: float) -> bytes | None:
         """A PNG picture of the viewport of the current page, for the screenshots of a run. It

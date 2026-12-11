@@ -4,14 +4,18 @@
 """What a user does in the pages of a browser session, for the recorder of test cases.
 
 The actions come from the recorder of the browser library, on its event stream: no window of
-the library opens, and no page script of the library is kept in this repository. This is an
-internal part of the library: its version is pinned, and `tests/test_user_actions.py` fails
-when the function or the shape of its events changes.
+the library opens, and no page script of the library is kept in this repository. The page
+works as it does in the recorder of the library: the element under the mouse is marked and
+shows its locator, a right click offers the actions on the element, and the assertion tools
+have the dialogs of the library. This is an internal part of the library: its version is
+pinned, and `tests/test_user_actions.py` fails when the function or the shape of its events
+changes.
 
 The library tells the action and its selector, some of them half a second late, and nothing
 about a navigation that an action caused. A small page script of our own (`user_actions.js`)
 tells the rest: where the element was, whether it hides its text, and that the user ended the
-recording. The navigations come from the events of the pages.
+recording; it also shows the bar with the assertion tools, because the library shows its
+toolbar only together with its own window. The navigations come from the events of the pages.
 """
 
 import json
@@ -35,9 +39,18 @@ _LOG = logging.getLogger(__name__)
 
 _BINDING: Final = "__alyvix_recorder"
 _SHOW_BAR: Final = "label => window.__alyvix_recorder_bar && window.__alyvix_recorder_bar(label)"
-_MARK: Final = "on => window.__alyvix_recorder_mark && window.__alyvix_recorder_mark(on)"
-# A picture never shows the bar that ends the recording. The library hides its own toolbar.
-_NO_BAR: Final = "x-alyvix-recorder { display: none !important; }"
+# A picture never shows the bar of the recording, nor what the library draws over the page.
+_NO_BAR: Final = "x-alyvix-recorder, x-pw-glass { display: none !important; }"
+# The same for a picture that covers secrets: the library draws the covers as it draws its
+# marks, in an element that it adds for the picture, so only the elements that are there
+# before the picture are hidden.
+_TAG_MARKS: Final = """() => document.querySelectorAll('x-pw-glass').forEach(
+    glass => glass.setAttribute('data-alyvix-recorder', ''))"""
+_NO_MARKS: Final = (
+    "x-alyvix-recorder, x-pw-glass[data-alyvix-recorder] { display: none !important; }"
+)
+# How many times the pick that makes the recorder of the library is asked to end.
+_PRIME_ROUNDS: Final = 20
 # The corner of the document of a frame in the viewport of the frame above it.
 FRAME_CORNER: Final = """element => {
     const box = element.getBoundingClientRect();
@@ -61,6 +74,8 @@ _TARGET_PICTURE_TIMEOUT_MS: Final = 2_000
 _KEPT: Final = 64
 _NO_PAGE: Final = frozenset({"", "about:blank"})
 _POINTER_EVENTS: Final = frozenset({"click", "auxclick", "contextmenu"})
+# The DOM event that the library makes a click of, by the button of the click.
+_CLICK_EVENTS: Final = {"left": "click", "middle": "auxclick", "right": "contextmenu"}
 # The names of the library for what Alyvix records, and the Alyvix names.
 _NAMES: Final = {
     "click": "click",
@@ -69,6 +84,8 @@ _NAMES: Final = {
     "check": "check",
     "uncheck": "uncheck",
     "select": "select",
+    "hover": "hover",
+    "setInputFiles": "upload_file",
     "navigate": "goto",
     "openPage": "new_page",
     "closePage": "close_page",
@@ -108,17 +125,17 @@ class Shot:
 class UserAction:
     """One thing that the user did, or that happened to a page.
 
-    `name` is one of: `click`, `fill`, `press`, `check`, `uncheck`, `select`, `goto` (an
-    address typed by the user), `reached` (a page arrived at an address), `new_page`,
-    `close_page`, `assert_visible`, `assert_text`, `assert_value`, `assert_checked`,
-    `assert_snapshot`.
+    `name` is one of: `click`, `fill`, `press`, `check`, `uncheck`, `select`, `hover`,
+    `upload_file`, `goto` (an address typed by the user), `reached` (a page arrived at an
+    address), `new_page`, `close_page`, `assert_visible`, `assert_text`, `assert_value`,
+    `assert_checked`, `assert_snapshot`.
     """
 
     name: str
     # The element, as a locator of a test case (`common.schema.json#/$defs/locator`).
     locator: Mapping[str, Any] | None = None
     # What else the action has: `url`, `text`, `key`, `options`, `button`, `click_count`,
-    # `modifiers`, `position`, `checked`, `substring`.
+    # `modifiers`, `position`, `checked`, `substring`, `file`.
     values: Mapping[str, Any] = field(default_factory=dict)
     # True: the action takes the place of the one before it (more text in the same field).
     updates: bool = False
@@ -271,6 +288,7 @@ class UserActions:
                 _LOG.info("the first page of a recording did not load: %s", error.message)
             if not wait_for_user:
                 self._tell(UserAction("goto", values={"url": url}, shot=self._picture(page, None)))
+        self._prime()
         if wait_for_user:
             self._show_bar(self._start_label)
         else:
@@ -280,19 +298,30 @@ class UserActions:
         """From here on the actions of the user are told."""
         self._waiting = False
         context._sync(context._impl_obj._start_recording({"language": "jsonl"}, self))
-        self._primed = True
         self._show_bar(self._end_label)
-        self._mark(True)
 
-    def prime(self) -> None:
-        """Make the recorder of the library for this browser, in the form a recording needs.
-        The library keeps one recorder for a browser, in the form its first user asked for:
-        the pick of the inspector would ask for another one, without the toolbar."""
+    def _prime(self) -> None:
+        """Make the recorder of the library for this browser, in the form of its own
+        recorder. The library keeps one recorder for a browser, in the form its first user
+        asked for: a recording that asks first gets a smaller one, which marks no element
+        and shows no locator. A pick of the page asks for the full one, so a pick is begun
+        and ended at once."""
         if self._primed:
             return
-        context = self._session.start()
-        context._sync(context._impl_obj._start_recording({"language": "jsonl"}, self))
-        context._sync(context._impl_obj._stop_recording())
+        page = self._session.page
+        pick = page._loop.create_task(page._impl_obj.pick_locator())
+        for _ in range(_PRIME_ROUNDS):
+            # The pick moves on only while the library has the thread.
+            page.cancel_pick_locator()
+            if pick.done():
+                break
+            page.wait_for_timeout(50)
+        if pick.done():
+            # Its end is expected: nothing has to hear of it.
+            pick.exception()
+        else:
+            pick.cancel()
+            _LOG.warning("the pick that makes the recorder of the browser did not end")
         self._primed = True
 
     def pause(self) -> None:
@@ -307,7 +336,6 @@ class UserActions:
                 context._sync(context._impl_obj._stop_recording())
             except Error as error:
                 _LOG.info("the recorder of a browser did not stop: %s", error.message)
-        self._mark(False)
         self._process(final=True)
         self._targets.clear()
         self._events.clear()
@@ -359,7 +387,6 @@ class UserActions:
                 self._show_bar(None)
             except Error as error:
                 _LOG.info("the recorder of a browser did not stop: %s", error.message)
-            self._mark(False)
         self._process(final=True)
         self._recording = False
         self._waiting = False
@@ -444,30 +471,24 @@ class UserActions:
             except Error as error:
                 _LOG.debug("a page did not change its recording bar: %s", error.message)
 
-    def _mark(self, on: bool) -> None:
-        """Whether the pages mark the element under the mouse: only while the actions of the
-        user are told. A frame marks its own elements, so every frame is told."""
-        for page in list(self._watched):
+    def picture_style(self, page: Page) -> str:
+        """The style for a picture of `page` that covers secrets: it hides the bar of the
+        recording and what the library draws over the page now."""
+        for frame in page.frames:
             try:
-                frames = page.frames
-            except Error:
-                continue
-            for frame in frames:
-                try:
-                    frame.evaluate(_MARK, on)
-                except Error as error:
-                    _LOG.debug("a frame did not change its mark: %s", error.message)
+                frame.evaluate(_TAG_MARKS)
+            except Error as error:
+                _LOG.debug("a frame did not hide the marks of the recorder: %s", error.message)
+        return _NO_MARKS
 
     # Messages of the page script -------------------------------------------------------------
 
-    def _from_page(self, source: Mapping[str, Any], message: object) -> dict[str, Any] | None:
+    def _from_page(self, source: Mapping[str, Any], message: object) -> str | None:
         if not self._recording or not isinstance(message, dict):
             return None
         kind = message.get("kind")
         if kind == "hello":
-            told = not self._waiting and not self._paused
-            label = self._start_label if self._waiting else self._end_label
-            return {"label": label, "recording": told}
+            return self._start_label if self._waiting else self._end_label
         if kind == "button":
             # The one button of the bar: it begins a recording that waits, or ends one.
             if self._waiting:
@@ -633,11 +654,16 @@ class UserActions:
         tree = data.get("locator")
         if not isinstance(selector, str) or not isinstance(tree, dict):
             return None
+        if name == "upload_file" and not data.get("files"):
+            # The user emptied the field: there is no file to give.
+            return None
         target = self._targets.get(event.target) if event is not None else self._last_target()
         if target is not None and not target.ready and not final:
             return _WAIT
-        if event is not None:
-            self._consume(event)
+        # An action without an event is made with a tool of the library (an assertion, or
+        # an entry of the menu of a right click): the events that the page saw until now
+        # were for that tool, and no later action is one of them.
+        self._consume(event, told.page)
         # A text whose field is not known is taken for a hidden one: it is never written.
         hidden = name == "fill" and (event is None or event.hidden)
         return UserAction(
@@ -656,14 +682,13 @@ class UserActions:
         for event in self._events:
             if event.page is not page:
                 continue
-            pointer = event.type in _POINTER_EVENTS
             if name == "click":
-                fits = pointer and (
+                fits = event.type == _CLICK_EVENTS.get(str(data.get("button"))) and (
                     event.type == "contextmenu" or event.detail == data.get("clickCount")
                 )
             elif name in ("check", "uncheck"):
-                fits = pointer or (event.type == "keydown" and event.key == " ")
-            elif name in ("fill", "select"):
+                fits = event.type == "click" or (event.type == "keydown" and event.key == " ")
+            elif name in ("fill", "select", "upload_file"):
                 fits = event.type == "input"
             elif name == "press":
                 fits = event.type == "keydown" and event.key == data.get("key")
@@ -673,14 +698,15 @@ class UserActions:
                 return event
         return None
 
-    def _consume(self, event: _PageEvent) -> None:
-        """Forget `event` and the older events of its page: no later action is one of them."""
+    def _consume(self, event: _PageEvent | None, page: Page | None) -> None:
+        """Forget `event` and the older events of its page: no later action is one of them.
+        Without an event, every event of `page` is forgotten."""
         kept: list[_PageEvent] = []
         found = False
         for other in self._events:
             if other is event:
                 found = True
-            elif found or other.page is not event.page:
+            elif found or other.page is not page:
                 kept.append(other)
         self._events.clear()
         self._events.extend(kept)
@@ -860,6 +886,13 @@ def _values(name: str, data: Mapping[str, Any], hidden: bool) -> dict[str, Any]:
         values["key"] = "+".join([*modifiers, str(data.get("key", ""))])
     elif name == "select":
         values["options"] = [str(option) for option in data.get("options", [])]
+    elif name == "hover":
+        position = data.get("position")
+        if isinstance(position, dict):
+            values["position"] = {"x": position.get("x", 0), "y": position.get("y", 0)}
+    elif name == "upload_file":
+        # The library knows the names of the files, not their folders.
+        values["file"] = str(data["files"][0])
     elif name == "assert_text":
         values["text"] = str(data.get("text", ""))
         values["substring"] = data.get("substring") is True

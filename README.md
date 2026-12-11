@@ -677,8 +677,8 @@ then on the run waits no more.*
 flowchart LR
     USER["User, in the window of the browser"]
     subgraph page ["Page"]
-        LIBRARY["Recorder of the browser library: its toolbar and its listeners on the document"]
-        SCRIPT["web/user_actions.js: listeners on the window, the mark around the element under the mouse, the bar that begins and ends the recording"]
+        LIBRARY["Recorder of the browser library: its listeners on the document, the mark and the locator of the element under the mouse, the menu of a right click, the dialogs of the assertions"]
+        SCRIPT["web/user_actions.js: listeners on the window, the bar that begins and ends the recording and has the assertion tools"]
     end
     subgraph runtime ["Runtime process: the thread of the browser"]
         ACTIONS["web/user_actions.py: UserActions"]
@@ -692,6 +692,7 @@ flowchart LR
     USER -->|"mouse and keys"| LIBRARY
     SCRIPT -->|"binding: target (rectangle), event (kind, hides its text), button of the bar"| ACTIONS
     LIBRARY -->|"event stream: action, selector, locator as JSON"| ACTIONS
+    SCRIPT -->|"bindings of the library: its mode (read, and set by an assertion tool), the place of the bar"| LIBRARY
     ACTIONS -->|"UserAction: name, locator, values, Shot (picture, rectangle)"| NODES
     NODES -->|"record.action: node, replaces, parameter, screenshot"| SERVER
     RECORDER -->|"start, wait in slices of 50 ms, stop"| ACTIONS
@@ -708,9 +709,17 @@ That is an internal part of the library, so its version is pinned and a test fai
 function moves. The library does not say where an element was, whether a field hides its text,
 or when exactly the user acted, and it tells a click half a second late; the page script
 `user_actions.js` sees the same DOM events first and tells the rest. For each new element the
-runtime takes the picture of the page at once, before the page reacts. While the actions are
-told, the page script marks the element under the mouse with a blue rectangle (the library
-shows none in this form of recording); a picture never shows the mark or the bar. The address
+runtime takes the picture of the page at once, before the page reacts. The page works as it
+does in the recorder of the library: while the actions are told, the element under the mouse
+is marked and shows its locator, a right click opens the menu of the actions on the element
+(click, right click, double click, hover), and an assertion has the dialog of the library. The
+library keeps one recorder for a browser, in the form its first user asked for, and a
+recording that asks first gets a smaller one that marks nothing: so `UserActions` begins and
+ends a pick of the page first, which asks for the full one. That form has no toolbar (the
+library shows it only together with its own window), so the bar of the page script has the
+assertion tools: a tool sets the mode of the recorder of the library through the binding
+that the toolbar of the library uses. A picture never shows the bar, the marks or the
+dialogs. The address
 of `record.start` is taken as the address bar of a browser takes it: without a scheme it gets
 `https://` (`http://` for this machine itself). `UserActions` puts the
 actions and the navigations of the pages in the order they happened: a click that leads to

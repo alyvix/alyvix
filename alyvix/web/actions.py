@@ -807,13 +807,14 @@ def mouse(
 # Page pictures and coordinates (vision) --------------------------------------------------
 
 
-def page_picture(session: WebSession, *, timeout_ms: float) -> bytes:
+def page_picture(session: WebSession, *, timeout_ms: float, style: str | None = None) -> bytes:
     """A lossless PNG picture of the viewport of the current page for a vision search, in the
     pixels of the device: `device_scale_factor` pixels for each CSS pixel. The elements that
-    got a secret or a sensitive value are covered, as in every picture. It is not a step of
-    its own: it has no timing."""
+    got a secret or a sensitive value are covered, as in every picture. `style` is a style
+    sheet that the page has only for the picture. It is not a step of its own: it has no
+    timing."""
     try:
-        return session.screenshot(session.page, timeout_ms=timeout_ms)
+        return session.screenshot(session.page, timeout_ms=timeout_ms, style=style)
     except LibraryTimeout:
         raise WebTimeout(
             "web_timeout", f"The picture was not taken within {seconds(timeout_ms)} seconds."

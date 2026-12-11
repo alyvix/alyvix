@@ -35,6 +35,8 @@ _TYPES: Final = {
     "select": "web.select",
     "press": "web.press",
     "fill": "web.fill",
+    "hover": "web.hover",
+    "upload_file": "web.upload_file",
     "assert_visible": "web.assert_visible",
     "assert_text": "web.assert_text",
     "assert_value": "web.assert_value",
@@ -225,6 +227,10 @@ def _inputs(action: UserAction) -> _Json:
             return {"key": values["key"]}
         case "select":
             return {"values": values["options"]}
+        case "hover":
+            return {"position": values["position"]} if "position" in values else {}
+        case "upload_file":
+            return {"file": values["file"]}
         case "assert_text":
             return {"expected": values["text"]} | (
                 {} if values["substring"] else {"match": "equals"}

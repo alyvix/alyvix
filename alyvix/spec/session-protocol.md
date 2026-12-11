@@ -421,7 +421,10 @@ the same browser. Nothing of the test case runs while the session is paused or r
   browser starts on an empty page. A `url` without a scheme is completed as the address bar of
   a browser does it: `https://`, and `http://` for `localhost`, `127.0.0.1` and `[::1]`; the
   recorded `goto` node has the completed address. While the actions are recorded, the page
-  marks the element under the mouse. The browser is closed when the recording ends. The browser
+  works as it does in the recorder of the browser library: the element under the mouse is
+  marked and shows its locator, a right click opens a menu of the actions on the element, and
+  the bar at the top of the page has the assertion tools (visibility, text, value, snapshot)
+  beside the button that ends the recording. The browser is closed when the recording ends. The browser
   has the settings that the host gives in `browser`: those of the test case it edits
   (`settings.browser`), which may be new or changed since it was loaded. So a picture of the
   recording has the size that a run of that test case gives, and a vision object drawn on it is
@@ -432,7 +435,8 @@ the same browser. Nothing of the test case runs while the session is paused or r
   another recording can follow. The ids of the nodes go on from one recording to the next.
   The secrets of the run are masked in the events of the recording.
 - With `wait_for_user`, the bar in the page first shows "Start recording": nothing is recorded,
-  the start address neither, until the user presses it. This is "record at URL": the user
+  the start address neither, nothing is marked and the assertion tools are off, until the user
+  presses it. This is "record at URL": the user
   brings the page to the right place by hand (a login, some steps), then records from there.
   The same button then ends the recording.
 - A `record.action` event carries one node whose inputs are literals. The host puts the node at
@@ -450,14 +454,16 @@ the same browser. Nothing of the test case runs while the session is paused or r
   | Types into a field that hides its text | `web.fill` whose value reads a secret parameter; the event names it in `parameter`. The text is never in an event |
   | Presses a key that is not text | `web.press`, with its modifiers (`Control+A`) |
   | Ticks or clears a checkbox, chooses in a list | `web.check`, `web.uncheck`, `web.select` |
-  | Uses an assertion of the toolbar | `web.assert_visible`, `web.assert_text`, `web.assert_value`, `web.assert_checked`, `web.assert_snapshot` |
+  | Chooses an action in the menu of a right click | `web.click` (also with the right button), `web.dblclick`, `web.hover` |
+  | Gives a file to a file field | `web.upload_file` with the name of the first file: the file itself is added to the test case by the user |
+  | Uses an assertion tool of the bar | `web.assert_visible`, `web.assert_text`, `web.assert_value`, `web.assert_checked`, `web.assert_snapshot` |
   | Opens or closes a tab | `web.new_page`, `web.close_page`. Closing the last one ends the recording |
 
 - `screenshot` is the page just before the action, with the rectangle of the element in device
   pixels of the picture. The pictures are PNG files in the session folder, which the runtime
   removes when the session ends; `save` puts them into the file (see "Definition
   screenshots"). `screenshots: false` records without pictures.
-- Not recorded yet: a file given to a page, a download, a dialog of the page.
+- Not recorded yet: a download, a dialog of the page.
 
 ## Inspecting
 

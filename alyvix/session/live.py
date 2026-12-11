@@ -143,7 +143,6 @@ class LiveBrowser:
     def inspect_start(self) -> _Json:
         """The user picks elements in the page. A recording waits meanwhile: a click picks
         an element, it is not a step."""
-        self._actions.prime()
         self._actions.pause()
         self._inspector.start()
         return {}
@@ -169,10 +168,11 @@ class LiveBrowser:
     def picture(self) -> _Json:
         """A picture of the page as it is now (`png`, the bytes of a PNG file) and how
         it was taken (`context`), for a definition screenshot. What got a secret is
-        covered, as in every picture.
+        covered, as in every picture, and the bar and the marks of a recording are not in it.
 
         Raises `WebFailure` when the page gives no picture."""
-        png = actions.page_picture(self._session, timeout_ms=_PICTURE_MS)
+        style = self._actions.picture_style(self._session.page)
+        png = actions.page_picture(self._session, timeout_ms=_PICTURE_MS, style=style)
         return {"png": png, "context": capture_context(self._session)}
 
     def inspect_outline(self) -> _Json:

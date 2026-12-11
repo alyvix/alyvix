@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from playwright._impl.browser_context import BrowserContext
+from playwright._impl.page import Page as ImplPage
 from playwright.sync_api import Locator, Page
 from specs import validator_for
 
@@ -166,46 +167,103 @@ def test_a_click_that_leaves_the_page_does_not_wait_for_its_picture(
     assert made.nodes()[2].shot is None
 
 
-MARKS = """() => [...document.querySelectorAll('x-alyvix-recorder')]
-    .filter(host => host.style.pointerEvents === 'none')
-    .map(host => host.getBoundingClientRect())
-    .map(box => [box.x, box.y, box.width, box.height])"""
+ONLY_THE_BAR = "x-alyvix-recorder { display: none !important; }"
 
 
-def test_the_element_under_the_mouse_is_marked_only_while_the_actions_are_told(
+def marked(page: Page) -> bool:
+    """True when the library draws something over the page: a picture without the bar is
+    another one without what the library draws too."""
+    return page.screenshot(style=ONLY_THE_BAR) != page.screenshot(style=user_actions._NO_BAR)
+
+
+def test_the_library_marks_the_element_under_the_mouse_only_while_the_actions_are_told(
     watch: Callable[..., Watch], site: str
 ) -> None:
     made = watch()
     made.actions.start(site + "/form", wait_for_user=True)
     assert made.settle(300)
-    button = made.page.get_by_role("button", name="Save")
-    box = button.bounding_box()
+    box = made.page.get_by_role("button", name="Save").bounding_box()
     assert box is not None
     over = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-    # The user still prepares the page: nothing is told, nothing is marked.
+    # The user still prepares the page: nothing is told, nothing is marked, and the tools
+    # of the bar are off.
     made.page.mouse.move(*over)
-    assert made.page.evaluate(MARKS) == []
-
-    made.page.get_by_role("button", name="Start recording").click()
     assert made.settle(300)
+    assert not marked(made.page)
+    tools = made.page.locator("x-alyvix-recorder .tool")
+    assert tools.count() == 4
+    assert made.page.locator("x-alyvix-recorder .tool.disabled").count() == 4
+
+    made.click(made.page.locator("x-alyvix-recorder .main"))
+    assert made.settle(700)
     made.page.mouse.move(over[0] + 1, over[1])
-    assert made.page.evaluate(MARKS) == [[box["x"], box["y"], box["width"], box["height"]]]
-    # A frame marks its own element, and the page does not mark the frame.
-    frame = made.page.frame_locator("iframe")
-    inner = frame.get_by_role("button", name="Inner").bounding_box()
-    assert inner is not None
-    made.page.mouse.move(inner["x"] + inner["width"] / 2, inner["y"] + inner["height"] / 2)
-    assert made.page.evaluate(MARKS) == []
-    assert len(made.page.frames[1].evaluate(MARKS)) == 1
-    # A picture of the page does not show the mark.
-    made.page.mouse.move(over[0], over[1])
-    assert made.page.evaluate(MARKS) != []
-    marked = made.page.screenshot()
-    assert made.page.screenshot(style=user_actions._NO_BAR) != marked
+    assert made.settle(300)
+    assert marked(made.page)
+    assert made.page.locator("x-alyvix-recorder .tool.disabled").count() == 0
+    assert made.page.locator("x-alyvix-recorder .dot.on").count() == 1
 
     made.actions.stop()
-    made.page.mouse.move(over[0] + 1, over[1])
-    assert made.page.evaluate(MARKS) == []
+    made.page.mouse.move(over[0], over[1])
+    made.page.wait_for_timeout(300)
+    assert not marked(made.page)
+
+
+def test_a_tool_of_the_bar_makes_an_assertion_and_the_next_click_keeps_its_own_picture(
+    watch: Callable[..., Watch], site: str
+) -> None:
+    made = watch()
+    made.actions.start(site + "/form")
+    assert made.settle(700)
+    page = made.page
+    tool = page.locator("x-alyvix-recorder [data-mode=assertingVisibility]")
+    made.click(tool)
+    assert made.settle(700)
+    assert "toggled" in (tool.get_attribute("class") or "")
+    # In this mode a click is the assertion: the page does not get it.
+    made.click(page.get_by_role("heading", name="Sign in"))
+    assert made.settle(700)
+    # The library goes back to recording by itself, and the bar shows it.
+    assert "toggled" not in (tool.get_attribute("class") or "")
+    save = page.get_by_role("button", name="Save")
+    place = save.bounding_box()
+    made.click(save)
+    assert made.settle()
+    made.actions.stop()
+
+    assert made.names() == ["goto", "reached", "assert_visible", "click"]
+    asserted, click = made.nodes()[2:]
+    assert asserted.locator == {"strategy": "role", "role": "heading", "name": "Sign in"}
+    # The click that made the assertion is not taken for the click on the button.
+    assert click.shot is not None and click.shot.rect is not None and place is not None
+    assert click.shot.rect == pytest.approx(
+        [place["x"], place["y"], place["width"], place["height"]], abs=1
+    )
+
+
+def test_a_picture_that_covers_secrets_shows_neither_the_bar_nor_the_marks(
+    watch: Callable[..., Watch], site: str
+) -> None:
+    made = watch()
+    made.actions.start(site + "/form")
+    assert made.settle(700)
+    page = made.page
+    box = page.get_by_role("button", name="Save").bounding_box()
+    assert box is not None
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    assert made.settle(300)
+    assert marked(page)
+
+    # The cover of a secret is drawn as the marks are, and it stays in the picture.
+    cover = [page.get_by_role("heading", name="Sign in")]
+    with_marks = made.session.screenshot(page, mask=cover, timeout_ms=5000)
+    style = made.actions.picture_style(page)
+    picture = made.session.screenshot(page, mask=cover, timeout_ms=5000, style=style)
+    assert picture != with_marks
+    # After the recording the page has no bar and no mark, and the mouse is where it was.
+    made.actions.stop()
+    page.wait_for_timeout(300)
+    assert picture == made.session.screenshot(page, mask=cover, timeout_ms=5000)
+    assert picture != page.screenshot()
 
 
 @pytest.mark.parametrize(
@@ -230,6 +288,9 @@ def test_the_recorder_of_the_library_is_where_alyvix_uses_it() -> None:
     start = inspect.signature(BrowserContext._start_recording)
     assert list(start.parameters) == ["self", "params", "event_sink"]
     assert list(inspect.signature(BrowserContext._stop_recording).parameters) == ["self"]
+    # The pick of a page is what makes the recorder in its full form.
+    assert callable(Page.cancel_pick_locator)
+    assert list(inspect.signature(ImplPage.pick_locator).parameters) == ["self"]
 
 
 def test_the_actions_of_a_user_are_told_in_their_order(
@@ -369,7 +430,7 @@ def test_the_bar_ends_the_recording_and_is_not_an_action(
     made = watch()
     made.actions.start(site + "/form")
     made.settle(300)
-    bar = made.page.locator("x-alyvix-recorder button")
+    bar = made.page.locator("x-alyvix-recorder .main")
     assert bar.inner_text() == "Finish recording"
     made.click(bar)
     assert not made.settle()
@@ -388,7 +449,7 @@ def test_a_recording_that_waits_tells_nothing_until_the_user_starts_it(
     made.click(made.page.get_by_role("button", name="Save"))
     made.settle()
     assert made.told == []
-    bar = made.page.locator("x-alyvix-recorder button")
+    bar = made.page.locator("x-alyvix-recorder .main")
     assert bar.inner_text() == "Start recording"
     made.click(bar)
     made.settle(300)
@@ -442,15 +503,15 @@ def test_a_recording_starts_again_on_the_same_browser(
     assert made.names() == ["goto", "reached", "click", "check"]
 
 
-def test_the_assertions_of_the_toolbar_are_told_with_what_they_expect(
+def test_what_the_tools_of_the_library_make_is_told_with_its_values(
     watch: Callable[..., Watch], site: str
 ) -> None:
     made = watch()
     made.actions.start(site + "/form")
     made.settle()
     made.told.clear()
-    # The toolbar is drawn by the library inside the page: its events are given here as the
-    # library gives them, with the line of code that leaves the snapshot out.
+    # The dialogs and the menu are drawn by the library inside the page: their events are
+    # given here as the library gives them, with the line of code that leaves the snapshot out.
     locator = {"kind": "role", "body": "button", "options": {"attrs": [], "name": "Save"}}
     for raw in (
         {"name": "assertVisible"},
@@ -458,7 +519,9 @@ def test_the_assertions_of_the_toolbar_are_told_with_what_they_expect(
         {"name": "assertValue", "value": "guest"},
         {"name": "assertChecked", "checked": False},
         {"name": "assertSnapshot", "ariaSnapshot": "- button"},
-        {"name": "setInputFiles", "files": ["a.txt"]},
+        {"name": "hover"},
+        {"name": "setInputFiles", "files": ["a.txt", "b.txt"]},
+        {"name": "setInputFiles", "files": []},
     ):
         action = {**raw, "selector": "internal:role=button"}
         line = {key: value for key, value in action.items() if key != "ariaSnapshot"}
@@ -472,6 +535,8 @@ def test_the_assertions_of_the_toolbar_are_told_with_what_they_expect(
         ("assert_value", {"text": "guest"}),
         ("assert_checked", {"checked": False}),
         ("assert_snapshot", {"text": "- button"}),
+        ("hover", {}),
+        ("upload_file", {"file": "a.txt"}),
     ]
     assert all(
         action.locator == {"strategy": "role", "role": "button", "name": "Save"}
