@@ -409,10 +409,10 @@ def test_the_video_of_the_run_goes_on_after_the_frames(site: str, tmp_path: Path
             session.page.goto(site + "/flash")
             with session.frames() as frames:
                 assert frames is not None
-                # A page that stands still may give no frame at all: the logo makes one. On a
-                # loaded machine it may come late.
-                session.page.evaluate("window.flash(0, 0)")
+                # A page that stands still gives no frame at all, and a loaded machine may lose
+                # the frame of one change: the logo comes and goes until a frame is taken.
                 for _ in range(20):
+                    session.page.evaluate("window.flash(0, 150)")
                     frames.wait(300)
                     if frames.taken:
                         break
