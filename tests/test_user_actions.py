@@ -7,7 +7,9 @@ of the browser library, whose events the pages take for real ones."""
 import inspect
 import json
 import logging
+import time
 from collections.abc import Callable, Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -15,7 +17,7 @@ from playwright._impl.browser_context import BrowserContext
 from playwright.sync_api import Locator, Page
 from specs import validator_for
 
-from alyvix.web import BrowserSettings, WebSession
+from alyvix.web import BrowserSettings, WebSession, user_actions
 from alyvix.web.user_actions import UserAction, UserActions, capture_context, to_locator
 
 PASSWORD = "not-a-real-password"  # noqa: S105
@@ -110,6 +112,23 @@ def test_a_click_that_the_library_tells_late_comes_before_its_navigation(
 
     for told in late:
         tell(*told)
+    assert made.settle()
+    assert made.names() == ["goto", "reached", "click", "reached"]
+
+
+def test_a_click_comes_before_its_navigation_when_the_clock_stands_still(
+    watch: Callable[..., Watch], site: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = watch()
+    made.actions.start(site + "/form")
+    assert made.settle()
+    # The clock of Windows on Python 3.12 and older moves in steps of 16 ms: the click and
+    # the navigation come in at the same time.
+    still = time.monotonic()
+    with monkeypatch.context() as patch:
+        patch.setattr(user_actions, "time", SimpleNamespace(monotonic=lambda: still))
+        made.click(made.page.get_by_role("link", name="Next page"))
+        made.page.wait_for_url("**/next")
     assert made.settle()
     assert made.names() == ["goto", "reached", "click", "reached"]
 

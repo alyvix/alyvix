@@ -16,6 +16,7 @@ recording. The navigations come from the events of the pages.
 
 import json
 import logging
+import math
 import sys
 import time
 from collections import deque
@@ -220,6 +221,8 @@ class UserActions:
         self._events: deque[_PageEvent] = deque(maxlen=_KEPT)
         self._told: deque[_Told] = deque()
         self._navigations: list[_Navigation] = []
+        # When the last thing came in (`_now`).
+        self._last = 0.0
         # The address that each page was last told to be at, as a key (`url_key`).
         self._at: dict[Page, str] = {}
 
@@ -374,7 +377,14 @@ class UserActions:
             if isinstance(raw, dict) and data.get("name") == "assertSnapshot":
                 # The line of code leaves the snapshot out.
                 data["ariaSnapshot"] = raw.get("ariaSnapshot")
-            self._told.append(_Told(time.monotonic(), self._page_of(page), updates, data))
+            self._told.append(_Told(self._now(), self._page_of(page), updates, data))
+
+    def _now(self) -> float:
+        """The time of something that came in: never the same time twice, so that what came
+        in keeps its order. The clock of Windows stands still for 16 ms on Python 3.12 and
+        older, and a click and the navigation it causes are closer than that."""
+        self._last = max(time.monotonic(), math.nextafter(self._last, math.inf))
+        return self._last
 
     def _page_of(self, impl: Any) -> Page | None:
         return next((page for page in self._watched if page._impl_obj is impl), None)
@@ -399,7 +409,7 @@ class UserActions:
             return
         if frame != page.main_frame or frame.url in _NO_PAGE:
             return
-        self._navigations.append(_Navigation(page, frame.url, time.monotonic()))
+        self._navigations.append(_Navigation(page, frame.url, self._now()))
         _LOG.debug("a navigation came at %.3f", self._navigations[-1].at)
 
     def _live_page(self) -> Page | None:
@@ -439,7 +449,7 @@ class UserActions:
         elif kind == "event" and isinstance(message.get("target"), str):
             self._events.append(
                 _PageEvent(
-                    time.monotonic(),
+                    self._now(),
                     source["page"],
                     str(message.get("event", "")),
                     message["target"],
