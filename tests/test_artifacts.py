@@ -127,24 +127,30 @@ def test_the_browser_starts_ahead_of_the_flow_and_is_in_no_measure(
     site: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     warm_up = WebSession.warm_up
+    starts: list[float] = []
 
     def slow(session: WebSession) -> None:
-        # Much longer than the two steps take, also on a loaded machine.
+        began = time.monotonic()
         time.sleep(4)
         warm_up(session)
+        starts.append(time.monotonic() - began)
 
     monkeypatch.setattr(WebSession, "warm_up", slow)
     logic = _logic(_steps(site, fail=False))
     logic["graphs"]["main"]["groups"] = [
         {"id": "g1", "name": "Open", "nodes": ["open", "press"], "measure": {"enabled": True}}
     ]
+    began = time.monotonic()
     found = _report(logic, tmp_path)
+    # What the whole run took without the start of the browser: the steps, on a loaded
+    # machine too, and what the run does around them.
+    rest_us = (time.monotonic() - began - starts[0]) * 1_000_000
     assert found.run["exit"] == "ok"
     group = next(span for span in found.spans if span["kind"] == "group")
     # Neither the group that holds the first step in the browser nor the run pays for the
-    # start of the browser.
-    assert group["wall_us"] < 4_000_000
-    assert found.run["duration_us"] < 4_000_000
+    # start of the browser: with it, each would be longer than everything else together.
+    assert group["wall_us"] < rest_us
+    assert found.run["duration_us"] < rest_us
     assert found.spans[0]["attributes"]["unmeasured_ms"] >= 4000
 
 
