@@ -24,7 +24,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
 from alyvix import __version__, flow, report, spec, testcase, web
-from alyvix._native import Archive, Picture, StoreError
+from alyvix._native import Archive, Picture, Store, StoreError
 from alyvix.cv.errors import VisionFailure
 from alyvix.session import protocol, vision
 from alyvix.session.live import BrowserNotReady, LiveBrowser
@@ -71,6 +71,9 @@ _ALLOWED: Final[Mapping[str, frozenset[str]]] = {
     "inspect.test_locator": _WITH_BROWSER,
     "inspect.outline": _WITH_BROWSER,
     "screenshot.read": frozenset({"idle", "running", "paused", "recording"}),
+    "report.picture": frozenset({"idle", "running", "paused", "recording"}),
+    "report.artifact": frozenset({"idle", "running", "paused", "recording"}),
+    "report.network": frozenset({"idle", "running", "paused", "recording"}),
     "capture.screenshot": _WITH_BROWSER,
     # On a picture of the session they need no browser.
     "vision.test": frozenset({"idle", "paused", "recording"}),
@@ -131,6 +134,9 @@ class Server:
         self._live: LiveBrowser | None = None
         self._thread: threading.Thread | None = None
         self._case: testcase.Testcase | None = None
+        # The report that `load` opened last: the `report.` commands read its pictures and
+        # its artifacts.
+        self._report: report.Report | None = None
         # The breakpoints of the session: nodes as (graph, node), where a debug run waits,
         # and lines of code files as (entry, line), where it stops for the IDE of the user.
         self._breakpoints: frozenset[tuple[str, str]] = frozenset()
@@ -175,6 +181,9 @@ class Server:
             ),
             "inspect.outline": lambda _params: self._inspect(LiveBrowser.inspect_outline),
             "screenshot.read": self._read_screenshot,
+            "report.picture": self._report_picture,
+            "report.artifact": self._report_artifact,
+            "report.network": self._report_network,
             "capture.screenshot": self._capture,
             "vision.test": self._test_vision,
             "vision.suggest": self._suggest,
@@ -299,7 +308,10 @@ class Server:
             except testcase.ArchiveError as error:
                 if error.kind != "not_a_testcase":
                     raise
-                return _report_content(report.read(path))
+                found = report.read(path)
+                result = _report_content(found)
+                self._report = found
+                return result
         except FileNotFoundError:
             raise _Refusal("file_not_found", "The file does not exist.") from None
         except OSError:
@@ -710,6 +722,64 @@ class Server:
             raise _Refusal("file_not_readable", "The picture could not be written.") from None
         return {"path": str(path), "width": picture.width, "height": picture.height}
 
+    def _report_picture(self, params: _Json) -> _Json:
+        """A picture of the report loaded last, as a new PNG file of the session folder: a
+        screenshot of the run by its frame, or a definition screenshot of the test case that
+        ran by its id."""
+        found = self._loaded_report()
+        try:
+            if "frame" in params:
+                picture = _run_picture(found, params["frame"])
+            else:
+                picture = _definition_picture(found, params["id"])
+        except StoreError:
+            _LOG.warning("a picture of the report could not be read", exc_info=True)
+            raise _Refusal(
+                "archive_invalid", "The picture cannot be read: the report is damaged."
+            ) from None
+        if picture is None:
+            raise _Refusal("not_found", "The report has no such picture.")
+        path = self._report_file("picture.png", pictures.png_of(picture))
+        return {"path": str(path), "width": picture.width, "height": picture.height}
+
+    def _report_artifact(self, params: _Json) -> _Json:
+        """An artifact of the report loaded last, as a new file of the session folder."""
+        name: str = params["name"]
+        data = self._loaded_report().archive.get(report.ARTIFACTS + name)
+        if data is None:
+            raise _Refusal("not_found", "The report has no artifact with this name.")
+        path = self._report_file(name, data)
+        return {"path": str(path), "size": len(data)}
+
+    def _report_network(self, _params: _Json) -> _Json:
+        try:
+            found = report.network_log(self._loaded_report())
+        except report.ArchiveError:
+            _LOG.warning("the network log of a report could not be read", exc_info=True)
+            raise _Refusal(
+                "archive_invalid", "The network log cannot be read: the report is damaged."
+            ) from None
+        if found is None:
+            raise _Refusal("not_found", "The report has no network log.")
+        return {"requests": found.requests, "truncated": found.truncated}
+
+    def _loaded_report(self) -> report.Report:
+        if self._report is None:
+            raise _Refusal("not_found", "No report is loaded.")
+        return self._report
+
+    def _report_file(self, name: str, data: bytes) -> Path:
+        """A new file of the session folder with `data`. The name has a part of its own: the
+        host may still hold the path of a file of another report."""
+        try:
+            folder = self._session_folder() / "report"
+            folder.mkdir(exist_ok=True)
+            path = folder / f"{uuid4().hex}-{name}"
+            path.write_bytes(data)
+        except OSError:
+            raise _Refusal("file_not_readable", "The file could not be written.") from None
+        return path
+
     def _capture(self, _params: _Json) -> _Json:
         """A picture of the page of the open browser, as a new file of the session folder."""
         taken = self._inspect(LiveBrowser.picture)
@@ -949,6 +1019,27 @@ def _report_content(found: report.Report) -> _Json:
         "pictures": archive.get(report.SCREENSHOTS_ENTRY) is not None,
     }
     return result
+
+
+def _run_picture(found: report.Report, frame: int) -> Picture | None:
+    """A screenshot of the run. Raises `StoreError` for a store that cannot be read."""
+    data = found.archive.get(report.SCREENSHOTS_ENTRY)
+    if data is None:
+        return None
+    store = Store(data)
+    return store.rebuild(frame) if frame < len(store) else None
+
+
+def _definition_picture(found: report.Report, screenshot_id: str) -> Picture | None:
+    """A definition screenshot of the test case that ran, as the report keeps it. Raises
+    `StoreError` for a store that cannot be read."""
+    copy = Archive.new_testcase()
+    folder = _IN_REPORT + pictures.FOLDER
+    for entry in found.archive.paths():
+        data = found.archive.get(entry)
+        if entry.startswith(folder) and data is not None:
+            copy.insert(entry.removeprefix(_IN_REPORT), data)
+    return pictures.read(testcase.Testcase(copy, {}, None), screenshot_id)
 
 
 def _code_files(archive: Archive, prefix: str = "") -> dict[str, str]:

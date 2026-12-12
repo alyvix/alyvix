@@ -15,7 +15,8 @@ COMMANDS = (
     "initialize load save validate run debug pause resume step_over step_into step_out stop break "
     "set_breakpoints get_variables set_variable evaluate_pin record.start record.stop "
     "inspect.start inspect.stop inspect.pick inspect.test_locator inspect.outline "
-    "screenshot.read capture.screenshot vision.test vision.suggest shutdown"
+    "screenshot.read report.picture report.artifact report.network capture.screenshot "
+    "vision.test vision.suggest shutdown"
 ).split()
 EVENTS = (
     "run.started span.started span.finished node.started node.finished value.changed log "

@@ -130,6 +130,9 @@ whenever a browser is open: in `Paused` and in `Recording`._
 | `inspect.test_locator` | Paused, Recording | Counts and highlights the matches of a locator |
 | `inspect.outline` | Paused, Recording | The accessibility tree of the page, as rows |
 | `screenshot.read` | Idle, Running, Paused, Recording | Writes a definition screenshot of the loaded test case as a PNG file |
+| `report.picture` | Idle, Running, Paused, Recording | Writes a picture of the report loaded last as a PNG file: a screenshot of the run, or a definition screenshot of the test case that ran |
+| `report.artifact` | Idle, Running, Paused, Recording | Writes an artifact of the report loaded last (a video, for example) as a file |
+| `report.network` | Idle, Running, Paused, Recording | The network log of the report loaded last, as rows of a table |
 | `capture.screenshot` | Paused, Recording | Takes a picture of the page for a vision node |
 | `vision.suggest` | Idle, Paused, Recording | Proposes boxes on a picture for the components of a vision node |
 | `vision.test` | Idle, Paused, Recording (the current page: Paused, Recording) | Tries the components of a vision node on a picture |
@@ -273,6 +276,56 @@ case that ran, as the report keeps it, and with `report`: the run (`run.json`), 
 replay it on the graph. A report is only looked at: the test case that the runtime keeps does
 not change. `load` answers only with documents that follow their schema; a file with
 another content is refused as `archive_invalid`.
+
+**The pictures and the artifacts of a report.** They are not in the answer of `load`: a video
+or a network log can be large. The runtime keeps the report that `load` opened last (also when
+a test case is loaded after it), and three commands read it. Each one is refused with
+`not_found` before a report was loaded, and when the report has no such thing.
+
+- `report.picture` with a `frame` rebuilds a screenshot of the run (`screenshots/run.axs`; a
+  span names its frames in `screenshots`). With an `id` it rebuilds a definition screenshot of
+  the test case that ran, as the report keeps it: the loaded test case may be another one, or
+  a later version, so `screenshot.read` is not the way for it. The answer has the path of a
+  new PNG file of the session folder, and its size.
+- `report.artifact` writes a file of `artifacts/` (a name of the answer of `load`, such as
+  `video.webm`) as a new file of the session folder, whose name ends with the name of the
+  artifact. A host plays a video from there.
+- `report.network` reads `artifacts/network.har` and gives its requests as rows, in the order
+  they began: when (`start_ms`), how long, method, address, status, type, size and the phases
+  of the request. At most 5000 rows (`truncated` says when there were more), an address of at
+  most 2048 characters; a request that the file does not describe as a network log does is
+  left out, and a file that is not a network log is `archive_invalid`. `start_ms` is on the
+  clock of the machine: the offsets of the spans leave out the time when the clock of the
+  measures stood still (the start of the browser, a screenshot, a wait of a debug run), so
+  the two do not line up exactly.
+- A store of pictures that cannot be read is `archive_invalid`. The names of the new files
+  have a part of their own: a host that still holds the path of a file of another report
+  never gets the wrong picture.
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant R as Runtime (Server)
+    participant A as Report file (in memory)
+    participant F as Session folder
+
+    H->>R: load (path of a report)
+    R->>A: reads and checks it, keeps it
+    R-->>H: result (kind report, testcase, report: run, spans, flow, values, log, artifacts, pictures)
+    H->>R: report.picture (frame) or (id)
+    R->>A: rebuilds the frame of screenshots/run.axs, or of testcase/assets/screenshots/
+    R->>F: writes report/<random>-picture.png
+    R-->>H: result (path, width, height)
+    H->>R: report.artifact (name: video.webm)
+    R->>F: writes report/<random>-video.webm
+    R-->>H: result (path, size)
+    H->>R: report.network
+    R->>A: reads artifacts/network.har
+    R-->>H: result (requests, truncated)
+```
+
+_A host shows the pictures, plays the video and lists the requests of a report without reading
+the report file itself. Only paths of the session folder and rows travel in the messages._
 
 `store_screenshots: false` in the `run` command means that the run takes no screenshot, whatever
 the test case says, and records no video and no diagnostic trace, because they hold pictures of
@@ -582,7 +635,7 @@ schema). Every other error has the code -32000 and a stable name in `data.code`:
 | `capability_missing` | The test case needs something this process cannot give |
 | `packages_missing` | The packages that `requirements.txt` of the test case names are not installed |
 | `packages_changed` | The process has loaded packages of an older `requirements.txt` of the test case: it must be started again |
-| `not_found` | A node, pin, variable, screenshot or file named by the command does not exist, or a pin has no value |
+| `not_found` | A node, pin, variable, screenshot or file named by the command does not exist, or a pin has no value; for the `report.` commands, no report is loaded or it has no such picture, artifact or network log |
 | `locator_invalid` | `inspect.test_locator` got a locator that the browser cannot read |
 | `browser_not_ready` | The browser did not answer a command of the inspector in time, or could not start |
 | `internal_error` | Anything else; the details are in the diagnostics on the standard error, not in the message |

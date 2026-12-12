@@ -17,7 +17,7 @@ import socket
 import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final, Literal, NoReturn
 from uuid import UUID
@@ -31,7 +31,16 @@ from alyvix.perf import Record, SpanRecorder
 from alyvix.testcase import Testcase, put_documents, replace_file
 from alyvix.testcase.migrations import archive_error
 
-__all__ = ["ArchiveError", "Report", "Trigger", "new_run_id", "read", "write"]
+__all__ = [
+    "ArchiveError",
+    "NetworkLog",
+    "Report",
+    "Trigger",
+    "network_log",
+    "new_run_id",
+    "read",
+    "write",
+]
 
 type Trigger = Literal["manual", "schedule", "editor"]
 
@@ -51,6 +60,42 @@ _SPARE_BYTES: Final = 1024 * 1024
 _MAX_BYTES: Final = Archive.MAX_BYTES
 # The characters that a file name cannot hold on Windows, Linux or macOS (alyvix/spec/archive.md).
 _NOT_IN_FILE_NAME: Final = frozenset('/\\:*?"<>|')
+NETWORK_LOG_ENTRY: Final = ARTIFACTS + "network.har"
+# The most requests that `network_log` gives, and the longest address of one: a host shows
+# them in a table, and the answer of a command must stay small.
+MAX_REQUESTS: Final = 5000
+MAX_URL_CHARACTERS: Final = 2048
+# The parts of a request in a network log (HAR 1.2) that `network_log` reads. A request that
+# does not have them is left out: the file of a report is not trusted.
+_HAR_ENTRY: Final = Draft202012Validator(
+    {
+        "type": "object",
+        "properties": {
+            "startedDateTime": {"type": "string"},
+            "time": {"type": "number"},
+            "request": {
+                "type": "object",
+                "properties": {"method": {"type": "string"}, "url": {"type": "string"}},
+                "required": ["method", "url"],
+            },
+            "response": {
+                "type": "object",
+                "properties": {
+                    "status": {"type": "integer"},
+                    "content": {
+                        "type": "object",
+                        "properties": {"mimeType": {"type": "string"}},
+                    },
+                    "_transferSize": {"type": "integer"},
+                },
+                "required": ["status"],
+            },
+            "timings": {"type": "object", "additionalProperties": {"type": "number"}},
+        },
+        "required": ["startedDateTime", "time", "request", "response"],
+    }
+)
+_TIMINGS: Final = ("blocked", "dns", "connect", "ssl", "send", "wait", "receive")
 
 
 @dataclass(frozen=True)
@@ -65,6 +110,72 @@ class Report:
     flow: list[Record]
     values: list[Record]
     logs: list[Record]
+
+
+@dataclass(frozen=True)
+class NetworkLog:
+    """The requests of the network log of a report, as rows of a table, in the order they
+    began. `truncated` is True when the log has more than `MAX_REQUESTS`."""
+
+    requests: list[Record]
+    truncated: bool
+
+
+def network_log(found: Report) -> NetworkLog | None:
+    """The requests of `artifacts/network.har`, None when the report has no network log.
+
+    Each row has `start_ms` (from the start of the run, on the clock of the machine: the
+    measures of the run leave out the time when their clock stood still, a network log does
+    not), `duration_ms`, `method`, `url` (cut at `MAX_URL_CHARACTERS`; the other texts are
+    cut too), `status` (0 when no answer came), `mime_type` and `bytes` (the size on the
+    network) when the log says them, and `timings`, the phases of the request in
+    milliseconds. A request without these parts is left out. Raises `ArchiveError` when the
+    file is not a network log.
+    """
+    data = found.archive.get(NETWORK_LOG_ENTRY)
+    if data is None:
+        return None
+    try:
+        entries = json.loads(data.decode(), parse_constant=_refuse_constant)["log"]["entries"]
+        if not isinstance(entries, list):
+            raise TypeError("the entries are not a list")
+    except (ValueError, KeyError, TypeError) as err:
+        raise archive_error(
+            "invalid_entry", f'the entry "{NETWORK_LOG_ENTRY}" is not a network log'
+        ) from err
+    started = datetime.fromisoformat(found.run["started_at"])
+    rows: list[Record] = []
+    for entry in entries:
+        if not _HAR_ENTRY.is_valid(entry):
+            continue
+        try:
+            began = datetime.fromisoformat(entry["startedDateTime"])
+        except ValueError:
+            continue
+        if began.tzinfo is None:
+            continue
+        response = entry["response"]
+        row: Record = {
+            "start_ms": round((began - started).total_seconds() * 1000, 3),
+            "duration_ms": max(0.0, entry["time"]),
+            "method": entry["request"]["method"][:16],
+            "url": entry["request"]["url"][:MAX_URL_CHARACTERS],
+            "status": max(0, response["status"]),
+            # A phase that does not apply is -1 in the log.
+            "timings": {
+                name: value
+                for name, value in entry.get("timings", {}).items()
+                if name in _TIMINGS and value >= 0
+            },
+        }
+        mime_type = response.get("content", {}).get("mimeType", "")
+        if mime_type:
+            row["mime_type"] = mime_type[:255]
+        if response.get("_transferSize", -1) >= 0:
+            row["bytes"] = response["_transferSize"]
+        rows.append(row)
+    rows.sort(key=lambda row: row["start_ms"])
+    return NetworkLog(rows[:MAX_REQUESTS], len(rows) > MAX_REQUESTS)
 
 
 def new_run_id() -> UUID:

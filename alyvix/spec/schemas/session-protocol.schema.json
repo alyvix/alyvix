@@ -226,6 +226,27 @@
       "required": ["tag", "classes"],
       "additionalProperties": false
     },
+    "networkRequest": {
+      "description": "One request of the network log of a report.",
+      "type": "object",
+      "properties": {
+        "start_ms": { "description": "When the request began, from the start of the run on the clock of the machine. The offsets of the report leave out the time when the clock of the measures stood still; this time does not.", "type": "number" },
+        "duration_ms": { "type": "number", "minimum": 0 },
+        "method": { "type": "string", "maxLength": 16 },
+        "url": { "type": "string", "maxLength": 2048 },
+        "status": { "description": "0 when no answer came.", "type": "integer", "minimum": 0 },
+        "mime_type": { "type": "string", "maxLength": 255 },
+        "bytes": { "description": "The size of the answer on the network.", "type": "integer", "minimum": 0 },
+        "timings": {
+          "description": "The phases of the request that apply to it, in milliseconds.",
+          "type": "object",
+          "propertyNames": { "enum": ["blocked", "dns", "connect", "ssl", "send", "wait", "receive"] },
+          "additionalProperties": { "type": "number", "minimum": 0 }
+        }
+      },
+      "required": ["start_ms", "duration_ms", "method", "url", "status", "timings"],
+      "additionalProperties": false
+    },
     "outlineRow": {
       "description": "One element of the accessibility tree of a page.",
       "type": "object",
@@ -676,6 +697,76 @@
         "height": { "type": "integer", "minimum": 1 }
       },
       "required": ["path", "width", "height"],
+      "additionalProperties": false
+    },
+
+    "params:report.picture": {
+      "description": "A picture of the report that load opened last: a screenshot of the run, or a definition screenshot of the test case that ran.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "frame": { "description": "A frame of screenshots/run.axs, as the screenshots of a span name it.", "type": "integer", "minimum": 0 }
+          },
+          "required": ["frame"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": { "description": "A definition screenshot of the test case in the report.", "$ref": "common.schema.json#/$defs/identifier" }
+          },
+          "required": ["id"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "result:report.picture": {
+      "type": "object",
+      "properties": {
+        "path": { "description": "A new PNG file in the session folder.", "type": "string" },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["path", "width", "height"],
+      "additionalProperties": false
+    },
+
+    "params:report.artifact": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "A file of artifacts/ of the report that load opened last, as its answer names it, for example video.webm.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "maxLength": 100
+        }
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    },
+    "result:report.artifact": {
+      "type": "object",
+      "properties": {
+        "path": { "description": "A new file in the session folder, with the bytes of the artifact.", "type": "string" },
+        "size": { "description": "The size of the file in bytes.", "type": "integer", "minimum": 0 }
+      },
+      "required": ["path", "size"],
+      "additionalProperties": false
+    },
+
+    "params:report.network": { "$ref": "#/$defs/empty" },
+    "result:report.network": {
+      "type": "object",
+      "properties": {
+        "requests": {
+          "description": "The requests of artifacts/network.har of the report that load opened last, in the order they began, at most 5000.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/networkRequest" }
+        },
+        "truncated": { "description": "True when the log has more requests than are given.", "type": "boolean" }
+      },
+      "required": ["requests", "truncated"],
       "additionalProperties": false
     },
 

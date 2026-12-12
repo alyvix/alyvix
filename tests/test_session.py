@@ -23,7 +23,7 @@ from flows import START, document, function, graph, node
 from specs import FIXTURES, load_json, validator_for
 
 from alyvix import __version__, flow, report, testcase, web
-from alyvix._native import Picture
+from alyvix._native import Archive, Picture
 from alyvix.session import Run, RunOptions, Server, new_run_id, protocol
 from alyvix.session import server as session_server
 
@@ -692,6 +692,118 @@ def test_load_gives_the_test_case_inside_a_report(host: Host) -> None:
     assert [span["span_id"] for span in result["report"]["spans"]] == [1, 2, 3, 4, 5, 6, 7]
     assert result["report"]["pictures"] is True
     assert host.refused("validate")[1] == "not_found"
+
+
+def test_the_pictures_of_a_report_are_given_as_files(host: Host) -> None:
+    host.initialize()
+    assert host.refused("report.picture", {"frame": 0}) == (
+        protocol.RUNTIME_ERROR,
+        "not_found",
+        "No report is loaded.",
+    )
+    host.call("load", {"path": str(ARCHIVES / "portal_login_timeout.report.alyvix")})
+    shot = host.call("report.picture", {"frame": 0})
+    picture = Picture.from_png(Path(shot["path"]).read_bytes())
+    assert (shot["width"], shot["height"]) == (picture.width, picture.height) == (1280, 800)
+    # The definition screenshot of the test case as it ran, not of the loaded test case.
+    definition = host.call("report.picture", {"id": "s0"})
+    assert Picture.from_png(Path(definition["path"]).read_bytes()).pixels == picture.pixels
+    # Every answer is a file of its own.
+    assert host.call("report.picture", {"frame": 0})["path"] != shot["path"]
+    assert host.refused("report.picture", {"frame": 1})[1] == "not_found"
+    assert host.refused("report.picture", {"id": "s1"})[1] == "not_found"
+    for wrong in ({}, {"frame": 0, "id": "s0"}, {"frame": -1}):
+        assert host.refused("report.picture", wrong)[0] == protocol.INVALID_PARAMS
+    # The report stays the one of these commands when a test case is loaded.
+    host.call("load", {"path": str(ARCHIVES / "portal_login.alyvix")})
+    assert host.call("report.picture", {"frame": 0})["width"] == 1280
+
+
+def network_entry(started: str, url: str, **response: Any) -> Message:
+    return {
+        "startedDateTime": started,
+        "time": 12.5,
+        "request": {"method": "GET", "url": url},
+        "response": {"status": 200, **response},
+        "timings": {"blocked": -1, "dns": 1.5, "wait": 10, "receive": 1},
+    }
+
+
+def with_artifacts(tmp_path: Path, artifacts: dict[str, bytes]) -> Path:
+    """A copy of the report fixture with these files in `artifacts/`."""
+    archive = Archive.read((ARCHIVES / "portal_login_timeout.report.alyvix").read_bytes())
+    for name, data in artifacts.items():
+        archive.insert(report.ARTIFACTS + name, data)
+    path = tmp_path / "with-artifacts.report.alyvix"
+    path.write_bytes(archive.to_bytes())
+    return path
+
+
+def test_the_artifacts_of_a_report_are_given_as_files(host: Host, tmp_path: Path) -> None:
+    host.initialize()
+    video = b"\x1a\x45\xdf\xa3 not a whole video"
+    loaded = host.call("load", {"path": str(with_artifacts(tmp_path, {"video.webm": video}))})
+    assert loaded["report"]["artifacts"] == ["video.webm"]
+    given = host.call("report.artifact", {"name": "video.webm"})
+    assert (Path(given["path"]).read_bytes(), given["size"]) == (video, len(video))
+    assert Path(given["path"]).name.endswith("video.webm")
+    assert host.refused("report.artifact", {"name": "network.har"})[1] == "not_found"
+    # A name is a plain file name: it cannot leave the folder of the artifacts.
+    for wrong in ("../run.json", "video.webm/", ".hidden"):
+        assert host.refused("report.artifact", {"name": wrong})[0] == protocol.INVALID_PARAMS
+
+
+def test_the_network_log_of_a_report_is_given_as_rows(
+    host: Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The run of the fixture started at 2026-12-03T08:20:00.000Z.
+    log = {
+        "log": {
+            "entries": [
+                network_entry(
+                    "2026-12-03T08:20:01.250Z",
+                    "https://example.com/app.js",
+                    content={"mimeType": "text/javascript"},
+                    _transferSize=2048,
+                ),
+                network_entry("2026-12-03T08:20:00.500Z", "https://example.com/" + "a" * 3000),
+                # Not a request that can be read: left out.
+                {"startedDateTime": "2026-12-03T08:20:02Z", "request": {}},
+                network_entry("2026-12-03T08:20:03", "https://example.com/no-zone"),
+            ]
+        }
+    }
+    host.initialize()
+    assert host.refused("report.network")[1] == "not_found"
+    host.call("load", {"path": str(ARCHIVES / "portal_login_timeout.report.alyvix")})
+    assert host.refused("report.network") == (
+        protocol.RUNTIME_ERROR,
+        "not_found",
+        "The report has no network log.",
+    )
+    path = with_artifacts(tmp_path, {"network.har": json.dumps(log).encode()})
+    host.call("load", {"path": str(path)})
+    rows = host.call("report.network")
+    assert rows["truncated"] is False
+    first, second = rows["requests"]
+    assert (first["start_ms"], len(first["url"])) == (500.0, report.MAX_URL_CHARACTERS)
+    assert "mime_type" not in first and "bytes" not in first
+    assert first["timings"] == {"dns": 1.5, "wait": 10, "receive": 1}
+    assert second == {
+        "start_ms": 1250.0,
+        "duration_ms": 12.5,
+        "method": "GET",
+        "url": "https://example.com/app.js",
+        "status": 200,
+        "mime_type": "text/javascript",
+        "bytes": 2048,
+        "timings": {"dns": 1.5, "wait": 10, "receive": 1},
+    }
+    monkeypatch.setattr(report, "MAX_REQUESTS", 1)
+    assert host.call("report.network") == {"requests": [first], "truncated": True}
+
+    host.call("load", {"path": str(with_artifacts(tmp_path, {"network.har": b"[1, 2]"}))})
+    assert host.refused("report.network")[1] == "archive_invalid"
 
 
 def test_a_report_that_cannot_be_written_does_not_change_the_exit_of_the_run(

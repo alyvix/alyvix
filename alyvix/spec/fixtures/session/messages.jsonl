@@ -35,6 +35,12 @@
 {"kind":"event","method":"record.finished","message":{"jsonrpc":"2.0","method":"record.finished","params":{"reason":"stopped"}}}
 {"kind":"request","method":"screenshot.read","message":{"jsonrpc":"2.0","id":22,"method":"screenshot.read","params":{"id":"s0"}}}
 {"kind":"response","method":"screenshot.read","message":{"jsonrpc":"2.0","id":22,"result":{"path":"C:\\session\\stored\\screenshot-s0.png","width":1280,"height":800}}}
+{"kind":"request","method":"report.picture","message":{"jsonrpc":"2.0","id":23,"method":"report.picture","params":{"frame":0}}}
+{"kind":"response","method":"report.picture","message":{"jsonrpc":"2.0","id":23,"result":{"path":"C:\\session\\report\\5f0c6a1e9b2d4c7e8a3b1d2c4e6f8a0b-picture.png","width":1280,"height":800}}}
+{"kind":"request","method":"report.artifact","message":{"jsonrpc":"2.0","id":24,"method":"report.artifact","params":{"name":"video.webm"}}}
+{"kind":"response","method":"report.artifact","message":{"jsonrpc":"2.0","id":24,"result":{"path":"C:\\session\\report\\0b8a6f4e2c1d3b8a7e4c2d9b1e6a0c5f-video.webm","size":482133}}}
+{"kind":"request","method":"report.network","message":{"jsonrpc":"2.0","id":25,"method":"report.network","params":{}}}
+{"kind":"response","method":"report.network","message":{"jsonrpc":"2.0","id":25,"result":{"requests":[{"start_ms":1004.2,"duration_ms":10.05,"method":"GET","url":"https://example.com/login","status":200,"mime_type":"text/html; charset=utf-8","bytes":362,"timings":{"dns":1.72,"connect":1.38,"ssl":4.49,"send":0,"wait":0.58,"receive":1.88}}],"truncated":false}}}
 {"kind":"request","method":"capture.screenshot","message":{"jsonrpc":"2.0","id":14,"method":"capture.screenshot","params":{}}}
 {"kind":"response","method":"capture.screenshot","message":{"jsonrpc":"2.0","id":14,"result":{"path":"C:\\session\\capture-0001.png","width":1280,"height":800,"context":{"viewport":{"width":1280,"height":800},"device_scale_factor":1,"browser_engine":"chromium","color_scheme":"light","locale":"en-US","operating_system":"windows","font_rendering":"directwrite"}}}}
 {"kind":"request","method":"vision.suggest","message":{"jsonrpc":"2.0","id":31,"method":"vision.suggest","params":{"image_path":"C:\\session\\capture-0001.png","scaling_factor":1}}}

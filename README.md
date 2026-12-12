@@ -640,7 +640,7 @@ flowchart LR
     RUNNER -->|"run, request_stop, request_break"| INTERPRETER
     RUNNER -->|"info, then closes the browser when the run is over"| WEB
     RUNNER -->|"write: the report file, when a folder was given"| REPORT
-    SERVER -->|"load of a report file: read"| REPORT
+    SERVER -->|"load of a report file: read; report.network: network_log"| REPORT
     INTERPRETER -->|"start and end of the run, of graphs and of nodes"| RECORDER
     RECORDER -->|"span.started, span.finished, value.changed, log"| RUNNER
     RUNNER -->|"run.started first, then the events of the recorder"| SERVER
@@ -654,7 +654,9 @@ and tells what happens in events; `run.finished` is always the last one, and it 
 file when the host gave a folder for it. A report that cannot be written does not change the exit
 of the run: the run log says so. `load` also opens a report file: it gives the test case that ran
 and what the run did (the run, its spans, its flow, its values and its log), only to look at and
-to replay, and the test case that the session keeps stays the same. `Run` is also what the
+to replay, and the test case that the session keeps stays the same. The pictures and the
+artifacts of that report come as new files of the session folder (`report.picture`,
+`report.artifact`), and its network log as rows of a table (`report.network`). `Run` is also what the
 `alyvix run` command uses, without a host. For an editor that draws a vision object, the session
 takes a picture of the open page (`capture.screenshot`), proposes boxes on a picture
 (`vision.suggest`) and tries the components once before they are saved (`vision.test`,
