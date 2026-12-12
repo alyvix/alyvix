@@ -32,6 +32,7 @@ SCHEMAS = {
     "manifest.json": "manifest.schema.json#/$defs/report",
     "run.json": "report.schema.json#/$defs/run",
     "spans.jsonl": "report.schema.json#/$defs/span",
+    "flow.jsonl": "report.schema.json#/$defs/step",
     "values.jsonl": "report.schema.json#/$defs/value",
     "log.jsonl": "report.schema.json#/$defs/log",
     "testcase/manifest.json": "manifest.schema.json#/$defs/testcase",
@@ -148,6 +149,8 @@ def test_a_run_with_measures_gives_a_report_that_follows_the_format(tmp_path: Pa
     found = report.read(path)
     assert found.run == run
     assert found.spans == recorder.spans
+    assert found.flow == recorder.flow
+    assert (found.values, found.logs) == (recorder.values, recorder.logs)
 
 
 def test_an_artifact_too_large_for_the_report_file_is_left_out_with_a_warning(

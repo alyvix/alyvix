@@ -37,6 +37,7 @@ pub(crate) fn is_allowed(kind: Kind, path: &str) -> bool {
                 "manifest.json"
                     | "run.json"
                     | "spans.jsonl"
+                    | "flow.jsonl"
                     | "values.jsonl"
                     | "log.jsonl"
                     | "screenshots/run.axs"
@@ -143,6 +144,7 @@ mod tests {
         for path in [
             "run.json",
             "spans.jsonl",
+            "flow.jsonl",
             "screenshots/run.axs",
             "artifacts/video.webm",
             "artifacts/video-2.webm",

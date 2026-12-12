@@ -4,9 +4,10 @@
 """Report files (`.report.alyvix`): write the report of a run, read one back.
 
 A report is an archive of the native module, like a test case: it holds `run.json`, the lines
-of the recorder (`spans.jsonl`, `values.jsonl`, `log.jsonl`), a copy of the test case that
-ran (`testcase/`), and when the run has them its screenshots (`screenshots/run.axs`) and its
-artifacts (`artifacts/`), so the run can be shown and replayed without the original file. The
+of the recorder (`spans.jsonl`, `flow.jsonl`, `values.jsonl`, `log.jsonl`), a copy of the
+test case that ran (`testcase/`), and when the run has them its screenshots
+(`screenshots/run.axs`) and its artifacts (`artifacts/`), so the run can be shown and
+replayed without the original file. The
 rules are in `alyvix/spec/archive.md` and `alyvix/spec/schemas/report.schema.json`.
 """
 
@@ -37,6 +38,10 @@ type Trigger = Literal["manual", "schedule", "editor"]
 SUFFIX: Final = ".report.alyvix"
 RUN_ENTRY: Final = "run.json"
 SPANS_ENTRY: Final = "spans.jsonl"
+FLOW_ENTRY: Final = "flow.jsonl"
+VALUES_ENTRY: Final = "values.jsonl"
+LOG_ENTRY: Final = "log.jsonl"
+ARTIFACTS: Final = "artifacts/"
 SCREENSHOTS_ENTRY: Final = "screenshots/run.axs"
 # The line of the run log for an artifact that is left out of the report, with its file name.
 TOO_LARGE: Final = "The artifact {} is too large for the report file."
@@ -50,12 +55,16 @@ _NOT_IN_FILE_NAME: Final = frozenset('/\\:*?"<>|')
 
 @dataclass(frozen=True)
 class Report:
-    """A report file that was read. `run` is `run.json` and `spans` are the lines of
-    `spans.jsonl`; both follow `report.schema.json`."""
+    """A report file that was read. `run` is `run.json`; `spans`, `flow`, `values` and `logs`
+    are the lines of `spans.jsonl`, `flow.jsonl`, `values.jsonl` and `log.jsonl`, empty for an
+    entry that the file does not have. All follow `report.schema.json`."""
 
     archive: Archive
     run: Record
     spans: list[Record]
+    flow: list[Record]
+    values: list[Record]
+    logs: list[Record]
 
 
 def new_run_id() -> UUID:
@@ -128,7 +137,8 @@ def write(
     text = json.dumps(run, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
     archive.insert(RUN_ENTRY, text.encode())
     archive.insert(SPANS_ENTRY, _lines(recorder.spans))
-    archive.insert("values.jsonl", _lines(recorder.values))
+    archive.insert(FLOW_ENTRY, _lines(recorder.flow))
+    archive.insert(VALUES_ENTRY, _lines(recorder.values))
     if screenshots is not None:
         archive.insert(SCREENSHOTS_ENTRY, screenshots)
     # The sizes before compression: an archive is refused when they are over the limit too.
@@ -138,9 +148,9 @@ def write(
         if used + len(data) > _MAX_BYTES:
             recorder.runtime_log("warning", TOO_LARGE.format(file_name))
             continue
-        archive.insert(f"artifacts/{file_name}", data)
+        archive.insert(ARTIFACTS + file_name, data)
         used += len(data)
-    archive.insert("log.jsonl", _lines(recorder.logs))
+    archive.insert(LOG_ENTRY, _lines(recorder.logs))
     archive.seal()
     stamp = f"{started:%Y%m%d_%H%M%S}_{started.microsecond // 1000:03d}_UTC{started:%z}"
     path = folder / f"{_file_name(name)}_{stamp}{SUFFIX}"
@@ -159,7 +169,8 @@ def _file_name(name: str) -> str:
 
 def read(path: Path) -> Report:
     """Read a report file. `ArchiveError` says why a file is refused: the native module checks
-    the archive, and `run.json` and `spans.jsonl` are checked against their schema here."""
+    the archive, and `run.json` and every line of the recorder are checked against their
+    schema here."""
     with path.open("rb") as file:
         # One byte over the limit is enough for the native reader to refuse the file.
         data = file.read(Archive.MAX_BYTES + 1)
@@ -167,12 +178,23 @@ def read(path: Path) -> Report:
     if archive.kind != "report":
         raise archive_error("not_a_report", "this file is a test case, not a report")
     run = _checked(f'the entry "{RUN_ENTRY}"', "run", _entry(archive, RUN_ENTRY))
-    spans = [
-        _checked(f'line {number} of the entry "{SPANS_ENTRY}"', "span", line)
-        for number, line in enumerate(_entry(archive, SPANS_ENTRY).split(b"\n"), start=1)
+    return Report(
+        archive,
+        run,
+        _checked_lines(SPANS_ENTRY, "span", _entry(archive, SPANS_ENTRY)),
+        _checked_lines(FLOW_ENTRY, "step", archive.get(FLOW_ENTRY) or b""),
+        _checked_lines(VALUES_ENTRY, "value", archive.get(VALUES_ENTRY) or b""),
+        _checked_lines(LOG_ENTRY, "log", archive.get(LOG_ENTRY) or b""),
+    )
+
+
+def _checked_lines(entry: str, definition: str, data: bytes) -> list[Record]:
+    """The lines of a JSON Lines entry, each checked against its definition in the schema."""
+    return [
+        _checked(f'line {number} of the entry "{entry}"', definition, line)
+        for number, line in enumerate(data.split(b"\n"), start=1)
         if line.strip()
     ]
-    return Report(archive, run, spans)
 
 
 def _platform() -> Literal["windows", "linux", "macos"]:

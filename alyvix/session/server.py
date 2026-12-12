@@ -299,7 +299,7 @@ class Server:
             except testcase.ArchiveError as error:
                 if error.kind != "not_a_testcase":
                     raise
-                return _report_content(report.read(path).archive)
+                return _report_content(report.read(path))
         except FileNotFoundError:
             raise _Refusal("file_not_found", "The file does not exist.") from None
         except OSError:
@@ -920,19 +920,35 @@ def _content(
     return result
 
 
-def _report_content(archive: Archive) -> _Json:
-    """A report gives the test case that ran, to look at: the loaded test case stays the one
-    that `save` and `run` work on."""
+def _report_content(found: report.Report) -> _Json:
+    """A report gives the test case that ran and what the run did, to look at and to replay:
+    the loaded test case stays the one that `save` and `run` work on."""
     # shortcut: the copy is given as it was stored, a report of an older format is not brought
     # to the current one; do it when a second format exists.
+    archive = found.archive
     layout = archive.get(_IN_REPORT + "layout.json")
-    return _content(
+    result = _content(
         "report",
         archive,
         _document(archive, _IN_REPORT + "testcase.json"),
         None if layout is None else _document(archive, _IN_REPORT + "layout.json"),
         _IN_REPORT,
     )
+    # Added after the check of the answer: the reader of the report checked every line.
+    result["report"] = {
+        "run": found.run,
+        "spans": found.spans,
+        "flow": found.flow,
+        "values": found.values,
+        "log": found.logs,
+        "artifacts": sorted(
+            path.removeprefix(report.ARTIFACTS)
+            for path in archive.paths()
+            if path.startswith(report.ARTIFACTS)
+        ),
+        "pictures": archive.get(report.SCREENSHOTS_ENTRY) is not None,
+    }
+    return result
 
 
 def _code_files(archive: Archive, prefix: str = "") -> dict[str, str]:

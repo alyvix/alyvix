@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://alyvix.com/spec/1/report.schema.json",
   "title": "Files of an Alyvix report archive",
-  "description": "run is the content of run.json. span, value and log are one line of spans.jsonl, values.jsonl and log.jsonl. Times inside a run are microseconds from the start of the run, on the monotonic clock of the runtime.",
+  "description": "run is the content of run.json. span, step, value and log are one line of spans.jsonl, flow.jsonl, values.jsonl and log.jsonl. Times inside a run are microseconds from the start of the run, on the monotonic clock of the runtime.",
   "$defs": {
     "status": {
       "description": "Result of a span, from best to worst, then the two that are not a result.",
@@ -176,6 +176,49 @@
         "description": "A span that ran has its times.",
         "required": ["start_offset_us", "wall_us", "duration_us", "timing_source"]
       }
+    },
+    "step": {
+      "description": "One node that the flow of the run reached, measured or not. The steps are in the order they began: a replay of the run on the graph follows them.",
+      "type": "object",
+      "properties": {
+        "ref": {
+          "description": "The node: its graph and its id.",
+          "type": "object",
+          "properties": {
+            "graph": { "$ref": "common.schema.json#/$defs/identifier" },
+            "node": { "$ref": "common.schema.json#/$defs/identifier" }
+          },
+          "required": ["graph", "node"],
+          "additionalProperties": false
+        },
+        "call_stack": {
+          "description": "The nodes that called the functions that lead here, outermost first. Missing for a node of an event graph.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/step/properties/ref" },
+          "minItems": 1
+        },
+        "iteration": {
+          "description": "Loop keys from the outermost loop inwards; empty outside loops.",
+          "type": "array",
+          "items": { "type": ["integer", "string"] }
+        },
+        "start_offset_us": { "$ref": "#/$defs/microseconds" },
+        "wall_us": {
+          "description": "How long the node ran, with the nodes it runs itself (the body of a loop, a called function). Missing when the run ended before the node did.",
+          "$ref": "#/$defs/microseconds"
+        },
+        "status": {
+          "description": "How the node ended. The span of a measured node also knows the limits: its status is the last word.",
+          "enum": ["ok", "failed", "timed_out"]
+        },
+        "span_id": {
+          "description": "The span of the node, when it is measured.",
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": ["ref", "iteration", "start_offset_us"],
+      "additionalProperties": false
     },
     "value": {
       "description": "A value that changed during the run: a variable, an output shown in reports, a text that was read.",

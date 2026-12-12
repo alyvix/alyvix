@@ -112,8 +112,8 @@ class _Frame:
 
 class SpanRecorder(Observer):
     """Give it to the interpreter as its observer, and as a service for the nodes that work
-    with measures. After the run, `spans`, `values` and `logs` hold the lines of the report
-    files, and `exit` the result of the run."""
+    with measures. After the run, `spans`, `flow`, `values` and `logs` hold the lines of the
+    report files, and `exit` the result of the run."""
 
     def __init__(
         self,
@@ -149,6 +149,9 @@ class SpanRecorder(Observer):
         self._frozen: float | None = None
         self.started_at = datetime.now(UTC)
         self.spans: list[Record] = []
+        # Every node the flow reached, in the order they began: what a replay follows.
+        self.flow: list[Record] = []
+        self._steps: dict[tuple[_Stack, str], Record] = {}
         self.values: list[Record] = []
         self.logs: list[Record] = []
         self.outputs: dict[str, object] = {}
@@ -215,6 +218,15 @@ class SpanRecorder(Observer):
 
     def before_node(self, position: Position) -> None:
         self._send("node.started", _place_of(position))
+        step = self._steps[position.call_stack, position.node] = {
+            **_place_of(position),
+            "start_offset_us": self._now(),
+        }
+        if position.call_stack:
+            step["call_stack"] = [
+                {"graph": graph, "node": node} for graph, node in position.call_stack
+            ]
+        self.flow.append(step)
         self._forget_skipped()
         graph = self._graph(position)
         node = graph.nodes[position.node]
@@ -254,6 +266,7 @@ class SpanRecorder(Observer):
         if node.timeout_ms is not None:
             span.record["timeout_ms"] = node.timeout_ms
         self._nodes[position.call_stack, node.id] = span
+        step["span_id"] = span.record["span_id"]
 
     def after_node(
         self, position: Position, failure: NodeFailure | None, handled: bool
@@ -262,6 +275,10 @@ class SpanRecorder(Observer):
         # is the last word on the node.
         ended = "ok" if failure is None else "timed_out" if failure.timed_out else "failed"
         self._send("node.finished", {**_place_of(position), "status": ended})
+        step = self._steps.pop((position.call_stack, position.node), None)
+        if step is not None:
+            step["wall_us"] = max(0, self._now() - step["start_offset_us"])
+            step["status"] = ended
         return self._node_ended(position, failure, handled)
 
     def _node_ended(

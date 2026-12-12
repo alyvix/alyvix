@@ -54,6 +54,7 @@ folder an archive is unpacked into.
 | `manifest.json` | yes | Format version, run identifier, identifier and hashes of the test case |
 | `run.json` | yes | The run |
 | `spans.jsonl` | yes | One line for each span |
+| `flow.jsonl` | no | One line for each node that the flow reached, measured or not, in the order they began: what a replay of the run on the graph follows. A report without it is replayed from its spans, so only through the measured nodes |
 | `values.jsonl`, `log.jsonl` | no | Values and log lines |
 | `testcase/<entry>` | `manifest.json` and `testcase.json` | Every entry of the test case that ran, except its `mimetype` |
 | `screenshots/run.axs` | no | Screenshots of the run |

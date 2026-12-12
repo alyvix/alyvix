@@ -642,6 +642,12 @@ def test_a_run_writes_its_report_where_the_host_asks_and_load_reads_it(
     assert loaded["kind"] == "report"
     assert loaded["manifest"]["run_id"] == run_id
     assert loaded["testcase"] == hello()
+    # What the run did, as the file keeps it: enough to replay the run on the graph.
+    told = loaded["report"]
+    assert (told["run"], told["spans"], told["flow"]) == (written.run, written.spans, written.flow)
+    assert told["flow"][0]["ref"]["graph"] == "main"
+    assert (told["values"], told["log"]) == (written.values, written.logs)
+    assert (told["artifacts"], told["pictures"]) == ([], False)
     # A report is only looked at: the loaded test case is still the one that runs.
     host.events.clear()
     host.call("run", RUN)
@@ -680,6 +686,11 @@ def test_load_gives_the_test_case_inside_a_report(host: Host) -> None:
         folder / "testcase" / "assets" / "screenshots" / "index.json"
     )
     assert result["problems"] == []
+    # A report without the entry of the flow: the list is empty and the spans tell the run.
+    assert result["report"]["flow"] == []
+    assert result["report"]["run"] == load_json(folder / "run.json")
+    assert [span["span_id"] for span in result["report"]["spans"]] == [1, 2, 3, 4, 5, 6, 7]
+    assert result["report"]["pictures"] is True
     assert host.refused("validate")[1] == "not_found"
 
 

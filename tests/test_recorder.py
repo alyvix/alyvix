@@ -284,6 +284,45 @@ def test_every_node_that_runs_tells_its_start_and_its_end_also_without_a_span() 
     assert ("node.started", "never") not in done.events
 
 
+def test_the_flow_holds_every_node_that_ran_in_order_with_its_span_when_it_has_one() -> None:
+    hidden = group(["a"], children=False)
+    steps = [step("a"), step("late", 7, fail="timeout"), step("never")]
+    done = record(document(chain(*steps, groups=[hidden])))
+    flow = done.recorder.flow
+    assert [(line["ref"], line["status"]) for line in flow] == [
+        ({"graph": "main", "node": "start"}, "ok"),
+        ({"graph": "main", "node": "a"}, "ok"),
+        ({"graph": "main", "node": "late"}, "timed_out"),
+        # The start nodes of the graphs that run after a failure.
+        ({"graph": "fail", "node": "start"}, "ok"),
+        ({"graph": "exit", "node": "start"}, "ok"),
+    ]
+    # Only a node with a measure names a span; a node that never ran has no line.
+    late = done.span("late")
+    assert [line.get("span_id") for line in flow[:3]] == [None, None, late["span_id"]]
+    assert (flow[2]["start_offset_us"], flow[2]["wall_us"]) == (
+        late["start_offset_us"],
+        late["wall_us"],
+    )
+    for line in flow:
+        validator_for("report.schema.json#/$defs/step").validate(line)
+
+
+def test_a_node_of_a_function_names_the_calls_that_lead_to_it() -> None:
+    f = function([ENTRY, step("inner", 4)], ["entry.then -> inner"], name="Log in")
+    done = record(document(chain(call(), step("after", 1)), functions={"f": f}))
+    inside = [line for line in done.recorder.flow if line["ref"]["graph"] == "f"]
+    assert inside
+    assert {tuple(sorted(call.items())) for line in inside for call in line["call_stack"]} == {
+        (("graph", "main"), ("node", "call"))
+    }
+    caller = next(line for line in done.recorder.flow if line["ref"]["node"] == "call")
+    # The call node ends after the nodes of its function.
+    assert caller["start_offset_us"] + caller["wall_us"] >= max(
+        line["start_offset_us"] + line["wall_us"] for line in inside
+    )
+
+
 # Limits and statuses -----------------------------------------------------------------------
 
 

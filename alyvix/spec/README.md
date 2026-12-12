@@ -41,6 +41,7 @@ flowchart LR
         RM["manifest.json"]
         RR["run.json"]
         RS["spans.jsonl"]
+        RF["flow.jsonl"]
         RV["values.jsonl"]
         RL["log.jsonl"]
     end
@@ -57,6 +58,7 @@ flowchart LR
     TI -->|"whole file"| SI
     RR -->|"$defs/run"| SR
     RS -->|"each line: $defs/span"| SR
+    RF -->|"each line: $defs/step"| SR
     RV -->|"each line: $defs/value"| SR
     RL -->|"each line: $defs/log"| SR
     SM -->|"uses"| SC

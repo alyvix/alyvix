@@ -267,8 +267,11 @@ _From a picture of the page to a saved vision object. The components travel as J
 pictures stay in the session folder: only `save` writes into the test case file._
 
 `load` of a report file answers with `kind: "report"`, the manifest of the report and the test
-case that ran, as the report keeps it. A report is only looked at: the test case that the runtime
-keeps does not change. `load` answers only with documents that follow their schema; a file with
+case that ran, as the report keeps it, and with `report`: the run (`run.json`), its `spans`, its
+`flow` (every node the flow reached, in order), its `values` and its `log`, the names of its
+`artifacts` and whether it holds `pictures`. This is what a host needs to show the run and to
+replay it on the graph. A report is only looked at: the test case that the runtime keeps does
+not change. `load` answers only with documents that follow their schema; a file with
 another content is refused as `archive_invalid`.
 
 `store_screenshots: false` in the `run` command means that the run takes no screenshot, whatever

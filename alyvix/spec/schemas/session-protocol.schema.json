@@ -319,7 +319,29 @@
           "description": "The text of requirements.txt. Missing when the file has none.",
           "type": "string"
         },
-        "problems": { "type": "array", "items": { "$ref": "#/$defs/problem" } }
+        "problems": { "type": "array", "items": { "$ref": "#/$defs/problem" } },
+        "report": {
+          "description": "Only for a report: what the run did. The lists are the lines of the entries of the file, empty for an entry it does not have.",
+          "type": "object",
+          "properties": {
+            "run": { "$ref": "report.schema.json#/$defs/run" },
+            "spans": { "type": "array", "items": { "$ref": "report.schema.json#/$defs/span" } },
+            "flow": { "type": "array", "items": { "$ref": "report.schema.json#/$defs/step" } },
+            "values": { "type": "array", "items": { "$ref": "report.schema.json#/$defs/value" } },
+            "log": { "type": "array", "items": { "$ref": "report.schema.json#/$defs/log" } },
+            "artifacts": {
+              "description": "The file names of the artifacts of the run, for example video.webm.",
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "pictures": {
+              "description": "True when the report holds the screenshots of the run.",
+              "type": "boolean"
+            }
+          },
+          "required": ["run", "spans", "flow", "values", "log", "artifacts", "pictures"],
+          "additionalProperties": false
+        }
       },
       "required": ["kind", "manifest", "testcase", "layout", "code", "problems"],
       "additionalProperties": false

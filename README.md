@@ -122,13 +122,13 @@ flowchart LR
     ID -->|"run_id, a UUID version 7"| HOST
     HOST -->|"run_id, name, trigger, arguments, secret names, folder"| WRITE
     TC -->|"archive, logic, layout"| WRITE
-    REC -->|"spans, values, logs, exit, state, started_at"| WRITE
+    REC -->|"spans, flow, values, logs, exit, state, started_at"| WRITE
     RESULT -->|"error_code, error_message"| WRITE
     INFO -->|"browser of run.json"| WRITE
     WRITE -->|"new_report: copy under testcase/, then run.json and the .jsonl entries, seal"| ARCHIVE
     WRITE -->|"to_bytes, temporary file, then replace"| FILE
     FILE -->|"bytes, at most Archive.MAX_BYTES"| READ
-    READ -->|"Archive.read, then run.json and spans.jsonl against report.schema.json"| SHOW
+    READ -->|"Archive.read, then run.json and every .jsonl line against report.schema.json"| SHOW
 ```
 
 *How a report is made and read back. The caller makes the run identifier before the run starts,
@@ -423,6 +423,11 @@ flowchart TB
 - *Inside a code node, each call of `alyvix.web` and each `perf.measure` of the code is a span
   of kind `detail` (see "Code nodes" below).*
 - *The status of the run span is the exit of the run: `ok`, `warning`, `critical` or `failed`.*
+- *The spans are the measures, so a node without a measure has none. The way of the run is
+  kept apart, in `flow.jsonl`: one line for each node that the flow reached (a start node, a
+  branch, a node inside a group that hides its spans), in the order they began, with its
+  time, how it ended, the calls that lead to it and the number of its span when it has one.
+  A replay of the run on the graph follows these lines.*
 
 ```mermaid
 flowchart TB
@@ -647,8 +652,9 @@ flowchart LR
 commands answers each of them at once. A run has a thread of its own, where its browser lives,
 and tells what happens in events; `run.finished` is always the last one, and it names the report
 file when the host gave a folder for it. A report that cannot be written does not change the exit
-of the run: the run log says so. `load` also opens a report file: it gives the test case that ran,
-only to look at, and the test case that the session keeps stays the same. `Run` is also what the
+of the run: the run log says so. `load` also opens a report file: it gives the test case that ran
+and what the run did (the run, its spans, its flow, its values and its log), only to look at and
+to replay, and the test case that the session keeps stays the same. `Run` is also what the
 `alyvix run` command uses, without a host. For an editor that draws a vision object, the session
 takes a picture of the open page (`capture.screenshot`), proposes boxes on a picture
 (`vision.suggest`) and tries the components once before they are saved (`vision.test`,
