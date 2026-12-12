@@ -288,8 +288,9 @@ a test case is loaded after it), and three commands read it. Each one is refused
   a later version, so `screenshot.read` is not the way for it. The answer has the path of a
   new PNG file of the session folder, and its size.
 - `report.artifact` writes a file of `artifacts/` (a name of the answer of `load`, such as
-  `video.webm`) as a new file of the session folder, whose name ends with the name of the
-  artifact. A host plays a video from there.
+  `video.webm`) as a file of the session folder, whose name ends with the name of the
+  artifact. A host plays a video from there. The file is written once for a loaded report:
+  the same command again answers with the same file.
 - `report.network` reads `artifacts/network.har` and gives its requests as rows, in the order
   they began: when (`start_ms`), how long, method, address, status, type, size and the phases
   of the request. At most 5000 rows (`truncated` says when there were more), an address of at

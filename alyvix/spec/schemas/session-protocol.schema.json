@@ -748,7 +748,7 @@
     "result:report.artifact": {
       "type": "object",
       "properties": {
-        "path": { "description": "A new file in the session folder, with the bytes of the artifact.", "type": "string" },
+        "path": { "description": "A file in the session folder, with the bytes of the artifact; the same file when the command is sent again for the same loaded report.", "type": "string" },
         "size": { "description": "The size of the file in bytes.", "type": "integer", "minimum": 0 }
       },
       "required": ["path", "size"],

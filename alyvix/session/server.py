@@ -137,6 +137,9 @@ class Server:
         # The report that `load` opened last: the `report.` commands read its pictures and
         # its artifacts.
         self._report: report.Report | None = None
+        # The artifacts of that report that were written into the session folder, by name: a
+        # video is written once, however often the host asks for it.
+        self._report_artifacts: dict[str, Path] = {}
         # The breakpoints of the session: nodes as (graph, node), where a debug run waits,
         # and lines of code files as (entry, line), where it stops for the IDE of the user.
         self._breakpoints: frozenset[tuple[str, str]] = frozenset()
@@ -311,6 +314,7 @@ class Server:
                 found = report.read(path)
                 result = _report_content(found)
                 self._report = found
+                self._report_artifacts = {}
                 return result
         except FileNotFoundError:
             raise _Refusal("file_not_found", "The file does not exist.") from None
@@ -748,7 +752,9 @@ class Server:
         data = self._loaded_report().archive.get(report.ARTIFACTS + name)
         if data is None:
             raise _Refusal("not_found", "The report has no artifact with this name.")
-        path = self._report_file(name, data)
+        path = self._report_artifacts.get(name)
+        if path is None or not path.is_file():
+            path = self._report_artifacts[name] = self._report_file(name, data)
         return {"path": str(path), "size": len(data)}
 
     def _report_network(self, _params: _Json) -> _Json:

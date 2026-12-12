@@ -747,6 +747,8 @@ def test_the_artifacts_of_a_report_are_given_as_files(host: Host, tmp_path: Path
     given = host.call("report.artifact", {"name": "video.webm"})
     assert (Path(given["path"]).read_bytes(), given["size"]) == (video, len(video))
     assert Path(given["path"]).name.endswith("video.webm")
+    # Asked again, it is the same file: a video is written once for a loaded report.
+    assert host.call("report.artifact", {"name": "video.webm"})["path"] == given["path"]
     assert host.refused("report.artifact", {"name": "network.har"})[1] == "not_found"
     # A name is a plain file name: it cannot leave the folder of the artifacts.
     for wrong in ("../run.json", "video.webm/", ".hidden"):
