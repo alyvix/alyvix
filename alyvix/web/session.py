@@ -163,6 +163,18 @@ class Frames:
             _LOG.info("the frames of a page could not be waited for: %s", error.message)
 
 
+@dataclass
+class _OpenedPage:
+    """A page of the context and when its video began."""
+
+    page: Page
+    # When the page opened, until its first picture says when it was taken: a video begins
+    # with the first picture of its page, some tenths of a second after the page opened.
+    began: datetime
+    # True while the first picture of the page is waited for.
+    watched: bool = False
+
+
 @dataclass(frozen=True)
 class Seen:
     """Something that happened in the pages and that a wait can look for."""
@@ -333,9 +345,8 @@ class WebSession:
         # The elements that received a secret or a sensitive value, by page and by locator.
         self._covered: dict[Page, dict[str, Locator]] = {}
         self._recording: Recording | None = None
-        # Every page of the context and when it opened, in that order: each has a video of
-        # its own, which begins then.
-        self._opened_pages: list[tuple[Page, datetime]] = []
+        # Every page of the context, in the order they opened: each has a video of its own.
+        self._opened_pages: list[_OpenedPage] = []
         # The texts that nothing may show: the secrets, and the sensitive values the fields got.
         self._private = {text for text in private if text}
         if settings.http_credentials is not None:
@@ -641,7 +652,39 @@ class WebSession:
     def _opened(self, page: Page) -> None:
         # A new tab or window, also one that the page opened: the flow goes on there.
         self._active = page
-        self._opened_pages.append((page, datetime.now(UTC)))
+        opened = _OpenedPage(page, datetime.now(UTC))
+        self._opened_pages.append(opened)
+        recording = self._recording
+        if recording is not None and recording.video:
+            self._watch_first_picture(opened)
+
+    def _watch_first_picture(self, opened: _OpenedPage) -> None:
+        """Note when the first picture of the page is taken: its video begins there."""
+
+        def first(frame: ScreencastFrame) -> None:
+            if opened.watched:
+                opened.began = datetime.fromtimestamp(frame["timestamp"] / 1000, UTC)
+                self._end_watch(opened)
+
+        # Before the start: the first picture can come while the start is still answered.
+        opened.watched = True
+        try:
+            opened.page.screencast.start(on_frame=first)
+        except Error as error:
+            # As far as the report knows, the video then begins when its page opened.
+            opened.watched = False
+            _LOG.info("the first picture of a page could not be watched: %s", error.message)
+
+    def _end_watch(self, opened: _OpenedPage) -> None:
+        """Stop waiting for the first picture of the page: only one screencast of a page can
+        give its frames, and a vision step needs it."""
+        if not opened.watched:
+            return
+        opened.watched = False
+        try:
+            opened.page.screencast.stop()
+        except Error as error:
+            _LOG.info("the screencast of a page could not stop: %s", error.message)
 
     def _current(self, context: BrowserContext) -> Page | None:
         """The current page as `page` chooses it, without opening one."""
@@ -792,6 +835,9 @@ class WebSession:
         they say when the picture of the page changed. None when the browser gives no
         screencast. A video or a trace that is being recorded goes on."""
         page = self.page
+        for opened in self._opened_pages:
+            if opened.page is page:
+                self._end_watch(opened)
         frames = Frames(page)
         scale = self._settings.device_scale_factor
         viewport = page.viewport_size or {
@@ -1056,7 +1102,7 @@ class WebSession:
             if recording.trace:
                 context.tracing.stop(path=recording.trace_file)
             if recording.video:
-                videos = [(page.video, opened) for page, opened in self._opened_pages]
+                videos = [(opened.page.video, opened.began) for opened in self._opened_pages]
                 self._videos = tuple((Path(video.path()), at) for video, at in videos if video)
         except Error as error:
             # The file is missing then, and the run says that it could not be read.

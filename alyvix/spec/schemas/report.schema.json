@@ -115,7 +115,7 @@
                 "pattern": "^video(-[0-9]{1,2})?\\.webm$"
               },
               "start_us": {
-                "description": "When the page of the video opened, on the clock of the machine: microseconds from the start of the run.",
+                "description": "When the video began, which is when the first picture of its page was taken, on the clock of the machine: microseconds from the start of the run.",
                 "$ref": "#/$defs/microseconds"
               }
             },
