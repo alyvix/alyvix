@@ -112,7 +112,8 @@ def test_a_test_case_that_cannot_run_ends_with_the_code_3(
     broken = document(graph([START, node("say", "util.log")]))
     assert main(["run", saved(tmp_path, broken)]) == 3
     assert capsys.readouterr().out.splitlines() == [
-        "main / say / message: This input needs a value or an edge. [input_missing]",
+        "main / say / message: The input 'message' has no value: write one in the node, or "
+        "connect an edge, a variable or a parameter to it. [input_missing]",
         "Problems found: 1.",
     ]
 

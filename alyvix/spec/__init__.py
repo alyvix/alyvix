@@ -15,6 +15,7 @@ from importlib import resources
 from typing import Any, Final
 
 from jsonschema import Draft202012Validator
+from jsonschema.exceptions import ValidationError
 from referencing import Registry, Resource
 
 SCHEMA_BASE: Final = "https://alyvix.com/spec/1/"
@@ -44,6 +45,57 @@ def validator_for(reference: str) -> Draft202012Validator:
     """A validator for a schema file (`testcase.schema.json`), or for one definition inside
     a schema file (`common.schema.json#/$defs/duration`)."""
     return Draft202012Validator({"$ref": SCHEMA_BASE + reference}, registry=_registry())
+
+
+_KINDS: Final = {
+    "string": "a text",
+    "integer": "a whole number",
+    "number": "a number",
+    "boolean": "true or false",
+    "array": "a list",
+    "object": "a group of values",
+    "null": "empty",
+}
+
+
+def wrong(error: ValidationError) -> str:
+    """What a value does against its schema, as the end of a sentence about that value: a
+    user reads it, so it names the limit and not the rule of the schema."""
+    limit: Any = error.validator_value
+    given: Any = error.instance
+    match error.validator:
+        case "required":
+            missing = [name for name in limit if name not in given]
+            return f"has no value for: {', '.join(missing)}"
+        case "additionalProperties":
+            known = error.schema.get("properties", {}) if isinstance(error.schema, dict) else {}
+            extra = [str(name) for name in given if name not in known]
+            return f"has a value that is not known there: {', '.join(extra)}"
+        case "type":
+            kinds = limit if isinstance(limit, list) else [limit]
+            return f"must be {' or '.join(_KINDS.get(kind, str(kind)) for kind in kinds)}"
+        case "enum":
+            return f"must be one of: {', '.join(str(item) for item in limit)}"
+        case "const":
+            return f"must be {limit}"
+        case "minimum":
+            return f"must be {limit} or more"
+        case "maximum":
+            return f"must be {limit} or less"
+        case "minItems":
+            return f"needs at least {limit} item{'' if limit == 1 else 's'}"
+        case "maxItems":
+            return f"can have at most {limit} items"
+        case "uniqueItems":
+            return "has the same item twice"
+        case "minLength":
+            return "cannot be empty" if limit == 1 else f"needs at least {limit} characters"
+        case "maxLength":
+            return f"can have at most {limit} characters"
+        case "pattern":
+            return f"is not written as it must be (the rule is {limit})"
+        case _:
+            return f"is not valid ({error.message})"
 
 
 @cache

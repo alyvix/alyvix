@@ -421,7 +421,7 @@ def test_the_message_names_the_types_a_limited_type_variable_may_take() -> None:
     )
     assert [issue.message for issue in validate(testcase, DESCRIPTORS)] == [
         "A value of type string cannot go into an input of type integer or float or duration.",
-        "The value of this input is not of its type, integer or float or duration.",
+        "The value of the input 'b' is not of its type, integer or float or duration.",
     ]
 
 
@@ -437,10 +437,18 @@ def test_the_full_check_reports_a_document_that_breaks_its_schema_once_for_each_
     assert [(issue.code, issue.message) for issue in check(document)] == [
         (
             "schema_invalid",
-            "The test case is not written as its format asks, at: variables/0/name.",
+            "The test case is not written as its format asks: 'variables/0/name' is not "
+            "written as it must be (the rule is ^[A-Za-z_][A-Za-z0-9_]*$).",
         ),
-        ("schema_invalid", "The test case is not written as its format asks, at: variables/1."),
-        ("schema_invalid", "The test case is not written as its format asks, at: graphs."),
+        (
+            "schema_invalid",
+            "The test case is not written as its format asks: 'variables/1' has no value "
+            "for: type.",
+        ),
+        (
+            "schema_invalid",
+            "The test case is not written as its format asks: 'graphs' has no value for: exit.",
+        ),
     ]
     assert [issue.code for issue in check([])] == ["schema_invalid"]
 
@@ -482,6 +490,49 @@ def test_the_validate_command_says_that_a_test_case_can_run(
     assert capsys.readouterr().out == "The test case is valid. It needs: browser.\n"
 
 
+@pytest.mark.parametrize(
+    ("broken", "message"),
+    [
+        (
+            node("a", "vision.object", config={"components": []}),
+            'This vision node has nothing to look for yet: open its picture ("Draw on the '
+            'picture" in its properties) and draw at least the main component.',
+        ),
+        (
+            node("a", "vision.object"),
+            'This vision node has nothing to look for yet: open its picture ("Draw on the '
+            'picture" in its properties) and draw at least the main component.',
+        ),
+        (
+            node("a", "data.make_list", config={"count": "many"}),
+            "The setting 'count' must be a whole number.",
+        ),
+        (
+            node("a", "data.make_list", config={"count": 2, "more": 1}),
+            "The group of settings of the node has a value that is not known there: more.",
+        ),
+        (
+            node("a", "data.literal"),
+            "The node has no value for its settings: type, value. Give them in the properties "
+            "of the node.",
+        ),
+        (
+            node("a", "vision.find_image"),
+            "The input 'template' has no value, and a value of type image cannot be written "
+            "by hand: connect an output, a variable or a parameter of that type to it.",
+        ),
+        (
+            log("a", {"value": "hello"})
+            | {"inputs": {"message": {"value": "hello"}, "old": {"value": 1}}},
+            "The node has a value for an input 'old', which its type does not have: the value "
+            "is never read.",
+        ),
+    ],
+)
+def test_a_problem_says_what_is_wrong_and_what_to_do(broken: Node, message: str) -> None:
+    assert message in [issue.message for issue in validate(case(broken), DESCRIPTORS)]
+
+
 def test_the_validate_command_lists_the_problems(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -492,7 +543,8 @@ def test_the_validate_command_lists_the_problems(
     testcase.save(testcase.new(document), path)
     assert main(["validate", str(path)]) == 1
     assert capsys.readouterr().out.splitlines() == [
-        "main / a / message: This input needs a value or an edge. [input_missing]",
+        "main / a / message: The input 'message' has no value: write one in the node, or "
+        "connect an edge, a variable or a parameter to it. [input_missing]",
         "fail / b: This program does not know the node type 'nope.nothing'. [node_type_unknown]",
         "Problems found: 2.",
     ]

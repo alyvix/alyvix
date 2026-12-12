@@ -143,6 +143,10 @@
           "description": "The run waits after this node, when the node ended well, until `stop` or `break`: the browser stays as the node left it. Used by \"record from here\". A run that never reaches the node, or where the node fails, ends as any other.",
           "$ref": "#/$defs/nodeReference"
         },
+        "until_before": {
+          "description": "With `until`: the run waits before that node instead, and the node never starts. What is wrong with that node does not refuse the run. When the host lets the run go on, the run ends as a stopped one. Used to take the picture of a vision node that has no components yet.",
+          "type": "boolean"
+        },
         "trigger": { "enum": ["manual", "schedule", "editor"] },
         "testcase_name": {
           "description": "Name written in the report: the file name without extension, or the name stored by the server.",

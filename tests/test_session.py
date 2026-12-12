@@ -328,7 +328,8 @@ def test_load_lists_the_problems_and_gives_an_empty_layout_when_there_is_none(
         {
             "severity": "error",
             "code": "input_missing",
-            "message": "This input needs a value or an edge.",
+            "message": "The input 'message' has no value: write one in the node, or connect "
+            "an edge, a variable or a parameter to it.",
             "graph": "main",
             "node": "say",
             "pin": "message",
@@ -358,7 +359,8 @@ def test_load_refuses_a_file_it_cannot_use(host: Host, tmp_path: Path) -> None:
     assert host.refused("load", {"path": str(broken)}) == (
         -32000,
         "archive_invalid",
-        "The file cannot be used: it is not written as its format asks, at: testcase.",
+        "The file cannot be used: it is not written as its format asks. 'testcase' has no "
+        "value for: settings, parameters, variables, functions.",
     )
     # Nothing was loaded.
     assert host.refused("validate")[1:] == ("not_found", "No test case is loaded.")
@@ -1198,6 +1200,58 @@ def test_a_run_that_does_not_reach_its_node_ends_as_any_other(host: Host, tmp_pa
         host.call("run", {**RUN, "until": {"graph": "main", "node": target}})
         assert host.until("run.finished")["exit"] == "failed"
         assert "paused" not in names(host.events)
+
+
+@pytest.mark.parametrize(
+    "unfinished",
+    [
+        # A node of a web page without its address.
+        node("look", "util.log"),
+        # A vision node that has no picture and no components yet.
+        node("look", "vision.object", config={"components": []}),
+    ],
+)
+def test_a_run_waits_before_a_node_with_problems_and_never_starts_it(
+    host: Host, tmp_path: Path, unfinished: Message
+) -> None:
+    logic = document(
+        graph(
+            [
+                START,
+                node("say", "util.log", inputs={"message": "before"}),
+                unfinished,
+                node("after", "util.log", inputs={"message": "after"}),
+            ],
+            ["start.then -> say", "say.then -> look", "look.then -> after"],
+        )
+    )
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, logic))})
+    up_to = {**RUN, "until": {"graph": "main", "node": "look"}}
+    # A run that would start the node is refused for its problems, as any other.
+    assert host.refused("run", up_to)[1] == "testcase_invalid"
+    host.call("run", {**up_to, "until_before": True})
+    assert host.until("paused") == {
+        "reason": "until",
+        "graph": "main",
+        "node": "look",
+        "call_stack": [],
+    }
+    assert user_logs(host.events) == ["before"]
+    # The host lets the run go on: the node never starts, and the run ends as a stopped one.
+    host.call("resume")
+    assert host.until("run.finished")["error_code"] == "stop_requested"
+    assert user_logs(host.events) == ["before"]
+    # At most the report says that the node was not executed.
+    spans = [e["params"] for e in host.events if e["method"].startswith("span.")]
+    looked = [span for span in spans if span["ref"].get("node") == "look"]
+    assert all(span.get("status") == "not_executed" for span in looked)
+
+    # What is wrong with another node still refuses the run.
+    logic["graphs"]["main"]["nodes"].append(node("other", "util.log"))
+    host.call("load", {"path": str(saved(tmp_path, logic, "other.alyvix"))})
+    code, name, _ = host.refused("run", {**up_to, "until_before": True})
+    assert (code, name) == (-32000, "testcase_invalid")
 
 
 def test_the_inspector_works_in_the_browser_of_a_recording(host: Host, home: str) -> None:

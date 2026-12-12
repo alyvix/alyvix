@@ -409,6 +409,7 @@ class Server:
             report_dir=Path(params["report_dir"]) if "report_dir" in params else None,
             store_screenshots=params.get("store_screenshots", True),
             until=None if until is None else (until["graph"], until["node"]),
+            until_before=params.get("until_before", False),
             debug=debug,
             stop_on_entry=stop_on_entry,
             breakpoints=self._breakpoints,
@@ -913,7 +914,8 @@ def _content(
         place = "/".join(str(step) for step in error.absolute_path)
         raise _Refusal(
             "archive_invalid",
-            f"The file cannot be used: it is not written as its format asks, at: {place}.",
+            "The file cannot be used: it is not written as its format asks. "
+            f"'{place}' {spec.wrong(error)}.",
         )
     return result
 

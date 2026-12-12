@@ -267,7 +267,9 @@ literals, names of variables and parameters, recursion. Given the code files of 
 case, it also checks that each code node has its file, that the file can be compiled and, for
 `code.python`, that the pins of the node are those of the signature of its function. Every
 problem is an `Issue` with a stable code, its place (graph, node, pin) and a message for the
-user. `pins.py` lists the pins of a node from its descriptor and the rules of dynamic pins;
+user. A message names the input or the setting it is about, says what is wrong with it and,
+where there is one way to put it right, what to do; `spec.wrong` turns what the schema
+refused into such a sentence. `pins.py` lists the pins of a node from its descriptor and the rules of dynamic pins;
 the editor has the same rules, and both are tested against `alyvix/spec/fixtures/pins`.*
 
 ```mermaid
@@ -666,7 +668,10 @@ stateDiagram-v2
 stands before each node and after it (`Interpreter(watch=...)`, a `flow.Scene`); `Run._watch`
 decides whether the run waits there: before its first node (`stop_on_entry`), before a node
 with a breakpoint (a `debug` run only), before the next node after `pause`, where a step ends
-(`_reached`), or after the node of `until`. While it waits, the thread of the run does what
+(`_reached`), or after the node of `until`. With `until_before` it waits before that node
+and never starts it: the problems of that node do not refuse the run, and a run that goes on
+from there ends as stopped. This is how an editor takes the picture of a vision node that
+has nothing to look for yet. While it waits, the thread of the run does what
 the other threads ask through a queue: it reads and sets variables and reads pins on the
 `Scene`, records, and gives the inspector its turns. The wait is off every clock: the recorder
 of the measures stands still (`SpanRecorder.off_the_clock`) and so does the clock of the

@@ -99,6 +99,10 @@ whenever a browser is open: in `Paused` and in `Recording`._
   node, when the node ended well: the event `paused` with the reason `until` says so. This is
   how "record from here" brings the browser to the right place before `record.start`. A run that
   never reaches the node, or where the node fails, ends as any other run, without `paused`.
+  With `until_before` as well, the run waits before that node instead, with the same event, and
+  the node never starts: what is wrong with that node does not refuse the run, and when the
+  host lets the run go on, the run ends as a stopped one. This is how an editor takes the
+  picture of the page for a vision node that has no components yet.
 - A recording ends with the event `record.finished`: after `record.stop`, when the user ends it
   in the page or closes the browser, or when the browser cannot start. `record.stop` is
   answered at once, as `stop` is.
@@ -312,8 +316,8 @@ _A debug run. Every wait of a run is announced by `paused` and ended by `resumed
 
 - **Where a run waits.** Always between two nodes: before a node (reasons `entry`,
   `breakpoint`, `pause`, `step`) or after the node of `until`. The node named by `paused` did
-  not start yet, except for `until`, where it is over. The time of a wait is in no measure, in
-  no budget of a group or of a function call, and in no timeout.
+  not start yet, except for `until` without `until_before`, where it is over. The time of a
+  wait is in no measure, in no budget of a group or of a function call, and in no timeout.
 - **Breakpoints** belong to the session: `set_breakpoints` replaces them all, in any state, and
   a run that waits or runs sees the new ones at once. Only a run started with `debug` waits at
   them.

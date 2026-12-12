@@ -126,6 +126,9 @@ class RunOptions:
     # The run waits after this node, given as (graph, node), until it is asked to go on or to
     # end. Only a run that sends its events to a host waits.
     until: tuple[str, str] | None = None
+    # True: the run waits before the node of `until` instead, and that node never starts, so
+    # what is wrong with it does not refuse the run. When the wait ends, the run ends.
+    until_before: bool = False
     # A debug run waits before each node of `breakpoints`, given as (graph, node), and with
     # `stop_on_entry` before its first node. Only a run of a session can wait.
     debug: bool = False
@@ -164,6 +167,9 @@ class Run:
         code = case.code
         requirements = case.requirements
         problems = flow.check(case.logic, code, case.templates, requirements)
+        if options.until_before:
+            # The node of `until` never starts: its problems do not matter to this run.
+            problems = [issue for issue in problems if (issue.graph, issue.node) != options.until]
         if problems:
             raise RunRefused(
                 "testcase_invalid", "The test case has problems and cannot run.", problems
@@ -596,6 +602,9 @@ class Run:
         reason = self._reason(scene)
         if reason is not None:
             self._recorder.off_the_clock(lambda: self._wait(scene, reason))
+            if reason == "until" and scene.before:
+                # The run was let in with the problems of this node: it never starts.
+                self.request_stop()
 
     def _reason(self, scene: flow.Scene) -> str | None:
         """Why the run waits here; None when it goes on."""
@@ -603,8 +612,12 @@ class Run:
         place = (position.graph, position.node)
         if self._ending:
             return None
+        at_until = place == self._options.until
         if not scene.before:
-            return "until" if place == self._options.until and not scene.failed else None
+            after = at_until and not self._options.until_before
+            return "until" if after and not scene.failed else None
+        if at_until and self._options.until_before:
+            return "until"
         if self._entry:
             self._entry = False
             return "entry"

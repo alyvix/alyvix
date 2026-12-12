@@ -49,6 +49,13 @@ _CALL: Final = "flow.call_function"
 _ENTRIES: Final = {False: "flow.start", True: "flow.function_entry"}
 _NORMAL_OUTPUTS: Final = ("then", "completed")
 _VISION_OBJECT: Final = "vision.object"
+_NO_COMPONENTS: Final = (
+    'This vision node has nothing to look for yet: open its picture ("Draw on the picture" '
+    "in its properties) and draw at least the main component."
+)
+_ALL_SETTINGS: Final = "The group of settings of the node"
+# The types whose values come only from another node, a variable or a parameter.
+_NOT_WRITTEN: Final = frozenset({"image", "measure"})
 _COMPONENT_TYPES: Final = ("image", "rectangle", "text")
 
 type _Type = tuple[str | None, str]
@@ -78,16 +85,18 @@ def check(
     are the file names in `assets/templates/`; without them the templates are not looked
     for. `requirements` is the text of `requirements.txt`; without it the packages are not
     looked at."""
-    places = dict.fromkeys(
-        "/".join(str(step) for step in error.absolute_path) or "the whole document"
-        for error in spec.validator_for("testcase.schema.json").iter_errors(document)
-    )
+    places: dict[str, str] = {}
+    for error in spec.validator_for("testcase.schema.json").iter_errors(document):
+        path = "/".join(str(step) for step in error.absolute_path)
+        # One problem for each place: the first thing that is wrong there.
+        places.setdefault(f"'{path}'" if path else "the document", spec.wrong(error))
     if places:
         return [
             Issue(
-                "schema_invalid", f"The test case is not written as its format asks, at: {place}."
+                "schema_invalid",
+                f"The test case is not written as its format asks: {place} {reason}.",
             )
-            for place in places
+            for place, reason in places.items()
         ]
     # The schema says that the document is an object.
     testcase = cast("Mapping[str, Any]", document)
@@ -406,16 +415,21 @@ class _Graph:
                     # One error for each missing setting: they are named together below.
                     incomplete = True
                     continue
-                where = "/".join(str(step) for step in error.absolute_path) or "the settings"
-                yield self._issue(
-                    "config_invalid",
-                    f"The settings of the node are not valid, at: {where}.",
-                    node_id,
-                )
-            if incomplete:
+                where = "/".join(str(step) for step in error.absolute_path)
+                if _has_no_components(node, where, error.validator):
+                    yield self._issue("config_invalid", _NO_COMPONENTS, node_id)
+                    continue
+                subject = f"The setting '{where}'" if where else _ALL_SETTINGS
+                yield self._issue("config_invalid", f"{subject} {spec.wrong(error)}.", node_id)
+            if incomplete and _has_no_components(node, "components", "minItems"):
+                yield self._issue("config_invalid", _NO_COMPONENTS, node_id)
+            elif incomplete:
                 missing = ", ".join(name for name in schema["required"] if name not in config)
                 yield self._issue(
-                    "config_invalid", f"The node has no value for its settings: {missing}.", node_id
+                    "config_invalid",
+                    f"The node has no value for its settings: {missing}. Give them in the "
+                    "properties of the node.",
+                    node_id,
                 )
             else:
                 yield from self._named_in_config(node_id, config, descriptor)
@@ -470,7 +484,9 @@ class _Graph:
         if len(found) != len(wanted):
             yield self._issue(
                 "pin_id_invalid",
-                "Two pins of the node would have the same name, or a name is not valid.",
+                "The settings of the node make pins that cannot exist: two of them have the "
+                "same name, or a name has other characters than letters, digits and "
+                "underscores. Change the names in the properties of the node.",
                 node["id"],
             )
 
@@ -495,7 +511,11 @@ class _Graph:
             pin = self._pins.get((node_id, False, pin_id))
             if pin is None or pin.type is None:
                 yield self._issue(
-                    "input_unknown", "The node has no data input with this name.", node_id, pin_id
+                    "input_unknown",
+                    f"The node has a value for an input '{pin_id}', which its type does not "
+                    "have: the value is never read.",
+                    node_id,
+                    pin_id,
                 )
                 continue
             yield from self._source(node_id, pin, source)
@@ -510,9 +530,7 @@ class _Graph:
             if pin_id not in listed and from_template:
                 # A place of a template without a value stays in the text as it is written.
                 continue
-            yield self._issue(
-                "input_missing", "This input needs a value or an edge.", node_id, pin_id
-            )
+            yield self._issue("input_missing", _input_missing(pin), node_id, pin_id)
 
     def _source(self, node_id: str, pin: NodePin, source: Mapping[str, Any]) -> Iterator[Issue]:
         if "value" in source:
@@ -524,7 +542,8 @@ class _Graph:
                 if not any(_is_literal(source["value"], one) for one in allowed):
                     yield self._issue(
                         "literal_invalid",
-                        f"The value of this input is not of its type, {' or '.join(allowed)}.",
+                        f"The value of the input '{pin.id}' is not of its type, "
+                        f"{' or '.join(allowed)}.",
                         node_id,
                         pin.id,
                     )
@@ -593,11 +612,14 @@ class _Graph:
                 ):
                     # The node type is unknown: that is already reported.
                     continue
+                missing_pin = from_pin if source is None else to_pin
                 yield self._issue(
                     "edge_pin_unknown",
-                    "An edge is connected to a node or a pin that does not exist.",
+                    f"An edge is connected to the pin '{missing_pin}' of the node "
+                    f"'{missing_node}', and the graph has no such node or pin: delete the edge "
+                    "and draw it again.",
                     missing_node,
-                    from_pin if source is None else to_pin,
+                    missing_pin,
                 )
                 continue
             is_exec = edge["kind"] == "exec"
@@ -736,6 +758,25 @@ def _indexed(node: Mapping[str, Any], descriptor: Mapping[str, Any]) -> Mapping[
                 for index, item in enumerate(items)
             ]
     return {**node, "config": config}
+
+
+def _has_no_components(node: Mapping[str, Any], where: str, rule: object) -> bool:
+    """True for a vision object whose list of components is missing or empty."""
+    return node["type"] == _VISION_OBJECT and where == "components" and rule == "minItems"
+
+
+def _input_missing(pin: NodePin) -> str:
+    """What to do about an input that has neither a value nor an edge."""
+    kind = pin.type or ""
+    if parse_type(kind)[1] in _NOT_WRITTEN:
+        return (
+            f"The input '{pin.id}' has no value, and a value of type {kind} cannot be written "
+            "by hand: connect an output, a variable or a parameter of that type to it."
+        )
+    return (
+        f"The input '{pin.id}' has no value: write one in the node, or connect an edge, a "
+        "variable or a parameter to it."
+    )
 
 
 def _type_of(items: list[Mapping[str, Any]], name: str) -> str | None:
