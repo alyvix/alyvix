@@ -199,6 +199,9 @@ def test_the_library_marks_the_element_under_the_mouse_only_while_the_actions_ar
     made.page.mouse.move(over[0] + 1, over[1])
     assert made.settle(300)
     assert marked(made.page)
+    # The page functions of the library that the bar calls.
+    for name in ("__pw_recorderState", "__pw_recorderSetMode", "__pw_recorderSetOverlayState"):
+        assert made.page.evaluate(f"typeof window.{name}") == "function"
     assert made.page.locator("x-alyvix-recorder .tool.disabled").count() == 0
     assert made.page.locator("x-alyvix-recorder .dot.on").count() == 1
 

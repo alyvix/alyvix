@@ -94,26 +94,103 @@ the browser. The other settings of the context change at any time.
 
 ## Internal parts of the library that Alyvix uses
 
-The public interface of the library has no recorder. A recording (`record.start` of the session
-protocol) uses parts of the client of the library that are not public, so an upgrade of the
-library must look at them. `tests/test_user_actions.py` fails when they move or change.
+The public interface of the library has no recorder: its recorder is a tool of its command
+line, with a window of its own. A recording (`record.start` of the session protocol) must work
+in the page exactly as that recorder does, so Alyvix runs the recorder that is inside the
+installed library. No code of the library is copied into this repository.
 
-| Part | Used for |
-| --- | --- |
-| `BrowserContext._start_recording(params, event_sink)`, `_stop_recording()` | The event stream of the recorder of the library, without its window |
-| The sink methods `action_added` and `action_updated`, called with the page, the action and a line of code | One call for each action; with the language `jsonl` the line of code is the action as JSON, with the locator as a tree of steps |
-| The names of the actions (`click`, `fill`, `press`, `check`, `uncheck`, `select`, `navigate`, `openPage`, `closePage`, `assertVisible`, `assertText`, `assertValue`, `assertChecked`, `assertSnapshot`) and of the steps of a locator | The rules of `alyvix/web/user_actions.py`. An unknown action is not recorded; an unknown locator is kept as the selector of the library |
-| `SyncBase._sync` | Calls the two functions above from the synchronous interface |
-| `Page._impl_obj.pick_locator()` as a task of `Page._loop`, and `Locator._selector` of its result | The inspector (`alyvix/web/inspector.py`): the public `pick_locator` waits until the user clicks, and the thread of the browser has other work meanwhile. `tests/test_inspector.py` watches it |
+The price is that the recorder is reached through parts of the library that are not public.
+The library may rename or change them in any release, without notice. Two things guard this:
 
-The library keeps one recorder for a browser, in the form that its first user asks for, and a
-pick ends a recording of the library. So the inspector first makes the recorder in the form of a
-recording (`UserActions.prime`), and a recording stops for the time of the picking
-(`UserActions.pause`, `resume`).
+- The version of the library is exact in `pyproject.toml`, so these parts change only when
+  the version is changed on purpose.
+- The tests named in the table below fail when a part is gone or works in another way, so a
+  new version cannot go out with a recorder that is broken in silence.
 
-What the code relies on beside the shape of the events: the library tells a click of the left
-button and a typed address about half a second late, and its page script listens on the
-document, after the listeners that `user_actions.js` puts on the window.
+### How the recorder is made and used
+
+```mermaid
+sequenceDiagram
+    participant ACTIONS as UserActions in user_actions.py
+    participant CLIENT as Python client of the library
+    participant DRIVER as Driver of the library
+    participant TOOL as Recorder script of the library in the page
+    participant BAR as Bar of user_actions.js in the page
+
+    ACTIONS->>CLIENT: _prime, Page._impl_obj.pick_locator as a task
+    CLIENT->>DRIVER: pick a locator
+    DRIVER->>DRIVER: makes the one recorder of the browser, in its full form
+    ACTIONS->>CLIENT: Page.cancel_pick_locator
+    CLIENT-->>ACTIONS: the pick is over, the recorder stays
+    ACTIONS->>CLIENT: _begin, BrowserContext._start_recording with the language jsonl
+    CLIENT->>DRIVER: start the recording
+    DRIVER->>TOOL: mode recording, with mark, locator, menu of actions and dialogs
+    TOOL-->>DRIVER: each action of the user
+    DRIVER-->>ACTIONS: action_added and action_updated, the action as JSON
+    BAR->>TOOL: __pw_recorderSetMode, an assertion tool or recording
+    BAR->>TOOL: __pw_recorderState every 500 ms, the mode and the place of the bar
+    ACTIONS->>CLIENT: stop, BrowserContext._stop_recording
+```
+
+_From `UserActions.start` to `UserActions.stop`. The library keeps one recorder for a browser,
+in the form that its first user asks for. A recording that asks first gets a small form, which
+marks no element, shows no locator and has no menu. A pick of the page asks for the full form,
+so `UserActions._prime` begins a pick and ends it at once, before the first recording. The bar
+at the top of the page belongs to Alyvix: the library shows its own toolbar only together with
+its window. The bar drives the recorder through the same page functions as that toolbar._
+
+### The parts, what breaks without them, and the test that says so
+
+The tests are in `tests/test_user_actions.py` unless another file is named.
+
+| Internal part | Used by | When it changes | Test that fails |
+| --- | --- | --- | --- |
+| `BrowserContext._start_recording(params, event_sink)` and `_stop_recording()` of the client (`playwright/_impl/browser_context.py`) | `UserActions._begin`, `pause`, `stop` | No recording starts: `record.start` fails | `test_the_recorder_of_the_library_is_where_alyvix_uses_it` checks the two functions and their parameters |
+| `Page._impl_obj.pick_locator()` of the client (`playwright/_impl/page.py`), run as a task of `Page._loop`, and the public `Page.cancel_pick_locator()` | `UserActions._prime` | The recorder is made in its small form: actions are still recorded, but nothing is marked and no locator, menu or dialog is shown | The same test for the functions; `test_the_library_marks_the_element_under_the_mouse_only_while_the_actions_are_told` for the effect |
+| The same pick, and `Locator._selector` of its result | The inspector (`alyvix/web/inspector.py`): the public `pick_locator` waits until the user clicks, and the thread of the browser has other work meanwhile | The inspector picks no element | `tests/test_inspector.py` |
+| `SyncBase._sync` | `UserActions`, to call the functions above from the synchronous interface | No recording starts | Every test of a recording |
+| The sink methods `action_added` and `action_updated`, called with the page, the action and a line of code. With the language `jsonl` the line of code is the action as JSON, with the locator as a tree of steps | `UserActions.action_added`, `action_updated` | Actions are lost or have no locator | `test_the_actions_of_a_user_are_told_in_their_order`, `test_what_the_tools_of_the_library_make_is_told_with_its_values` |
+| The names of the actions (`click`, `fill`, `press`, `check`, `uncheck`, `select`, `hover`, `setInputFiles`, `navigate`, `openPage`, `closePage`, `assertVisible`, `assertText`, `assertValue`, `assertChecked`, `assertSnapshot`) and of the steps of a locator | `_NAMES` and `to_locator` of `alyvix/web/user_actions.py` | An action with a new name is not recorded; a locator of a new shape is kept as the selector of the library | `test_what_the_tools_of_the_library_make_is_told_with_its_values`, `test_a_locator_of_the_library_becomes_a_locator_of_a_test_case` |
+| The page functions `__pw_recorderState()`, `__pw_recorderSetMode(mode)` and `__pw_recorderSetOverlayState({offsetX})`, and the mode names `recording`, `assertingVisibility`, `assertingText`, `assertingValue`, `assertingSnapshot` | The bar of `alyvix/web/user_actions.js` | The assertion tools of the bar stay off or do nothing, and the bar forgets where the user moved it. Recording itself goes on | `test_the_library_marks_the_element_under_the_mouse_only_while_the_actions_are_told` (the three functions are there, and the tools are on only while the actions are told), `test_a_tool_of_the_bar_makes_an_assertion_and_the_next_click_keeps_its_own_picture` |
+| The element `x-pw-glass`, in which the library draws its mark, its menu and its dialogs | `inLibrary` of `user_actions.js`, `_NO_BAR`, `_TAG_MARKS` and `_NO_MARKS` of `user_actions.py` | A click on a menu or a dialog of the library is taken for a click on the page, and the pictures of the nodes show the marks | `test_a_tool_of_the_bar_makes_an_assertion_and_the_next_click_keeps_its_own_picture`, `test_a_picture_that_covers_secrets_shows_neither_the_bar_nor_the_marks` |
+
+### What else the code relies on
+
+- The library tells a click of the left button and a typed address about half a second late,
+  and its page script listens on the document, after the listeners that `user_actions.js` puts
+  on the window.
+- A pick ends a recording of the library. So a recording stops for the time the inspector
+  picks an element (`UserActions.pause`, `resume`).
+- The cover of a secret in a picture is drawn in an `x-pw-glass` of its own, which the library
+  adds for that picture only. `UserActions.picture_style` marks the ones that are there
+  before the picture and hides only those, so the covers stay.
+
+### What differs from the recorder of the library
+
+- The toolbar is the bar of Alyvix. It has the four assertion tools and the button that
+  starts or ends the recording; it has no button to pause and none to pick a locator.
+- The locator next to the marked element is written as JavaScript (`getByRole(...)`): only the
+  window of the library can choose another language.
+- The entry "Pick locator" of the menu of a right click does nothing: it speaks to the window
+  of the library, which is not there. Studio has its own inspector for that.
+
+### Upgrading the library
+
+1. Change the version in `pyproject.toml` and at the top of this page, install the package,
+   and install its browsers (`python -m playwright install`).
+2. Run `pytest tests/test_user_actions.py tests/test_inspector.py tests/test_record.py`.
+3. If `test_the_recorder_of_the_library_is_where_alyvix_uses_it` fails, a function of the
+   client moved: look for its new name in `playwright/_impl/browser_context.py` and
+   `playwright/_impl/page.py` of the installed package.
+4. If nothing is marked any more, the driver makes its recorder in another way: in
+   `playwright/driver/package/lib/coreBundle.js` of the installed package, look at
+   `Recorder.forContext` and at what a pick and a recording ask of it (`recorderMode`).
+5. If the tools of the bar fail, look for the functions `__pw_recorder...` and for the mode
+   names in the same file.
+6. Run the whole test suite. Then record a short test case from Studio and look at the page:
+   the mark with its locator, the menu of a right click, the dialog of an assertion, and a
+   picture of a node without marks.
+7. Update the table above when a name changed.
 
 ## What is missing
 

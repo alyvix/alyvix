@@ -9,7 +9,8 @@ works as it does in the recorder of the library: the element under the mouse is 
 shows its locator, a right click offers the actions on the element, and the assertion tools
 have the dialogs of the library. This is an internal part of the library: its version is
 pinned, and `tests/test_user_actions.py` fails when the function or the shape of its events
-changes.
+changes. `docs/browser-library-coverage.md` lists every internal part that is used, what breaks
+when it changes, and the steps of an upgrade of the library.
 
 The library tells the action and its selector, some of them half a second late, and nothing
 about a navigation that an action caused. A small page script of our own (`user_actions.js`)

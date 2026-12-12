@@ -21,8 +21,9 @@ dependencies = [
     "jsonschema>=4.26,<5",
     # The registry of the schemas that refer to each other; jsonschema needs it too.
     "referencing>=0.37,<1",
-    # The browser library. An exact version: the browser binaries belong to it, and an upgrade
-    # is one reviewed change with the whole web test suite.
+    # The browser library. An exact version: the browser binaries belong to it, the recorder
+    # uses parts of it that are not public, and an upgrade is one reviewed change with the
+    # whole web test suite. The steps are in docs/browser-library-coverage.md.
     "playwright==1.65.3",
     # The debugger that an IDE attaches to at a breakpoint in the code of a test case. An exact
     # version: alyvix.session.code_debug uses two functions of it that are not public.

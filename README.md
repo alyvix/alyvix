@@ -706,7 +706,8 @@ flowchart LR
 *A recording (`record.start`). The actions come from the recorder of the browser library, on its
 event stream: no window of the library opens, and no page script of the library is kept here.
 That is an internal part of the library, so its version is pinned and a test fails when the
-function moves. The library does not say where an element was, whether a field hides its text,
+function moves: [docs/browser-library-coverage.md](docs/browser-library-coverage.md) lists
+every internal part, what breaks when it changes, and the steps of an upgrade. The library does not say where an element was, whether a field hides its text,
 or when exactly the user acted, and it tells a click half a second late; the page script
 `user_actions.js` sees the same DOM events first and tells the rest. For each new element the
 runtime takes the picture of the page at once, before the page reacts. The page works as it
