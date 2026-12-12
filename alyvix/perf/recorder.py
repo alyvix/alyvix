@@ -221,6 +221,9 @@ class SpanRecorder(Observer):
         step = self._steps[position.call_stack, position.node] = {
             **_place_of(position),
             "start_offset_us": self._now(),
+            # With the offset: when the node began on the clock of the machine, which is the
+            # clock of a video of the run.
+            "unmeasured_us": round(self._unmeasured * 1_000_000),
         }
         if position.call_stack:
             step["call_stack"] = [

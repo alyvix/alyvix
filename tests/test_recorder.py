@@ -658,6 +658,8 @@ def test_what_the_run_prepares_at_its_start_is_in_no_measure() -> None:
     # clock stood still.
     assert [(line["offset_us"], line["message"]) for line in done.recorder.logs] == [(0, "Ready.")]
     assert done.span("case")["attributes"] == {"unmeasured_ms": 1500}
+    # Every node began after it on the clock of the machine, and its line of the flow says so.
+    assert {line["unmeasured_us"] for line in done.recorder.flow} == {1_500_000}
     assert done.events[:2] == [("span.started", 1), ("log", "Ready.")]
 
 

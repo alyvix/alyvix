@@ -71,7 +71,10 @@ def checkout() -> dict[str, Any]:
 
 
 def run_and_write(
-    folder: Path, name: str = "checkout", artifacts: dict[str, bytes] | None = None
+    folder: Path,
+    name: str = "checkout",
+    artifacts: dict[str, bytes] | None = None,
+    video_starts: dict[str, int] | None = None,
 ) -> tuple[Path, perf.SpanRecorder, testcase.Testcase]:
     case = testcase.new(checkout())
     program = flow.compile_testcase(case.logic)
@@ -99,6 +102,7 @@ def run_and_write(
         browser=BROWSER,
         folder=folder,
         artifacts=artifacts,
+        video_starts=video_starts,
     )
     return path, recorder, case
 
@@ -157,12 +161,16 @@ def test_an_artifact_too_large_for_the_report_file_is_left_out_with_a_warning(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(report, "_MAX_BYTES", report._SPARE_BYTES + 100_000)
-    artifacts = {"network.har": b"{}", "video.webm": bytes(200_000)}
-    path, recorder, _ = run_and_write(tmp_path, artifacts=artifacts)
-    archive = report.read(path).archive
+    artifacts = {"network.har": b"{}", "video.webm": bytes(200_000), "video-2.webm": b"small"}
+    starts = {"video.webm": 1_500_000, "video-2.webm": 4_000_000}
+    path, recorder, _ = run_and_write(tmp_path, artifacts=artifacts, video_starts=starts)
+    found = report.read(path)
+    archive = found.archive
     archive.verify()
     assert archive.get("artifacts/network.har") == b"{}"
     assert "artifacts/video.webm" not in archive.paths()
+    # The run names the videos that the file holds, with their starts, and no other.
+    assert found.run["videos"] == [{"file": "video-2.webm", "start_us": 4_000_000}]
     warning = "The artifact video.webm is too large for the report file."
     assert recorder.logs[-1]["message"] == warning
     assert warning in (archive.get("log.jsonl") or b"").decode()

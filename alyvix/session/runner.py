@@ -349,8 +349,11 @@ class Run:
             recorder = self._recorder
             if result.error_message is not None:
                 result = replace(result, error_message=recorder.mask(result.error_message))
-            artifacts = {} if recording is None or browser is None else self._artifacts(recording)
-            report_path = self._write_report(result, browser, artifacts)
+            artifacts: dict[str, bytes] = {}
+            video_starts: dict[str, int] = {}
+            if recording is not None and browser is not None:
+                artifacts, video_starts = self._artifacts(recording)
+            report_path = self._write_report(result, browser, artifacts, video_starts)
         if folder.exists():
             _LOG.warning("the temporary folder of the run could not be removed: %s", folder)
         return Outcome(
@@ -400,8 +403,10 @@ class Run:
         self._frames += 1
         return frame
 
-    def _artifacts(self, recording: web.Recording) -> dict[str, bytes]:
-        """The artifacts that the policies and the end of the run ask for, by file name."""
+    def _artifacts(self, recording: web.Recording) -> tuple[dict[str, bytes], dict[str, int]]:
+        """The artifacts that the policies and the end of the run ask for, by file name, and
+        when each video began: microseconds from the start of the run, on the clock of the
+        machine."""
         failed = self._recorder.exit == "failed"
         wanted = {
             name: policy == "always" or (policy == "on_failure" and failed)
@@ -409,6 +414,7 @@ class Run:
         }
         log, session = self._recorder.runtime_log, self._session
         found: dict[str, bytes] = {}
+        video_starts: dict[str, int] = {}
         if recording.network_log and wanted["network_log"]:
             data = self._read(recording.network_log_file, "network.har")
             if data is not None:
@@ -421,7 +427,8 @@ class Run:
         if recording.video and wanted["video"]:
             if session.revealed:
                 log("warning", _REVEALED.format("video"))
-            for number, path in enumerate(() if session.revealed else session.video_files, 1):
+            videos = () if session.revealed else session.videos
+            for number, (path, began) in enumerate(videos, 1):
                 name = "video.webm" if number == 1 else f"video-{number}.webm"
                 if number > _MAX_VIDEOS:
                     log("warning", f"Only the videos of the first {_MAX_VIDEOS} pages are stored.")
@@ -429,6 +436,8 @@ class Run:
                 data = self._read(path, name)
                 if data is not None:
                     found[name] = data
+                    since_start = (began - self._recorder.started_at).total_seconds()
+                    video_starts[name] = max(0, round(since_start * 1_000_000))
         if recording.trace and wanted["diagnostic_trace"]:
             private = session.private_texts
             if session.revealed:
@@ -446,7 +455,7 @@ class Run:
                         found["diagnostic.zip"] = _masked_trace(data, flow.masker(private))
                     except (BadZipFile, ValueError):
                         self._unreadable("diagnostic.zip")
-        return found
+        return found, video_starts
 
     def _read(self, path: Path, name: str) -> bytes | None:
         """The bytes of the recorded file of the artifact `name`. None when the file cannot be
@@ -472,6 +481,7 @@ class Run:
         result: flow.RunResult,
         browser: Mapping[str, Any] | None,
         artifacts: Mapping[str, bytes],
+        video_starts: Mapping[str, int],
     ) -> Path | None:
         """The path of the report file; None when none was asked or it could not be written.
         A run that ended keeps its exit also without its file."""
@@ -498,6 +508,7 @@ class Run:
                 folder=options.report_dir,
                 screenshots=writer.finish() if writer is not None and self._frames else None,
                 artifacts=artifacts,
+                video_starts=video_starts,
             )
         except (OSError, report.ArchiveError, StoreError):
             _LOG.exception("the report file could not be written")

@@ -421,7 +421,7 @@ def test_the_video_of_the_run_goes_on_after_the_frames(site: str, tmp_path: Path
             session.page.wait_for_timeout(after_ms)
         finally:
             session.close()
-        return sum(file.stat().st_size for file in session.video_files)
+        return sum(file.stat().st_size for file, _ in session.videos)
 
     # A video that ended with the frames would not grow with what the page did after them.
     assert filmed(tmp_path / "long", 2500) > 2 * filmed(tmp_path / "short", 100)

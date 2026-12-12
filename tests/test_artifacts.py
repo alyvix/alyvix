@@ -474,6 +474,14 @@ def test_every_page_of_the_run_has_its_video(site: str, tmp_path: Path) -> None:
     found = _report(_logic(steps, policy="always"), tmp_path)
     videos = sorted(path for path in found.archive.paths() if path.endswith(".webm"))
     assert videos == ["artifacts/video-2.webm", "artifacts/video.webm"]
+    first, second = found.run["videos"]
+    assert (first["file"], second["file"]) == ("video.webm", "video-2.webm")
+    # The first page opens while the browser starts, before the first node; the second one
+    # when its node opens it.
+    began = {
+        line["ref"]["node"]: line["start_offset_us"] + line["unmeasured_us"] for line in found.flow
+    }
+    assert first["start_us"] <= began["open"] <= began["tab"] <= second["start_us"]
     for path in videos:
         assert (found.archive.get(path) or b"").startswith(b"\x1a\x45\xdf\xa3")
 

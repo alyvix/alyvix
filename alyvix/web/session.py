@@ -23,6 +23,7 @@ from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 from typing import Any, Final, Literal, Protocol
@@ -332,15 +333,16 @@ class WebSession:
         # The elements that received a secret or a sensitive value, by page and by locator.
         self._covered: dict[Page, dict[str, Locator]] = {}
         self._recording: Recording | None = None
-        # Every page of the context, in the order they opened: each has a video of its own.
-        self._opened_pages: list[Page] = []
+        # Every page of the context and when it opened, in that order: each has a video of
+        # its own, which begins then.
+        self._opened_pages: list[tuple[Page, datetime]] = []
         # The texts that nothing may show: the secrets, and the sensitive values the fields got.
         self._private = {text for text in private if text}
         if settings.http_credentials is not None:
             self._private.update(_private_of_credentials(*settings.http_credentials))
         # What a recording must know; kept after the browser closes.
         self._revealed = False
-        self._video_files: tuple[Path, ...] = ()
+        self._videos: tuple[tuple[Path, datetime], ...] = ()
         # Requests, answers and messages of the pages, and when the step that runs now and the
         # step before it started (on the clock of the program).
         self._seen: deque[Seen] = deque(maxlen=_REQUESTS_KEPT)
@@ -375,10 +377,11 @@ class WebSession:
         return self._revealed
 
     @property
-    def video_files(self) -> tuple[Path, ...]:
-        """The files of the recorded videos, one for each page in the order the pages
-        opened, complete once the browser is closed; empty when no video was recorded."""
-        return self._video_files
+    def videos(self) -> tuple[tuple[Path, datetime], ...]:
+        """The file of each recorded video and when it began, one for each page in the order
+        the pages opened. The files are complete once the browser is closed; empty when no
+        video was recorded."""
+        return self._videos
 
     @property
     def _films(self) -> bool:
@@ -638,7 +641,7 @@ class WebSession:
     def _opened(self, page: Page) -> None:
         # A new tab or window, also one that the page opened: the flow goes on there.
         self._active = page
-        self._opened_pages.append(page)
+        self._opened_pages.append((page, datetime.now(UTC)))
 
     def _current(self, context: BrowserContext) -> Page | None:
         """The current page as `page` chooses it, without opening one."""
@@ -1053,8 +1056,8 @@ class WebSession:
             if recording.trace:
                 context.tracing.stop(path=recording.trace_file)
             if recording.video:
-                videos = [page.video for page in self._opened_pages]
-                self._video_files = tuple(Path(video.path()) for video in videos if video)
+                videos = [(page.video, opened) for page, opened in self._opened_pages]
+                self._videos = tuple((Path(video.path()), at) for video, at in videos if video)
         except Error as error:
             # The file is missing then, and the run says that it could not be read.
             _LOG.warning("the recording of the run could not be ended: %s", error.message)

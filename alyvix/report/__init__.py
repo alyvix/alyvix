@@ -184,6 +184,10 @@ def new_run_id() -> UUID:
     return UUID(new_id())
 
 
+def _run_text(run: Record) -> bytes:
+    return (json.dumps(run, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode()
+
+
 def write(
     testcase: Testcase,
     recorder: SpanRecorder,
@@ -198,6 +202,7 @@ def write(
     folder: Path,
     screenshots: bytes | None = None,
     artifacts: Mapping[str, bytes] | None = None,
+    video_starts: Mapping[str, int] | None = None,
 ) -> Path:
     """Write the report of a finished run into `folder` and give the path of the file.
 
@@ -209,7 +214,10 @@ def write(
     `WebSession.info()` says. `screenshots` is the screenshot store of the run, whose frames the
     spans name. `artifacts` are the files of `artifacts/` by name (`video.webm`, `network.har`,
     `diagnostic.zip`); one that would make the file larger than an archive may be is left out,
-    and a warning in the log of the run says so. The file is named from the start of the run
+    and a warning in the log of the run says so. `video_starts` says when each video of
+    `artifacts` began, by file name: microseconds from the start of the run, on the clock of
+    the machine. `run.json` names the videos that the file holds with their starts, so that a
+    viewer shows a video in step with the run. The file is named from the start of the run
     in the local time of the host, and it is either written whole or not at all.
     """
     runs = [span for span in recorder.spans if span["kind"] == "run"]
@@ -239,14 +247,15 @@ def write(
         run["error_message"] = result.error_message
     if browser is not None:
         run["browser"] = dict(browser)
+    if video_starts:
+        run["videos"] = [{"file": file, "start_us": at} for file, at in video_starts.items()]
     error = next(iter(_validator("run").iter_errors(run)), None)
     if error is not None:
         raise ValueError(f"run.json does not follow its schema: {error.message}")
 
     archive = Archive.new_report(testcase.archive, str(run_id))
     put_documents(testcase, archive, "testcase/")
-    text = json.dumps(run, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
-    archive.insert(RUN_ENTRY, text.encode())
+    archive.insert(RUN_ENTRY, _run_text(run))
     archive.insert(SPANS_ENTRY, _lines(recorder.spans))
     archive.insert(FLOW_ENTRY, _lines(recorder.flow))
     archive.insert(VALUES_ENTRY, _lines(recorder.values))
@@ -255,12 +264,20 @@ def write(
     # The sizes before compression: an archive is refused when they are over the limit too.
     used = _SPARE_BYTES + len(_lines(recorder.logs))
     used += sum(len(archive.get(path) or b"") for path in archive.paths())
+    stored: list[str] = []
     for file_name, data in (artifacts or {}).items():
         if used + len(data) > _MAX_BYTES:
             recorder.runtime_log("warning", TOO_LARGE.format(file_name))
             continue
         archive.insert(ARTIFACTS + file_name, data)
         used += len(data)
+        stored.append(file_name)
+    if any(video["file"] not in stored for video in run.get("videos", ())):
+        # A video that the file does not hold is not named either.
+        run["videos"] = [video for video in run["videos"] if video["file"] in stored]
+        if not run["videos"]:
+            del run["videos"]
+        archive.insert(RUN_ENTRY, _run_text(run))
     archive.insert(LOG_ENTRY, _lines(recorder.logs))
     archive.seal()
     stamp = f"{started:%Y%m%d_%H%M%S}_{started.microsecond // 1000:03d}_UTC{started:%z}"
