@@ -5,12 +5,15 @@
 with the inputs of the node as its arguments, and gives what it returns as the outputs;
 `code.script` runs a whole file.
 
-The code runs in this process, on the thread of the run. While it runs, `code/lib/` is on
-the import path; the modules loaded from there are forgotten when the node ends, so the code
+The code runs in this process, on the thread of the run. Code that starts the browser
+library itself (`sync_playwright`, `async_playwright`) has a browser of its own and runs on a
+thread of its own, while the thread of the run waits for it. While the code runs, `code/lib/`
+is on the import path; the modules loaded from there are forgotten when the node ends, so the code
 of one run never sees the code of another. A failure of the code is a failure of the node:
 the user gets the kind of the error and its line, the technical log the whole trace.
 """
 
+import ast
 import importlib.abc
 import importlib.machinery
 import logging
@@ -27,11 +30,14 @@ from alyvix.flow import NodeContext, NodeFailure, TypeMismatch, convert
 from alyvix.flow.code import (
     CodeInvalid,
     Declared,
+    imported,
     measures_in,
     parse,
     path_of,
+    run_apart,
     running_code,
     signature,
+    starts_library,
 )
 from alyvix.nodes.registry import Registry
 from alyvix.perf import SpanRecorder
@@ -72,6 +78,8 @@ class _Loaded:
     # The function that `@node` marks; None for a script.
     function: str | None
     declared: list[Declared]
+    # The code starts the browser library itself: it runs on a thread of its own.
+    apart: bool
 
 
 class CodeFiles:
@@ -125,8 +133,37 @@ class CodeFiles:
                 declared = measures_in(tree, script=script) if self._declared_from_code else []
             except CodeInvalid as error:
                 raise NodeFailure("code_invalid", error.message) from None
-            self._loaded[path] = _Loaded(program, function, declared)
+            self._loaded[path] = _Loaded(program, function, declared, self._starts_library(tree))
         return self._loaded[path]
+
+    def _starts_library(self, tree: ast.Module) -> bool:
+        """True when the file, or a module of `code/lib/` that it loads, starts the browser
+        library itself."""
+        waiting: list[ast.Module] = [tree]
+        seen: set[str] = set()
+        while waiting:
+            current = waiting.pop()
+            if starts_library(current):
+                return True
+            for name in imported(current) - seen:
+                seen.add(name)
+                source = self._files.get(f"{_LIB}{name}.py")
+                if source is None:
+                    continue
+                try:
+                    waiting.append(ast.parse(source))
+                except SyntaxError:
+                    # The import of the module says it when the code runs.
+                    continue
+        return False
+
+    def apart(self, node_id: str) -> bool:
+        """True when the script of this node starts the browser library itself. A file that
+        cannot be loaded does not: its node says why when it runs."""
+        try:
+            return self.load(node_id, script=True).apart
+        except NodeFailure:
+            return False
 
     @contextmanager
     def importable(self) -> Iterator[None]:
@@ -227,14 +264,18 @@ def _run(ctx: NodeContext, loaded: _Loaded, arguments: Mapping[str, object]) -> 
     # A script is the main module, as when Python runs it; a node file is a module of its own.
     module = types.ModuleType("__main__" if loaded.function is None else f"code_{ctx.node_id}")
     files = ctx.service(CodeFiles)
+
+    def act() -> object:
+        # Running the code of the test case is what a code node is for.
+        exec(loaded.program, module.__dict__)  # noqa: S102
+        if loaded.function is None:
+            return None
+        return getattr(module, loaded.function)(CodeContext(ctx), **arguments)
+
     try:
         with files.importable(), running_code(ctx):
             try:
-                # Running the code of the test case is what a code node is for.
-                exec(loaded.program, module.__dict__)  # noqa: S102
-                if loaded.function is None:
-                    return None
-                return getattr(module, loaded.function)(CodeContext(ctx), **arguments)
+                return run_apart(act) if loaded.apart else act()
             except NodeFailure:
                 raise
             except (Exception, SystemExit) as error:

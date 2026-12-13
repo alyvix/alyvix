@@ -43,7 +43,7 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 from alyvix import flow, nodes, packages, perf, report, spec, web
 from alyvix._native import Archive, Picture, StoreError, StoreWriter
-from alyvix.flow.code import running
+from alyvix.flow.code import SCRIPT, running
 from alyvix.flow.values import MASK
 from alyvix.nodes.code import CodeFiles
 from alyvix.report import new_run_id
@@ -258,6 +258,15 @@ class Run:
         self._code_lines = (
             None if folder is None else CodeBreakpoints(self._code_stop, self._off_the_clocks)
         )
+        # A script that starts the browser library itself has a browser of its own: the
+        # browser of the run is started ahead only when another node works with it.
+        logic: Any = case.logic
+        self._warm = any(
+            node["type"] != SCRIPT or not self._code.apart(node["id"])
+            for body in (*logic["graphs"].values(), *logic["functions"].values())
+            for node in body["nodes"]
+            if "browser" in descriptors.get(node["type"], {}).get("capabilities", [])
+        )
         archive = case.archive
         definitions = case.definitions
         self._session = web.WebSession(
@@ -370,6 +379,8 @@ class Run:
 
     def _warm_up(self) -> None:
         """Start the browser ahead of the flow, so that no step and no group pays for it."""
+        if not self._warm:
+            return
         try:
             self._session.warm_up()
         except flow.NodeFailure:

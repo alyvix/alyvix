@@ -20,7 +20,7 @@ from playwright.sync_api import Page
 
 from alyvix import spec
 from alyvix.flow import NodeFailure, Secret
-from alyvix.flow.code import detail_level, running
+from alyvix.flow.code import apart, detail_level, running
 from alyvix.perf.recorder import SpanRecorder
 from alyvix.web import actions
 from alyvix.web.errors import WebFailure
@@ -673,9 +673,10 @@ def get_page() -> tuple[str, str]:
 
 def raw_page() -> Page:
     """The current page of the run as the object of the browser library itself, for what this
-    module has no function for. What the code does through it is part of the time of its
-    code node, and is not measured one action at a time."""
-    return running().service(WebSession).page
+    module has no function for. Its actions, navigations, assertions and waits are measured
+    one by one like the functions of this module (see `library_hook`); what it only reads is
+    part of the time of the code node."""
+    return _session().page
 
 
 def get_box(locator: Locator) -> dict[str, float] | None:
@@ -765,7 +766,7 @@ def close_browser() -> None:
 
 
 def set_viewport(width: int, height: int) -> None:
-    actions.set_viewport(running().service(WebSession), width, height)
+    actions.set_viewport(_session(), width, height)
 
 
 def emulate(
@@ -784,7 +785,7 @@ def emulate(
         raise WebFailure(
             "credentials_invalid", "The password of the HTTP credentials must be a secret."
         )
-    running().service(WebSession).emulate(
+    _session().emulate(
         device=device,
         locale=locale,
         timezone=timezone,
@@ -797,7 +798,7 @@ def emulate(
 def dialog(*, accept: bool = True, prompt_text: str | None = None) -> None:
     """Say what to do with the next dialog of the current page."""
     actions.dialog(
-        running().service(WebSession),
+        _session(),
         accept=accept,
         prompt_text=prompt_text,
         seen=lambda _: None,
@@ -814,7 +815,7 @@ def handle_overlay(
     """When an element (a banner, a dialog of the site) shows up before an action, click it,
     or `click`, then go on with the action; at most `times` times. With `remove`, stop."""
     actions.handle_overlay(
-        running().service(WebSession),
+        _session(),
         _locator(locator),
         remove=remove,
         click=None if click is None else _locator(click),
@@ -829,22 +830,22 @@ def set_geolocation(
     latitude: float | None, longitude: float | None, *, accuracy: float | None = None
 ) -> None:
     """The position that the pages get, in degrees; None and None take it away."""
-    actions.set_geolocation(running().service(WebSession), latitude, longitude, accuracy=accuracy)
+    actions.set_geolocation(_session(), latitude, longitude, accuracy=accuracy)
 
 
 def set_permissions(permissions: Sequence[str], *, origin: str | None = None) -> None:
     """The permissions that the pages have, in place of those given before."""
-    actions.set_permissions(running().service(WebSession), permissions, origin=origin)
+    actions.set_permissions(_session(), permissions, origin=origin)
 
 
 def set_offline(offline: bool = True) -> None:
-    actions.set_offline(running().service(WebSession), offline)
+    actions.set_offline(_session(), offline)
 
 
 def set_headers(headers: Mapping[str, str | Secret]) -> None:
     """The headers that every request of the pages carries, in place of those given before.
     A secret value stays out of the network log and of the trace."""
-    actions.set_headers(running().service(WebSession), headers)
+    actions.set_headers(_session(), headers)
 
 
 def emulate_media(
@@ -857,7 +858,7 @@ def emulate_media(
 ) -> None:
     """The media features of CSS that the page sees. None keeps a feature as it is."""
     actions.emulate_media(
-        running().service(WebSession),
+        _session(),
         media=media,
         color_scheme=color_scheme,
         reduced_motion=reduced_motion,
@@ -869,7 +870,7 @@ def emulate_media(
 def clock(action: str, *, at: datetime | None = None, duration_ms: int | None = None) -> None:
     """Drive the clock of the pages: install, fast_forward, run_for, pause_at, resume,
     set_fixed_time or set_system_time."""
-    actions.clock(running().service(WebSession), action, at=at, duration_ms=duration_ms)
+    actions.clock(_session(), action, at=at, duration_ms=duration_ms)
 
 
 # Cookies and storage -------------------------------------------------------------------------
@@ -969,7 +970,7 @@ def route(
     """Answer the requests to a URL pattern in place of the server, abort them, or send them
     on with more headers."""
     actions.route(
-        running().service(WebSession),
+        _session(),
         url,
         action=action,
         status=status,
@@ -982,17 +983,17 @@ def route(
 
 def unroute(url: str | None = None) -> None:
     """Remove the route of a URL pattern, or every route."""
-    actions.unroute(running().service(WebSession), url)
+    actions.unroute(_session(), url)
 
 
 def route_from_har(file: str, *, not_found: str = "abort") -> None:
     """Answer the requests from a network log (HAR) of the test case."""
-    actions.route_from_har(running().service(WebSession), file, not_found=not_found)
+    actions.route_from_har(_session(), file, not_found=not_found)
 
 
 def route_web_socket(url: str, *, reply: str | None = None) -> None:
     """Keep the web sockets to a URL pattern away from the server."""
-    actions.route_web_socket(running().service(WebSession), url, reply=reply)
+    actions.route_web_socket(_session(), url, reply=reply)
 
 
 # HTTP and codes ------------------------------------------------------------------------------
@@ -1033,13 +1034,27 @@ def totp(secret: Secret, *, digits: int = 6, period_s: int = 30) -> Secret:
 # The step of an action -----------------------------------------------------------------------
 
 
+def _session() -> WebSession:
+    """The browser of the run, for the code that runs now. Raises `WebFailure` in code that
+    starts the browser library itself: its thread and its browser are its own."""
+    ctx = running()
+    if apart():
+        raise WebFailure(
+            "browser_apart",
+            "This code starts the browser library itself, so it works with a browser of its "
+            "own. The functions of alyvix.web work with the browser of the run: use them in "
+            "another code node.",
+        )
+    return ctx.service(WebSession)
+
+
 def step[T](name: str, act: _Action[T]) -> T:
     """Run an action of the browser as a detail span of the code node that runs. The steps of
     `alyvix.cv` on the page run here too."""
     ctx = running()
+    session = _session()
     recorder = ctx.service(SpanRecorder)
     begun = recorder.begin_detail(ctx.position, name, node_limits=True)
-    session = ctx.service(WebSession)
     session.detail_level = detail_level()
     session.remaining_ms = ctx.remaining_ms
     try:

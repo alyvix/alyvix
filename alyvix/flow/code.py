@@ -9,10 +9,12 @@ of a `code.python` node or the measures that a file declares.
 """
 
 import ast
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from concurrent.futures import Future, wait
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
+from threading import Thread
 from types import CodeType
 from typing import Any, Final
 
@@ -40,6 +42,10 @@ DETAIL_LEVELS: Final = ("none", "basic", "web_vitals", "network", "full")
 _RUNNING: ContextVar[NodeContext | None] = ContextVar("alyvix_code_node", default=None)
 # The detail level that the innermost `perf.measure` block of the running code asks for.
 _DETAIL: ContextVar[str | None] = ContextVar("alyvix_code_detail", default=None)
+# True in code that runs on a thread of its own (`run_apart`).
+_APART: ContextVar[bool] = ContextVar("alyvix_code_apart", default=False)
+# The functions that start the browser library, of its two interfaces.
+_LIBRARY_STARTS: Final = frozenset({"sync_playwright", "async_playwright"})
 
 
 def path_of(node_id: str) -> str:
@@ -203,6 +209,39 @@ def detail_level() -> str:
     return _DETAIL.get() or running().detail_level
 
 
+def run_apart[T](act: Callable[[], T]) -> T:
+    """Run code that starts the browser library itself, on a thread of its own, and wait for
+    it. The library starts once on a thread, and the thread of the run is the one of the
+    browser of the run; so this code has its own thread, as when Python runs it alone. What
+    it raises is raised here."""
+    done: Future[T] = Future()
+
+    def work() -> None:
+        _APART.set(True)
+        try:
+            done.set_result(act())
+        except BaseException as error:  # handed to the thread of the run, which raises it
+            done.set_exception(error)
+
+    # A daemon: a run that is interrupted does not wait for code that nothing can stop.
+    Thread(target=copy_context().run, args=(work,), name="alyvix-code", daemon=True).start()
+    # In short waits: on Windows a wait without an end does not see an interrupt of the user.
+    while not done.done():
+        wait([done], timeout=0.2)
+    return done.result()
+
+
+def apart() -> bool:
+    """True in code that `run_apart` runs: it has a browser of its own, not the one of the
+    run."""
+    return _APART.get()
+
+
+def code_context() -> NodeContext | None:
+    """The code node whose code runs now; None outside of one."""
+    return _RUNNING.get()
+
+
 def running() -> NodeContext:
     """The code node whose code runs now. Raises `RuntimeError` outside of one."""
     ctx = _RUNNING.get()
@@ -215,6 +254,29 @@ def running() -> NodeContext:
 
 
 # Reading ---------------------------------------------------------------------------------------
+
+
+def starts_library(tree: ast.AST) -> bool:
+    """True when the code names a function that starts the browser library."""
+    for item in ast.walk(tree):
+        if isinstance(item, ast.Name) and item.id in _LIBRARY_STARTS:
+            return True
+        if isinstance(item, ast.Attribute) and item.attr in _LIBRARY_STARTS:
+            return True
+        if isinstance(item, ast.alias) and item.name in _LIBRARY_STARTS:
+            return True
+    return False
+
+
+def imported(tree: ast.AST) -> set[str]:
+    """The modules that the code imports by a name of the first level."""
+    found: set[str] = set()
+    for item in ast.walk(tree):
+        if isinstance(item, ast.Import):
+            found.update(name.name.partition(".")[0] for name in item.names)
+        elif isinstance(item, ast.ImportFrom) and item.module and item.level == 0:
+            found.add(item.module.partition(".")[0])
+    return found
 
 
 def _marked(tree: ast.Module) -> ast.FunctionDef:

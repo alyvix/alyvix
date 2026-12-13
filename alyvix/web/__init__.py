@@ -4,6 +4,7 @@
 """The browser: the session of a run, its actions and their failures, and the functions that
 the code of a code node calls. This is the only package that imports the browser library."""
 
+from alyvix.web import library_hook
 from alyvix.web.errors import WebFailure, WebTimeout
 from alyvix.web.facade import (
     add_cookie,
@@ -107,6 +108,8 @@ from alyvix.web.facade import (
     xpath,
 )
 from alyvix.web.session import DEFAULT_TIMEOUT_MS, BrowserSettings, Recording, Timing, WebSession
+
+library_hook.install()
 
 __all__ = [
     "DEFAULT_TIMEOUT_MS",
