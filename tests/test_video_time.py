@@ -8,14 +8,19 @@ the pictures of the video: the time a picture says must be the time the report g
 
 from __future__ import annotations
 
+import itertools
 import statistics
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
+from flows import START, graph, node
 from playwright.sync_api import Page
+from specs import FIXTURES, load_json
 
+from alyvix import report, testcase
+from alyvix.session import Run, RunOptions, new_run_id
 from alyvix.web import BrowserSettings, Recording, WebFailure, WebSession
 from alyvix.web.session import _OpenedPage, _video_made
 
@@ -46,7 +51,25 @@ _STILL = """
   Press
 </button>
 """
-PAGES = {"/clock": _CLOCK, "/still": _STILL, "/reader": "<video muted></video>"}
+# A page that stands still, and turns red at the first press of its button and green at the
+# second.
+_COLOURS = """
+<style>body { margin: 0; background: #fff; } button { margin: 150px 250px; }</style>
+<button>Press</button>
+<script>
+const colours = ["#f00", "#0f0"];
+let pressed = 0;
+document.querySelector("button").onclick = () => {
+  document.body.style.background = colours[pressed++ % 2];
+};
+</script>
+"""
+PAGES = {
+    "/clock": _CLOCK,
+    "/still": _STILL,
+    "/colours": _COLOURS,
+    "/reader": "<video muted></video>",
+}
 
 _ENGINES = ("chromium", "firefox", "webkit")
 # The code of bars turns once in 655.36 seconds.
@@ -75,7 +98,12 @@ async ([seconds]) => {
   let code = 0;
   for (let bit = 0; bit < 16; bit += 1) if (at((bit + 0.5) / 16, 0.15)[0] > 128) code |= 1 << bit;
   const [red, green] = at(0.05, 0.5);
-  return { code, red: red > 128 && green < 128, length: video.duration };
+  return {
+    code,
+    red: red > 128 && green < 128,
+    green: green > 128 && red < 128,
+    length: video.duration,
+  };
 }
 """
 
@@ -156,8 +184,9 @@ def test_each_picture_of_a_video_is_shown_at_the_moment_it_was_taken(
         )
         assert len(ages) >= 5, said
         # A picture is some hundredths of a second old when the next one comes, more with a
-        # browser that takes few pictures a second; it is never of a later moment.
-        assert min(ages) > -80, said
+        # browser that takes few pictures a second; it is never of a later moment. Chromium
+        # gives each picture its time; the other browsers are timed within some hundredths.
+        assert min(ages) > (-15 if engine == "chromium" else -80), said
         # A browser on a busy machine can take no picture for a second, and the old one stays:
         # a late start makes every picture old, so the youngest quarter says it.
         assert statistics.quantiles(ages, n=4)[0] < 200, said
@@ -274,3 +303,72 @@ def test_a_video_does_not_begin_before_its_recorder_was_made(tmp_path: Path) -> 
     # A file that does not say when its recorder was made changes nothing.
     video.write_bytes(b"\x1a\x45\xdf\xa3")
     assert older.film_began(video) == made - timedelta(milliseconds=80)
+
+
+def test_the_video_of_a_run_shows_each_step_as_the_page_was_when_it_began(
+    site: str, tmp_path: Path
+) -> None:
+    logic: dict[str, Any] = load_json(FIXTURES / "testcases" / "minimal" / "testcase.json")
+    logic["settings"]["browser"]["viewport"] = {"width": 640, "height": 400}
+    logic["settings"]["artifacts"] = {
+        **dict.fromkeys(logic["settings"]["artifacts"], "off"),
+        "video": "always",
+    }
+    press = {"locator": {"value": {"strategy": "css", "value": "button"}}}
+    order = [
+        START,
+        node("open", "web.goto", inputs={"url": site + "/colours"}),
+        node("first", "web.click", inputs=press),
+        node("first_wait", "flow.delay", inputs={"duration": 700}),
+        node("second", "web.click", inputs=press),
+        node("second_wait", "flow.delay", inputs={"duration": 700}),
+    ]
+    edges = [f"{a['id']}.then -> {b['id']}" for a, b in itertools.pairwise(order)]
+    logic["graphs"]["main"] = graph(order, edges)
+    options = RunOptions(testcase_name="colours", report_dir=tmp_path)
+    outcome = Run(testcase.new(logic), options, new_run_id()).execute()
+    assert outcome.report_path is not None
+    found = report.read(outcome.report_path)
+    (video,) = found.run["videos"]
+    file = tmp_path / "video.webm"
+    file.write_bytes(found.archive.get("artifacts/video.webm") or b"")
+    # As a host that replays the run: the moment a step began, on the clock of the machine,
+    # from the start of the video.
+    began = {
+        line["ref"]["node"]: (line["start_offset_us"] + line["unmeasured_us"] - video["start_us"])
+        / 1_000_000
+        for line in found.flow
+    }
+    reader = _Reader(site, file)
+    try:
+        length = reader.at(0)["length"]
+        turns = {
+            colour: next(
+                (at / 25 for at in range(int(length * 25)) if reader.at(at / 25)[colour]), None
+            )
+            for colour in ("red", "green")
+        }
+        shown = {
+            step: reader.at(min(max(began[step] + after, 0.0), length))
+            for step, after in (("first", 0.0), ("second", 0.0), ("second_wait", 0.5))
+        }
+    finally:
+        reader.close()
+    made = _video_made(file)
+    started = datetime.fromisoformat(found.run["started_at"])
+    flow = [
+        (line["ref"]["node"], line["start_offset_us"], line["unmeasured_us"]) for line in found.flow
+    ]
+    said = (
+        f"seconds from the start of the video: the steps began at "
+        f"{ {step: round(at, 3) for step, at in began.items()} }; the video turns red at "
+        f"{turns['red']} and green at {turns['green']}, and is {length:.2f} s long; it is said "
+        f"to begin {video['start_us'] / 1_000_000:.3f} s into the run, and its recorder was made "
+        f"{'?' if made is None else format((made - started).total_seconds(), '.3f')} s into it; "
+        f"the flow: {flow}"
+    )
+    # Before its first press the page is white, also when the video has no picture yet.
+    assert not shown["first"]["red"] and not shown["first"]["green"], said
+    # The step that presses again begins on the red page, and its press makes it green.
+    assert shown["second"]["red"], said
+    assert shown["second_wait"]["green"], said

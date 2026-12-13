@@ -817,9 +817,9 @@ class WebSession:
             opened.awaited = True
             waited = 0
             while opened.watched and waited < _FIRST_PICTURE_MS and not opened.page.is_closed():
+                if waited % _REDRAW_EVERY_MS == 0 and self._settings.engine == "chromium":
+                    self._redraw(opened.page)
                 try:
-                    if waited % _REDRAW_EVERY_MS == 0 and self._settings.engine == "chromium":
-                        self._redraw(opened.page)
                     # The pictures arrive while the page is waited for.
                     opened.page.wait_for_timeout(20)
                 except Error as error:
@@ -831,12 +831,15 @@ class WebSession:
     def _redraw(page: Page) -> None:
         """Make Chromium draw the page once more, as it does for a screenshot: the recorder of
         the video then gets a picture of the page as it is. The picture asked for here is
-        thrown away."""
-        protocol = page.context.new_cdp_session(page)
+        thrown away. A page that cannot draw itself now is asked again later."""
         try:
-            protocol.send("Page.captureScreenshot", {"format": "jpeg", "quality": 1})
-        finally:
-            protocol.detach()
+            protocol = page.context.new_cdp_session(page)
+            try:
+                protocol.send("Page.captureScreenshot", {"format": "jpeg", "quality": 1})
+            finally:
+                protocol.detach()
+        except Error as error:
+            _LOG.info("a page could not be asked to draw itself again: %s", error.message)
 
     def _end_watch(self, opened: _OpenedPage) -> None:
         """Stop waiting for the first picture of the page: only one screencast of a page can
