@@ -25,7 +25,7 @@ from alyvix.flow import (
     Secret,
     compile_testcase,
 )
-from alyvix.perf import MAX_VALUE_CHARACTERS, SpanRecorder
+from alyvix.perf import MAX_VALUE_CHARACTERS, SpanRecorder, stable_measures
 from alyvix.perf.recorder import _plain
 
 _TESTCASE = validator_for("testcase.schema.json")
@@ -1137,3 +1137,35 @@ def test_a_log_line_of_a_node_is_a_line_of_the_user_with_the_span_around_it() ->
         }
     ]
     assert ("log", "Half way.") in done.events
+
+
+# The stable set ----------------------------------------------------------------------------
+
+
+def test_the_stable_set_is_what_the_test_case_marks_always_reported_in_its_order() -> None:
+    marked = {"enabled": True, "always_reported": True}
+    f = function(
+        [ENTRY, step("inner", measure=marked)],
+        ["entry.then -> inner"],
+        name="Pay",
+        measure=marked,
+    )
+    main = chain(
+        step("a", measure=marked),
+        step("off", measure={**marked, "enabled": False}),
+        step("plain"),
+        node("call", "flow.call_function", config={"function": "f"}),
+        groups=[group(["off", "plain"], always_reported=True, critical_ms=9)],
+        measure={**marked, "name": "Everything"},
+    )
+    testcase = document(main, functions={"f": f})
+    testcase["settings"]["measures"] |= {"warning_ms": 2}
+    stable = stable_measures(compile_testcase(testcase), _DESCRIPTORS)
+    assert [(item.ref, item.name, item.warning_ms, item.critical_ms) for item in stable] == [
+        ({"graph": "main"}, "Everything", None, None),
+        # A node without limits has those of the test case; a call and a group have only theirs.
+        ({"graph": "main", "node": "a"}, "a", 2, None),
+        ({"graph": "main", "group": "g1"}, "Login", None, 9),
+        ({"graph": "main", "node": "call"}, "Pay", None, None),
+        ({"graph": "f", "node": "inner"}, "inner", 2, None),
+    ]

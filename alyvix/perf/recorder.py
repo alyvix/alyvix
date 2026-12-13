@@ -258,13 +258,13 @@ class SpanRecorder(Observer):
                     group.measure,
                 )
         parent, hidden = self._place(frame, graph, node.id)
-        settings = self._settings(node)
+        settings = _settings(self._program, self._descriptors, node)
         if hidden or settings is None:
             return
         span = self._start(
             "function_call" if node.type == _CALL else "node",
             {"graph": graph.id, "node": node.id},
-            self._node_name(node, settings),
+            _node_name(self._program, self._descriptors, node, settings),
             position.iteration,
             parent,
             settings,
@@ -357,12 +357,12 @@ class SpanRecorder(Observer):
                     )
                     self._skipped_groups[key] = record["span_id"]
                 parent_id = self._skipped_groups[key]
-        settings = self._settings(node)
+        settings = _settings(self._program, self._descriptors, node)
         if settings is not None and not hidden:
             record = self._skip(
                 "function_call" if node.type == _CALL else "node",
                 {"graph": graph.id, "node": node.id},
-                self._node_name(node, settings),
+                _node_name(self._program, self._descriptors, node, settings),
                 position.iteration,
                 parent_id,
             )
@@ -826,25 +826,6 @@ class SpanRecorder(Observer):
         self._measures[record["ref"]["graph"], "node", scope] = measure
         return measure
 
-    def _settings(self, node: Node) -> Mapping[str, Any] | None:
-        """The measure settings of a node that has a span; None when it has none."""
-        if not self._descriptors.get(node.type, {}).get("measurable"):
-            return None
-        settings: Mapping[str, Any] = node.measure or {}
-        if node.type == _CALL:
-            function = self._program.functions.get(str(node.config.get("function")))
-            if function is not None:
-                # The settings of the call node come before those of the function.
-                settings = {**(function.measure or {}), **settings}
-        return None if settings.get("enabled") is False else settings
-
-    def _node_name(self, node: Node, settings: Mapping[str, Any]) -> str:
-        function = self._program.functions.get(str(node.config.get("function")))
-        if node.type == _CALL and function is not None and node.title is None:
-            return str(settings.get("name", function.name))
-        title = self._descriptors.get(node.type, {}).get("title", node.type)
-        return str(settings.get("name", node.title or title))
-
     # Values ----------------------------------------------------------------------------------
 
     def _span_id(self, position: Position) -> int:
@@ -887,6 +868,86 @@ def _place_of(position: Position) -> Record:
 
 def _enabled(settings: Mapping[str, Any] | None) -> bool:
     return settings is not None and settings.get("enabled") is True
+
+
+def _settings(
+    program: Program, descriptors: Mapping[str, Mapping[str, Any]], node: Node
+) -> Mapping[str, Any] | None:
+    """The measure settings of a node that has a span; None when it has none."""
+    if not descriptors.get(node.type, {}).get("measurable"):
+        return None
+    settings: Mapping[str, Any] = node.measure or {}
+    if node.type == _CALL:
+        function = program.functions.get(str(node.config.get("function")))
+        if function is not None:
+            # The settings of the call node come before those of the function.
+            settings = {**(function.measure or {}), **settings}
+    return None if settings.get("enabled") is False else settings
+
+
+def _node_name(
+    program: Program,
+    descriptors: Mapping[str, Mapping[str, Any]],
+    node: Node,
+    settings: Mapping[str, Any],
+) -> str:
+    function = program.functions.get(str(node.config.get("function")))
+    if node.type == _CALL and function is not None and node.title is None:
+        return str(settings.get("name", function.name))
+    title = descriptors.get(node.type, {}).get("title", node.type)
+    return str(settings.get("name", node.title or title))
+
+
+@dataclass(frozen=True)
+class Stable:
+    """A measure of the stable set: the test case marks it `always_reported`."""
+
+    # The `ref` of its spans.
+    ref: Mapping[str, str]
+    name: str
+    warning_ms: float | None
+    critical_ms: float | None
+
+
+def stable_measures(program: Program, descriptors: Mapping[str, Mapping[str, Any]]) -> list[Stable]:
+    """The measures that the test case marks `always_reported` and that can have a span, in
+    the order of the test case: the event graphs, then the functions; in each graph the graph
+    itself, then its nodes, each group just before its first node. The settings of a function
+    are those of its calls, so a function marks each node that calls it."""
+    found: list[Stable] = []
+    for graph in (*program.events.values(), *program.functions.values()):
+        if not graph.is_function and _reported(graph.measure):
+            settings: Mapping[str, Any] = graph.measure or {}
+            found.append(_stable({"graph": graph.id}, settings.get("name", graph.id), settings))
+        seen: set[str] = set()
+        for node in graph.nodes.values():
+            group = graph.groups.get(node.id)
+            if group is not None and group.id not in seen:
+                seen.add(group.id)
+                if _enabled(group.measure) and _reported(group.measure):
+                    settings = group.measure or {}
+                    ref = {"graph": graph.id, "group": group.id}
+                    found.append(_stable(ref, settings.get("name", group.name), settings))
+            node_settings = _settings(program, descriptors, node)
+            if node_settings is not None and _reported(node_settings):
+                # As a span takes them: a node without limits has those of the test case.
+                defaults = program.measures if node.type not in (_CALL, _SCOPE_BEGIN) else {}
+                found.append(
+                    _stable(
+                        {"graph": graph.id, "node": node.id},
+                        _node_name(program, descriptors, node, node_settings),
+                        {**defaults, **node_settings},
+                    )
+                )
+    return found
+
+
+def _reported(settings: Mapping[str, Any] | None) -> bool:
+    return settings is not None and settings.get("always_reported") is True
+
+
+def _stable(ref: Mapping[str, str], name: object, settings: Mapping[str, Any]) -> Stable:
+    return Stable(ref, str(name), settings.get("warning_ms"), settings.get("critical_ms"))
 
 
 def _measure(record: Record, started_at: datetime) -> Record:

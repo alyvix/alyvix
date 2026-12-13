@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from typing import Final
 
 from alyvix import __version__
-from alyvix.cli import browsers, convert, packages, report, run, session, validate
+from alyvix.cli import browsers, convert, nagios, packages, report, run, session, validate
 
 _LOG: Final = logging.getLogger(__name__)
 # The exit code when the program itself fails: "unknown" for a monitoring check.
@@ -43,10 +43,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     except Exception:
         # The last safety net: the details are for the technical log, never for the user.
         _LOG.exception("the command %s ended with an error of the program", arguments.command)
-        print(
+        message = (
             "Something went wrong inside Alyvix. Run the command again with --verbose to see "
-            "the details.",
-            file=sys.stderr,
+            "the details."
         )
+        print(message, file=sys.stderr)
+        if arguments.command == "run" and arguments.output == "nagios":
+            # A Nagios check always prints its line.
+            print(nagios.unknown(message))
         return _PROGRAM_ERROR
     return code

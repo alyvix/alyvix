@@ -5,6 +5,7 @@
 
 import _thread
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -13,11 +14,12 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from flows import START, document, graph, node
+from flows import START, document, function, graph, node
 
 from alyvix import report, testcase
-from alyvix.cli import main
+from alyvix.cli import main, nagios, upload
 from alyvix.cli import run as run_command
+from alyvix.perf import Stable
 from alyvix.session import Outcome
 
 
@@ -304,3 +306,197 @@ def test_ctrl_c_asks_the_run_to_stop_and_waits_for_its_end(
     captured = capsys.readouterr()
     assert captured.err == "Stopping the run.\n"
     assert captured.out == "example: ok\n"
+
+
+def always_reported(logic: dict[str, Any]) -> dict[str, Any]:
+    """The test case, with the measure of each group of its main graph always reported."""
+    for group in logic["graphs"]["main"]["groups"]:
+        group["measure"]["always_reported"] = True
+    return logic
+
+
+def only_line(capsys: pytest.CaptureFixture[str]) -> str:
+    """The one line of the standard output, after a check that the standard error is empty."""
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    (line,) = captured.out.splitlines()
+    return line
+
+
+@pytest.mark.parametrize(
+    ("limits", "code", "line"),
+    [
+        ({}, 0, r"OK - example ended ok in [\d.]+ ms \| example=[\d.]+ms Login=[\d.]+ms"),
+        (
+            {"warning_ms": 1},
+            1,
+            r'WARNING - example ended warning: "Login" took [\d.]+ ms, over its warning limit '
+            r"of 1 ms \| example=[\d.]+ms Login=[\d.]+ms;1",
+        ),
+        (
+            {"critical_ms": 1},
+            2,
+            r'CRITICAL - example ended critical: "Login" took [\d.]+ ms, over its critical '
+            r"limit of 1 ms \| example=[\d.]+ms Login=[\d.]+ms;;1",
+        ),
+    ],
+)
+def test_the_nagios_output_is_one_line_with_the_state_and_the_stable_measures(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], limits: dict[str, int], code: int, line: str
+) -> None:
+    path = saved(tmp_path, always_reported(measured(**limits)))
+    assert main(["run", path, "--output", "nagios"]) == code
+    assert re.fullmatch(line, only_line(capsys))
+
+
+def test_a_stable_measure_that_did_not_run_is_unknown_and_an_unmarked_one_is_never_printed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stable = {"enabled": True, "always_reported": True}
+    checkout = function(
+        [
+            {"id": "entry", "type": "flow.function_entry"},
+            node("no", "flow.fail", inputs={"message": "It is not there.", "code": "gone"}),
+        ],
+        ["entry.then -> no"],
+        name="Checkout",
+        measure=stable,
+    )
+    logic = document(
+        graph(
+            [
+                START,
+                node("branch", "flow.if", inputs={"condition": False}),
+                node("yes", "util.log", inputs={"message": "taken"}),
+                node("no", "util.log", inputs={"message": "not taken"}),
+                node("call", "flow.call_function", config={"function": "f"}),
+                node("later", "util.log", inputs={"message": "after"}),
+            ],
+            [
+                "start.then -> branch",
+                "branch.true -> yes",
+                "branch.false -> no",
+                "no.then -> call",
+                "call.then -> later",
+            ],
+            groups=[
+                {"id": "g1", "name": "Taken", "nodes": ["yes"], "measure": stable},
+                {"id": "g2", "name": "Quiet", "nodes": ["no"], "measure": {"enabled": True}},
+                {"id": "g3", "name": "Later", "nodes": ["later"], "measure": stable},
+            ],
+        ),
+        functions={"f": checkout},
+    )
+    path = saved(tmp_path, logic)
+    expected = (
+        r'UNKNOWN - example failed at "Checkout": It is not there\. \[gone\] '
+        r"\| example=[\d.]+ms Taken=U Checkout=U Later=U"
+    )
+    # The same labels in the same order, whatever the run did.
+    for _ in range(2):
+        assert main(["run", path, "--output", "nagios"]) == 3
+        assert re.fullmatch(expected, only_line(capsys))
+
+
+def test_the_labels_are_quoted_when_needed_and_told_apart_when_they_repeat() -> None:
+    stable = [
+        Stable({"graph": "main", "group": "a"}, "Log in", None, 2000),
+        Stable({"graph": "main", "group": "b"}, "it's = |odd\n", 1500.5, None),
+        Stable({"graph": "main", "group": "c"}, "Log in", None, None),
+        Stable({"graph": "main", "node": "n"}, "example", 1, 2),
+    ]
+    spans = [
+        {
+            "span_id": 2,
+            "ref": {"graph": "main", "group": "a"},
+            "name": "Log in",
+            "status": "critical",
+            "duration_us": 2_500_000,
+            "critical_ms": 2000,
+        },
+        {
+            "span_id": 3,
+            "ref": {"graph": "main", "group": "c"},
+            "name": "Log in",
+            "status": "ok",
+            "duration_us": 12_250,
+        },
+    ]
+    outcome = Outcome(UUID(int=1), "critical", 2, 3_000_250, None, None, None)
+    assert nagios.line("example", outcome, spans, stable) == (
+        'CRITICAL - example ended critical: "Log in" took 2500 ms, over its critical limit of '
+        "2000 ms | example=3000.25ms 'Log in'=2500ms;;2000 'it''s _  odd '=U;1500.5 "
+        "'Log in (2)'=12.25ms 'example (2)'=U;1;2"
+    )
+
+
+def test_a_run_that_cannot_start_prints_one_unknown_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["run", str(tmp_path / "missing.alyvix"), "--output", "nagios"]) == 3
+    captured = capsys.readouterr()
+    assert captured.out == "UNKNOWN - The file does not exist.\n"
+    assert captured.err == "The file does not exist.\n"
+
+    broken = saved(tmp_path, document(graph([START, node("say", "util.log")])))
+    assert main(["run", broken, "--output", "nagios"]) == 3
+    captured = capsys.readouterr()
+    assert captured.out == (
+        "UNKNOWN - The test case cannot run: main / say / message: The input 'message' has no "
+        "value: write one in the node, or connect an edge, a variable or a parameter to it. "
+        "[input_missing]\n"
+    )
+    assert captured.err.splitlines()[-1] == "Problems found: 1."
+
+    path = saved(tmp_path, says({"param": "greeting"}, parameters=PARAMETERS))
+    assert main(["run", path, "--output", "nagios"]) == 3
+    assert capsys.readouterr().out == "UNKNOWN - The parameter 'greeting' has no value.\n"
+    assert main(["run", path, "--output", "nagios", "--server", "https://alyvix.example"]) == 3
+    assert capsys.readouterr().out == (
+        "UNKNOWN - --server and --tenant go together: give both, or neither\n"
+    )
+
+
+def test_a_run_that_was_not_sent_to_the_server_is_unknown_with_its_measures(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(_file: Path, _target: upload.Server) -> str:
+        raise upload.UploadFailed("The server could not be reached.")
+
+    monkeypatch.setenv(upload.TOKEN_VARIABLE, "not-a-real-token")
+    monkeypatch.setattr(upload, "push", refused)
+    path = saved(tmp_path, always_reported(measured()))
+    server = ["--server", "https://alyvix.example", "--tenant", "acme"]
+    assert main(["run", path, "--output", "nagios", *server]) == 3
+    captured = capsys.readouterr()
+    assert re.fullmatch(
+        r"UNKNOWN - example ended ok in [\d.]+ ms\. The run was not sent to the server\. "
+        r"\| example=[\d.]+ms Login=[\d.]+ms\n",
+        captured.out,
+    )
+    assert captured.err.startswith("The server could not be reached.\n")
+
+
+def test_an_error_of_the_program_is_an_unknown_line_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_arguments: object) -> None:
+        raise RuntimeError("a fault of the program")
+
+    monkeypatch.setattr(run_command, "Run", broken)
+    assert main(["run", saved(tmp_path, says("hello")), "--output", "nagios"]) == 3
+    captured = capsys.readouterr()
+    assert captured.out == (
+        "UNKNOWN - Something went wrong inside Alyvix. Run the command again with --verbose to "
+        "see the details.\n"
+    )
+    assert "a fault of the program" not in captured.err
+
+
+def test_without_the_nagios_output_a_run_prints_what_it_always_printed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["run", saved(tmp_path, always_reported(measured()))]) == 0
+    measure, last = lines(capsys)
+    assert (measure[0], measure[2], measure[3]) == ("ok", "ms", "Login")
+    assert last == ["example:", "ok"]

@@ -9,7 +9,7 @@ import argparse
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 from alyvix import flow, spec, testcase
 from alyvix.cli.options import add_verbose
@@ -24,23 +24,36 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
 
 def load(path: Path) -> testcase.Testcase | None:
     """The test case of a file; None, after a message for the user, when it cannot be used."""
+    case = read(path)
+    if isinstance(case, str):
+        print(case, file=sys.stderr)
+        return None
+    return case
+
+
+def read(path: Path) -> testcase.Testcase | str:
+    """The test case of a file, or the message for the user that says why it cannot be used."""
     try:
         return testcase.load(path)
     except FileNotFoundError:
-        print("The file does not exist.", file=sys.stderr)
+        return "The file does not exist."
     except OSError:
-        print("The file could not be read.", file=sys.stderr)
+        return "The file could not be read."
     except testcase.ArchiveError as error:
-        print(f"The file cannot be used: {error}.", file=sys.stderr)
-    return None
+        return f"The file cannot be used: {error}."
 
 
-def show(issues: Sequence[flow.Issue]) -> None:
-    """One line for each problem, then their number."""
+def show(issues: Sequence[flow.Issue], file: TextIO | None = None) -> None:
+    """One line for each problem, then their number; on the standard output without `file`."""
     for issue in issues:
-        place = " / ".join(part for part in (issue.graph, issue.node, issue.pin) if part)
-        print(f"{place or 'test case'}: {issue.message} [{issue.code}]")
-    print(f"Problems found: {len(issues)}.")
+        print(problem(issue), file=file)
+    print(f"Problems found: {len(issues)}.", file=file)
+
+
+def problem(issue: flow.Issue) -> str:
+    """A problem in one line: where it is, what it is, and its code."""
+    place = " / ".join(part for part in (issue.graph, issue.node, issue.pin) if part)
+    return f"{place or 'test case'}: {issue.message} [{issue.code}]"
 
 
 def _validate(arguments: argparse.Namespace) -> int:

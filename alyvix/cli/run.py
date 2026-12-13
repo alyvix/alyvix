@@ -5,6 +5,9 @@
 the run, as a monitoring check gives it: 0 ok, 1 warning, 2 critical, 3 failed. A test case
 that cannot run at all also ends with 3.
 
+With `--output nagios` the standard output holds one line only, the one of a Nagios check
+(`alyvix.cli.nagios`); the messages that tell a problem stay on the standard error.
+
 A secret parameter never gets its value on the command line, where other users of the machine
 could read it: it comes from the parameters file, or it is asked at the terminal.
 
@@ -21,10 +24,10 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
 
-from alyvix import flow
-from alyvix.cli import upload
+from alyvix import flow, perf, spec
+from alyvix.cli import nagios, upload
 from alyvix.cli.options import add_verbose
-from alyvix.cli.validate import load, show
+from alyvix.cli.validate import problem, read, show
 from alyvix.session import Outcome, Run, RunOptions, RunRefused, new_run_id
 
 _CANNOT_RUN: Final = 3
@@ -64,6 +67,12 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
         help="Where the report file is written. Without it: next to the test case.",
     )
     parser.add_argument("--headed", action="store_true", help="Show the browser window.")
+    parser.add_argument(
+        "--output",
+        choices=["nagios"],
+        help="nagios: print only one line, as a Nagios check does: the state, a text and the "
+        "measures that the test case always reports.",
+    )
     upload.add_options(parser, required=False)
     add_verbose(parser)
     parser.set_defaults(handler=lambda arguments: _run(parser, arguments))
@@ -71,27 +80,42 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
 
 def _run(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> int:
     file: Path = arguments.file
+    as_nagios = arguments.output == "nagios"
+    wrong = None
     if (arguments.server is None) != (arguments.tenant is None):
-        parser.error("--server and --tenant go together: give both, or neither")
-    if arguments.ca_file is not None and arguments.server is None:
-        parser.error("--ca-file goes with --server and --tenant")
+        wrong = "--server and --tenant go together: give both, or neither"
+    elif arguments.ca_file is not None and arguments.server is None:
+        wrong = "--ca-file goes with --server and --tenant"
+    if wrong is not None:
+        if as_nagios:
+            return _cannot_run(wrong, as_nagios)
+        parser.error(wrong)
     target: upload.Server | None = None
     if arguments.server is not None:
         # Checked before the run, so that a wrong address or a missing token costs no run.
         try:
             target = upload.server(arguments.server, arguments.tenant, arguments.ca_file)
         except upload.UploadFailed as failed:
-            print(str(failed), file=sys.stderr)
-            return _CANNOT_RUN
-    case = load(file)
-    if case is None:
-        return _CANNOT_RUN
+            return _cannot_run(str(failed), as_nagios)
+    case = read(file)
+    if isinstance(case, str):
+        return _cannot_run(case, as_nagios)
     issues = flow.check(case.logic, case.code, case.templates, case.requirements)
     if issues:
-        show(issues)
+        show(issues, sys.stderr if as_nagios else None)
+        if as_nagios:
+            more = f" (and {len(issues) - 1} more)" if len(issues) > 1 else ""
+            print(nagios.unknown(f"The test case cannot run: {problem(issues[0])}{more}"))
         return _CANNOT_RUN
     # The document follows its schema: it was checked just above.
     parameters: Any = case.logic["parameters"]
+    # The finished spans of the run, for the Nagios line.
+    spans: list[perf.Record] = []
+
+    def keep(event: str, record: perf.Record) -> None:
+        if event == "span.finished":
+            spans.append(record)
+
     try:
         values, secrets, files = _values(parameters, arguments.param, arguments.params_file)
         options = RunOptions(
@@ -102,40 +126,57 @@ def _run(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> int:
             headed=arguments.headed,
             report_dir=arguments.output_dir or file.resolve().parent,
         )
-        run = Run(case, options, new_run_id(), _print_event)
+        run = Run(case, options, new_run_id(), keep if as_nagios else _print_event)
     except (_Refused, RunRefused) as refused:
-        print(str(refused), file=sys.stderr)
-        return _CANNOT_RUN
+        return _cannot_run(str(refused), as_nagios)
     outcome = _execute(run)
     if outcome is None:
-        print("The run did not end.", file=sys.stderr)
-        return _CANNOT_RUN
-    failure = ""
-    if outcome.error_code is not None:
-        failure = f" - {outcome.error_message} [{outcome.error_code}]"
-    print(f"{options.testcase_name}: {outcome.exit}{failure}")
-    if outcome.report_path is not None:
-        print(f"Report: {outcome.report_path}")
-    if target is None:
-        return outcome.state
+        return _cannot_run("The run did not end.", as_nagios)
+    if not as_nagios:
+        failure = ""
+        if outcome.error_code is not None:
+            failure = f" - {outcome.error_message} [{outcome.error_code}]"
+        print(f"{options.testcase_name}: {outcome.exit}{failure}")
+        if outcome.report_path is not None:
+            print(f"Report: {outcome.report_path}")
+    sent = target is None or _send(outcome, target, arguments.ca_file, as_nagios)
+    if as_nagios:
+        # Taken from the test case, not from the run: every run prints the same labels.
+        stable = perf.stable_measures(flow.compile_testcase(case.logic), spec.descriptors())
+        problem_after = None if sent else "The run was not sent to the server."
+        print(nagios.line(options.testcase_name, outcome, spans, stable, problem_after))
+    return outcome.state if sent else _CANNOT_RUN
+
+
+def _cannot_run(message: str, as_nagios: bool) -> int:
+    """Tell why the run cannot start, also on the Nagios line when it is asked for."""
+    print(message, file=sys.stderr)
+    if as_nagios:
+        print(nagios.unknown(message))
+    return _CANNOT_RUN
+
+
+def _send(outcome: Outcome, target: upload.Server, ca_file: Path | None, as_nagios: bool) -> bool:
+    """Send the report of the run to the server; False, after a message, when it cannot."""
     if outcome.report_path is None:
         print(
             "The report file was not written, so the run was not sent to the server.",
             file=sys.stderr,
         )
-        return _CANNOT_RUN
+        return False
     try:
-        print(upload.push(outcome.report_path, target))
+        # The standard output of a Nagios check holds its line and nothing else.
+        print(upload.push(outcome.report_path, target), file=sys.stderr if as_nagios else None)
     except upload.UploadFailed as failed:
-        ca_file = f' --ca-file "{arguments.ca_file}"' if arguments.ca_file is not None else ""
+        ca_option = f' --ca-file "{ca_file}"' if ca_file is not None else ""
         print(
             f"{failed}\nThe report file is kept. To send it later: alyvix report push "
             f'"{outcome.report_path}" --server {target.address} --tenant "{target.tenant}"'
-            f"{ca_file}",
+            f"{ca_option}",
             file=sys.stderr,
         )
-        return _CANNOT_RUN
-    return outcome.state
+        return False
+    return True
 
 
 def _execute(run: Run) -> Outcome | None:

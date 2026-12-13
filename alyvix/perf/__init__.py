@@ -5,15 +5,24 @@
 functions that the code of a code node uses to name its measures."""
 
 from alyvix.perf.facade import mark, measure, measured, watch_request
-from alyvix.perf.recorder import MAX_VALUE_CHARACTERS, Emit, Record, SpanRecorder
+from alyvix.perf.recorder import (
+    MAX_VALUE_CHARACTERS,
+    Emit,
+    Record,
+    SpanRecorder,
+    Stable,
+    stable_measures,
+)
 
 __all__ = [
     "MAX_VALUE_CHARACTERS",
     "Emit",
     "Record",
     "SpanRecorder",
+    "Stable",
     "mark",
     "measure",
     "measured",
+    "stable_measures",
     "watch_request",
 ]
