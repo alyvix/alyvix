@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 from code_cases import code_case, python
+from flows import node
 
 from alyvix import testcase
 from alyvix.session import protocol
@@ -232,6 +233,38 @@ def test_a_marked_line_stops_the_run_for_the_ide(session: Session, tmp_path: Pat
         # Without the mark the code runs through; a plain run never stops on a line.
         session.call("set_breakpoints", {"nodes": [], "code": []})
         session.call("debug", {"options": RUN, "workspace": str(workspace)})
+        assert session.event("run.finished")["exit"] == "ok"
+    finally:
+        ide.close()
+    assert session.call("shutdown") == {}
+
+
+# A script that starts the browser library itself runs on a thread of its own.
+SCRIPT = """from playwright.sync_api import sync_playwright
+
+start = sync_playwright
+total = 30
+total = total + 3
+"""
+
+
+def test_a_marked_line_stops_a_script_that_runs_on_a_thread_of_its_own(
+    session: Session, tmp_path: Path
+) -> None:
+    path = tmp_path / "example.alyvix"
+    testcase.save(code_case([node("n1", "code.script")], {"code/n1.py": SCRIPT}), path)
+    session.call("initialize", {"protocol_version": 1, "host": {"name": "test", "version": "1"}})
+    assert session.call("load", {"path": str(path)})["problems"] == []
+    session.call("set_breakpoints", {"nodes": [], "code": [{"file": "code/n1.py", "line": 5}]})
+    workspace = tmp_path / "workspace"
+    session.call("debug", {"options": RUN, "workspace": str(workspace)})
+    ide = Ide(session.event("debug.attach")["port"])
+    try:
+        thread, frame = ide.stopped()
+        assert Path(frame["source"]["path"]) == workspace / "code" / "n1.py"
+        assert frame["line"] == 5
+        assert ide.variables(frame)["total"] == "30"
+        ide.done(ide.send("continue", {"threadId": thread}))
         assert session.event("run.finished")["exit"] == "ok"
     finally:
         ide.close()

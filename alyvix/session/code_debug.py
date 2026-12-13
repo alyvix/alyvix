@@ -21,6 +21,8 @@ from collections.abc import Callable
 from types import CodeType, FrameType, TracebackType
 from typing import Final, Literal, Self
 
+from alyvix.flow.code import apart
+
 # The tool ids 0, 1, 2 and 5 have a fixed meaning (debugger, coverage, profiler, optimiser).
 _TOOL: Final = 3
 _LOOPBACK: Final = "127.0.0.1"
@@ -89,7 +91,10 @@ class CodeBreakpoints:
         if (file, line) not in self._lines:
             # Never call again for this line: it costs nothing after its first run.
             return sys.monitoring.DISABLE
-        if self._cancelled.is_set() or threading.current_thread() is not self._thread:
+        if self._cancelled.is_set() or not (
+            # The thread of the run, or the one of a script of it that runs apart.
+            threading.current_thread() is self._thread or (self._thread is not None and apart())
+        ):
             return None
         frame = sys._getframe(1)
         self._hold(lambda: self._stop(frame, file, line))

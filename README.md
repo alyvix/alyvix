@@ -1798,7 +1798,9 @@ the first marked line that is reached until the process ends; an IDE that stays 
 used again without a new `debug.attach`. The wait for the IDE and the time on the marked line
 are in no measure, no budget and no timeout (`Run._off_the_clocks`); what the user does in the
 IDE after the first step is time of the node. `alyvix run` and a server never start a debug
-server: only the `debug` command of a session with a workspace folder does.*
+server: only the `debug` command of a session with a workspace folder does. A marked line
+stops on the thread of the run and on the thread of a script that starts the browser library
+itself (`alyvix.flow.code.run_apart`); other threads that the code starts are not stopped.*
 
 The public call of the debugger for "break here" stops one line late and in the calling
 function, so `code_debug._suspend` uses two functions of the debugger that are not public.
