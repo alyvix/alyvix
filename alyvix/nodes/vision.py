@@ -128,6 +128,13 @@ def _scored(ctx: NodeContext, scores: Mapping[str, float]) -> None:
         ctx.attribute(name, round(min(max(score, 0.0), 1.0), 4))
 
 
+def _found(ctx: NodeContext, found: bool, output: str = "found") -> None:
+    """Give the output that says whether the search found something, and say it in the report
+    too: a search of a given picture ends well also with nothing found."""
+    ctx.set_output(output, found)
+    ctx.attribute("found", found)
+
+
 def _look[T](
     ctx: NodeContext,
     began_ms: float,
@@ -257,7 +264,7 @@ def find_object(ctx: NodeContext) -> str:
             )
     finally:
         _scored(ctx, scores.values)
-    ctx.set_output("found", main is not None)
+    _found(ctx, main is not None)
     subs = components[1:]
     places = [_NOWHERE] * len(subs) if main is None else [place or _NOWHERE for place in main.subs]
     readings = [None] * len(subs) if main is None else list(main.readings)
@@ -346,7 +353,7 @@ def find_image(ctx: NodeContext) -> str:
             # A variable can give the threshold: the report says which one was used.
             ctx.attribute("threshold", threshold)
     places = found or []
-    ctx.set_output("found", bool(places))
+    _found(ctx, bool(places))
     ctx.set_output("rects", [_rect_value(place) for place, _ in places])
     ctx.set_output("scores", [score for _, score in places])
     return "then"
@@ -372,7 +379,7 @@ def find_rectangles(ctx: NodeContext) -> str:
         "A rectangle",
     )
     places = found or []
-    ctx.set_output("found", bool(places))
+    _found(ctx, bool(places))
     ctx.set_output("rects", [_rect_value(place) for place in places])
     return "then"
 
@@ -398,7 +405,7 @@ def read_text(ctx: NodeContext) -> str:
 
     found = _look(ctx, began_ms, reading, "The text")
     ctx.set_output("text", "" if found is None else found.scraped_text)
-    ctx.set_output("matched", found is not None and found.found)
+    _found(ctx, found is not None and found.found, "matched")
     ctx.set_output("value", "" if found is None else found.extract_text or "")
     return "then"
 

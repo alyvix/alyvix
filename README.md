@@ -987,6 +987,10 @@ and the first with it.*
   from the moment the object appeared until it was gone; for `appear_disappear` from the
   start of the node until it was gone. The attribute `accuracy_ms` of the span says how
   exact the measure is, more or less.
+- **Found or not.** A search on the page that finds nothing fails with `vision_not_found`
+  when its time ends. A search of a given picture (the input `image`) looks once and ends
+  well also with nothing found, so the span of every search that ended has the attribute
+  `found`, with the value of the output `found` (`matched` for `vision.read_text`).
 - **How well a template matched.** The span of `vision.find_image` has the attributes `score`
   and `threshold`; the span of `vision.object` has `score_<component id>` for each image
   component that was searched (a sub is searched only around a place of its main). A score

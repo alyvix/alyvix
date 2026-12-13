@@ -274,6 +274,9 @@ def test_a_given_picture_is_searched_once(vision_session: WebSession, site: str)
     assert absent is False
     assert rects == [{"x": 100, "y": 80, "width": 32, "height": 32}]
     assert (text, matched) == ("Order 4521 ready", True)
+    # Each search ended well: the report says what it found.
+    found = [done.span(name)["attributes"]["found"] for name in ("absent", "image", "text")]
+    assert found == [False, True, True]
 
 
 def test_the_report_has_the_best_score_of_each_search_also_when_nothing_was_found(
@@ -348,12 +351,17 @@ def test_the_report_has_the_best_score_of_each_search_also_when_nothing_was_foun
         return {name: value for name, value in attributes.items() if name != "accuracy_ms"}
 
     assert spans["image_found"]["status"] == "ok"
-    assert scores("image_found") == {"score": pytest.approx(1, abs=0.001), "threshold": 0.9}
+    assert scores("image_found") == {
+        "found": True,
+        "score": pytest.approx(1, abs=0.001),
+        "threshold": 0.9,
+    }
     assert spans["image_absent"]["status"] == "timed_out"
     under = scores("image_absent")
     assert under["threshold"] == 0.9 and 0 <= under["score"] < 0.9, under
     assert spans["object_found"]["status"] == "ok"
     assert scores("object_found") == {
+        "found": True,
         "score_logo": pytest.approx(1, abs=0.001),
         "score_sub": pytest.approx(1, abs=0.001),
     }
