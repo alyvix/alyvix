@@ -737,9 +737,12 @@ class WebSession:
             _LOG.info("the screencast of a page could not stop: %s", error.message)
 
     def _watch_last_picture(self, opened: _OpenedPage) -> None:
-        """Note the pictures of a page that is about to close: see `film_began`."""
+        """Note the pictures of a page that is about to close: see `film_began`. Only for
+        Firefox: the other browsers give the first picture of a page to who watches it."""
         recording = self._recording
         if recording is None or not recording.video or opened.page.is_closed():
+            return
+        if self._settings.engine != "firefox":
             return
         self._end_watch(opened)
 

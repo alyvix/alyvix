@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The video of a page shows each picture at the moment it was taken.
 
 A page draws the clock of the machine as a code of bars, and the test reads that code back from
@@ -123,6 +124,7 @@ def test_each_picture_of_a_video_is_shown_at_the_moment_it_was_taken(
         opened = datetime.now(UTC)
         second.goto(site + "/clock")
         second.wait_for_timeout(2500)
+        closing = datetime.now(UTC)
     finally:
         session.close()
     assert len(session.videos) == 2
@@ -142,7 +144,11 @@ def test_each_picture_of_a_video_is_shown_at_the_moment_it_was_taken(
         ages = [
             _apart_ms(code, began + timedelta(seconds=at)) for at, code in codes if code != _BLANK
         ]
-        said = f"{engine}, page {number}: ages in ms {[round(age) for age in ages]}"
+        said = (
+            f"{engine}, page {number}: ages in ms {[round(age) for age in ages]}; the video is "
+            f"{length:.2f} s long and began {(closing - began).total_seconds():.2f} s before "
+            "the browser was asked to close"
+        )
         assert len(ages) >= 5, said
         # A picture is some hundredths of a second old when the next one comes, more with a
         # browser that takes few pictures a second; it is never of a later moment.
@@ -161,14 +167,26 @@ def test_a_video_has_the_picture_of_a_page_that_stands_still_before_its_first_pr
         pressed = datetime.now(UTC)
         session.page.click("button")
         session.page.wait_for_timeout(1000)
+        closing = datetime.now(UTC)
     finally:
         session.close()
+    closed = datetime.now(UTC)
     ((video, began),) = session.videos
-    before = (pressed - began).total_seconds() - 0.3
-    assert before >= 0, f"{engine}: the video begins {-before:.2f} s after that moment"
     reader = _Reader(site, video)
     try:
-        assert not reader.at(before)["red"], f"{engine}: red {before:.2f} s into the video"
-        assert reader.at(before + 0.9)["red"], f"{engine}: not red after the press"
+        length = reader.at(0)["length"]
+        # The first picture of the video that is red, looking at 25 a second.
+        red = next((at / 25 for at in range(int(length * 25)) if reader.at(at / 25)["red"]), None)
     finally:
         reader.close()
+    said = (
+        f"{engine}: the video is {length:.2f} s long and turns red at {red} s; it began "
+        f"{(pressed - began).total_seconds():.2f} s before the press; the page was asked to "
+        f"close {(closing - pressed).total_seconds():.2f} s after the press and was closed "
+        f"{(closed - pressed).total_seconds():.2f} s after it"
+    )
+    assert red is not None, said
+    # The moment the report gives to the first red picture, from the press: the page needs
+    # some hundredths of a second to answer, and a browser can take few pictures a second.
+    late = (began - pressed).total_seconds() + red
+    assert -0.05 < late < 0.4, said
