@@ -8,9 +8,14 @@ The token comes only from the environment variable `ALYVIX_SERVER_TOKEN`: an arg
 seen in the list of processes. It is never printed and never logged. Redirects are not
 followed, so the token goes only to the address that was given. The answers of the server are
 read as untrusted input: a bounded size, a checked shape, no control characters.
+
+A server that is not this machine is reached through the proxy that the environment
+(`HTTPS_PROXY`, `NO_PROXY`) or the system gives for https, when there is one. The proxy only
+carries the encrypted connection: it sees the name of the server, never the token.
 """
 
 import argparse
+import base64
 import http.client
 import ipaddress
 import json
@@ -21,7 +26,8 @@ import ssl
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO, Final
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
+from urllib.request import getproxies, proxy_bypass
 from uuid import UUID
 
 # The name of the variable, not a token.
@@ -47,6 +53,16 @@ class UploadFailed(Exception):
 
 
 @dataclass(frozen=True)
+class Proxy:
+    """The proxy that carries the connection to a server."""
+
+    host: str
+    port: int
+    # `Proxy-Authorization`, when the address of the proxy has a user name.
+    headers: dict[str, str] = field(repr=False)
+
+
+@dataclass(frozen=True)
 class Server:
     """Where a report goes, checked before anything is sent."""
 
@@ -57,6 +73,7 @@ class Server:
     tenant: str
     # None for plain HTTP, which is taken only for this machine.
     tls: ssl.SSLContext | None
+    proxy: Proxy | None
     token: str = field(repr=False)
 
 
@@ -116,6 +133,7 @@ def server(address: str, tenant: str, ca_file: Path | None) -> Server:
         path=quote(parts.path.rstrip("/"), safe="/%"),
         tenant=tenant,
         tls=_tls(ca_file) if scheme == "https" else None,
+        proxy=None if scheme == "http" else _proxy(host),
         token=_token(),
     )
 
@@ -174,6 +192,33 @@ def _tls(ca_file: Path | None) -> ssl.SSLContext:
     return context
 
 
+def _proxy(host: str) -> Proxy | None:
+    """The proxy of the machine for an https server; None when the server is reached directly."""
+    if _loopback(host) or proxy_bypass(host):
+        return None
+    address = getproxies().get("https", "")
+    if not address:
+        return None
+    parts = urlsplit(address if "://" in address else f"http://{address}")
+    try:
+        name, port = parts.hostname, parts.port
+    except ValueError:
+        name = None
+    if parts.scheme != "http" or not name:
+        raise UploadFailed(
+            "The proxy of this machine for https (the environment variable HTTPS_PROXY, or the "
+            "settings of the system) cannot be used: its address must be like "
+            "http://proxy.example.com:3128. To reach the server without a proxy, add the name "
+            "of the server to the environment variable NO_PROXY."
+        )
+    headers: dict[str, str] = {}
+    if parts.username is not None:
+        credentials = f"{unquote(parts.username)}:{unquote(parts.password or '')}"
+        encoded = base64.b64encode(credentials.encode("utf-8")).decode("ascii")
+        headers["Proxy-Authorization"] = f"Basic {encoded}"
+    return Proxy(name, port or 80, headers)
+
+
 def _loopback(host: str) -> bool:
     if host == "localhost":
         return True
@@ -185,10 +230,11 @@ def _loopback(host: str) -> bool:
 
 def _send(stream: BinaryIO, size: int, target: Server) -> tuple[int, str, str, bytes]:
     """Status, `Location`, request id and at most `_ANSWER_MAX_BYTES` of the body."""
+    proxy = target.proxy
     connection = (
         http.client.HTTPSConnection(
-            target.host,
-            target.port,
+            target.host if proxy is None else proxy.host,
+            target.port if proxy is None else proxy.port,
             timeout=CONNECT_TIMEOUT_S,
             context=target.tls,
             blocksize=_BLOCK_BYTES,
@@ -198,6 +244,9 @@ def _send(stream: BinaryIO, size: int, target: Server) -> tuple[int, str, str, b
             target.host, target.port, timeout=CONNECT_TIMEOUT_S, blocksize=_BLOCK_BYTES
         )
     )
+    if proxy is not None:
+        # The proxy opens the way; the encrypted connection is then made with the server.
+        connection.set_tunnel(target.host, target.port, headers=proxy.headers)
     try:
         _connect(connection, target)
         connection.sock.settimeout(ANSWER_TIMEOUT_S)
@@ -266,6 +315,14 @@ def _connect(connection: http.client.HTTPConnection, target: Server) -> None:
         ) from None
     except OSError:
         _LOG.info("no connection to %s", target.address, exc_info=True)
+        if target.proxy is not None:
+            raise UploadFailed(
+                f"No connection to the server at {target.address} through the proxy "
+                f"{target.proxy.host}:{target.proxy.port}, which this machine uses for https "
+                "(the environment variable HTTPS_PROXY, or the settings of the system). Check "
+                "the proxy and the address; to reach the server without the proxy, add the "
+                "name of the server to the environment variable NO_PROXY."
+            ) from None
         raise UploadFailed(
             f"No connection to the server at {target.address}. Check the address and that the "
             "server is running."

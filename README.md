@@ -1132,6 +1132,11 @@ does the same with the report of the run, after the run.
   authorities of the system; `--ca-file FILE` adds the authority of a private server (PEM).
   There is no option that turns the check off. A redirect is not followed, so the token goes
   only to the address that was given.
+- **A proxy.** A server that is not this machine is reached through the proxy that the
+  environment (`HTTPS_PROXY`, with `NO_PROXY` for the names to reach directly) or the settings
+  of the system give for https, when there is one. The proxy only carries the encrypted
+  connection: it learns the name of the server, never the token or the report. Its address is
+  like `http://proxy.example.com:3128`, with a user name and a password when it asks for them.
 - **The file** is sent as a stream, not read whole. A file over 64 MiB, the limit of the server
   for one report, is not sent. The command waits at most 10 seconds for the connection and 120
   seconds for the answer.

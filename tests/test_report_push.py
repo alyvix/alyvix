@@ -5,8 +5,10 @@
 every answer of the upload route, the checks made before anything is sent, and the token, which
 never shows in any output."""
 
+import base64
 import json
 import logging
+import socket
 import ssl
 import subprocess
 import sys
@@ -358,6 +360,91 @@ def test_a_private_authority_is_trusted_with_ca_file(
         assert push(fake, "--ca-file", str(pem)) == 0
         assert capsys.readouterr().out.startswith(f"The run {RUN_ID} is stored")
         assert len(fake.received) == 1
+
+
+def _relay(source: socket.socket, sink: socket.socket) -> None:
+    try:
+        while block := source.recv(65536):
+            sink.sendall(block)
+    except OSError:
+        pass
+    finally:
+        sink.close()
+
+
+def _proxy_to(port: int, asked: list[bytes], status: bytes) -> socket.socket:
+    """A proxy on this machine that takes one connection: it notes what it was asked in clear
+    and, when `status` is 200, carries the connection to the server on `port`."""
+    listener = socket.create_server(("127.0.0.1", 0))
+
+    def carry() -> None:
+        client, _ = listener.accept()
+        head = b""
+        while b"\r\n\r\n" not in head:
+            head += client.recv(4096)
+        asked.append(head)
+        client.sendall(b"HTTP/1.1 " + status + b"\r\n\r\n")
+        if not status.startswith(b"200"):
+            client.close()
+            return
+        server = socket.create_connection(("127.0.0.1", port))
+        threading.Thread(target=_relay, args=(client, server), daemon=True).start()
+        _relay(server, client)
+
+    threading.Thread(target=carry, daemon=True).start()
+    return listener
+
+
+def test_a_server_is_reached_through_the_proxy_of_the_machine_which_never_sees_the_token(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    authority = trustme.CA()
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    authority.issue_cert("alyvix.test").configure_cert(context)
+    pem = tmp_path / "authority.pem"
+    authority.cert_pem.write_to_path(str(pem))
+    address = ["--server", "https://alyvix.test:8443", "--tenant", "acme", "--ca-file", str(pem)]
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    for fake in _serve(Fake(), context):
+        port = int(fake.url.rsplit(":", 1)[1])
+        asked: list[bytes] = []
+        with _proxy_to(port, asked, b"200 Connection established") as proxy:
+            monkeypatch.setenv(
+                "HTTPS_PROXY", f"http://ada:s%20cret@127.0.0.1:{proxy.getsockname()[1]}"
+            )
+            assert main(["report", "push", str(REPORT), *address]) == 0
+        assert capsys.readouterr().out.startswith(f"The run {RUN_ID} is stored")
+        (head,) = asked
+        assert head.startswith(b"CONNECT alyvix.test:8443 HTTP/1.")
+        assert b"Proxy-Authorization: Basic " + base64.b64encode(b"ada:s cret") in head
+        assert TOKEN.encode() not in head
+        assert fake.received[0][1]["authorization"] == f"Bearer {TOKEN}"
+
+        # A proxy that refuses is named, with the way around it.
+        refused: list[bytes] = []
+        with _proxy_to(port, refused, b"403 Forbidden") as proxy:
+            at = f"127.0.0.1:{proxy.getsockname()[1]}"
+            monkeypatch.setenv("HTTPS_PROXY", f"http://{at}")
+            assert main(["report", "push", str(REPORT), *address]) == 3
+        assert capsys.readouterr().err == (
+            f"No connection to the server at https://alyvix.test:8443 through the proxy {at}, "
+            "which this machine uses for https (the environment variable HTTPS_PROXY, or the "
+            "settings of the system). Check the proxy and the address; to reach the server "
+            "without the proxy, add the name of the server to the environment variable "
+            "NO_PROXY.\n"
+        )
+        assert len(fake.received) == 1
+
+    # The server is reached directly when NO_PROXY names it, and this machine always is.
+    monkeypatch.setenv("NO_PROXY", "alyvix.test")
+    assert upload.server("https://alyvix.test:8443", "acme", None).proxy is None
+    monkeypatch.delenv("NO_PROXY")
+    assert upload.server("https://alyvix.test:8443", "acme", None).proxy is not None
+    assert upload.server("https://127.0.0.1:8443", "acme", None).proxy is None
+    monkeypatch.setenv("HTTPS_PROXY", "socks5://127.0.0.1:1080")
+    with pytest.raises(upload.UploadFailed, match="cannot be used"):
+        upload.server("https://alyvix.test:8443", "acme", None)
 
 
 def saved(tmp_path: Path) -> str:
