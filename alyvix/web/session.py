@@ -169,7 +169,9 @@ class Frames:
 # the file then keeps that picture for as long as the middle one of the last three pauses
 # between pictures, counted in pictures of the video (25 a second).
 _TAIL: Final = timedelta(seconds=1)
-_TAIL_LIMIT: Final = timedelta(seconds=0.9)
+# A page that takes longer than this to close, from its last picture, can have a longer end:
+# the recorder counts the second from when it wrote the picture to when it stops.
+_TAIL_LIMIT: Final = timedelta(seconds=0.8)
 _PICTURE_S: Final = 0.04
 # The pictures taken to mark the end of a video, and how long each may take to come.
 _END_MARKS: Final = 3
@@ -236,21 +238,20 @@ class _OpenedPage:
     watched: bool = False
     # True once the pictures that come are new ones, taken while the page is about to close.
     marked: bool = False
-    # How many of those pictures came, when the last three came, and when the page was asked
-    # to close.
+    # How many of those pictures came, when the last three came, and when the page was
+    # closed.
     marks: int = 0
     last: deque[datetime] = field(default_factory=lambda: deque(maxlen=_END_MARKS))
-    closing: datetime | None = None
+    closed: datetime | None = None
 
     def film_began(self, video: Path) -> datetime:
-        """When the video of the page began. The time of its first picture is not always
-        right: Firefox takes pictures before they can be watched, and a browser can stamp its
-        pictures some tenths of a second off. The end of the video is surer: the file ends a
-        known time after the last picture, so its length says when the first one was."""
-        if self.closing is None or len(self.last) < _END_MARKS:
+        """When the video of the page began. For a page whose end was marked (`_mark_end`)
+        the end of the video says it: the file ends a known time after the last picture, so its
+        length says when the first one was."""
+        if self.closed is None or len(self.last) < _END_MARKS:
             return self.began
         first, second, third = self.last
-        if self.closing - third > _TAIL_LIMIT:
+        if self.closed - third > _TAIL_LIMIT:
             return self.began
         length = _video_length(video)
         if length is None:
@@ -718,8 +719,11 @@ class WebSession:
             current = self._active
             page = current if current is not None and not current.is_closed() else live[-1]
             self._active = None
-            self._mark_end([opened for opened in self._opened_pages if opened.page is page])
+            closing = [opened for opened in self._opened_pages if opened.page is page]
+            self._mark_end(closing)
             page.close()
+            for opened in closing:
+                opened.closed = datetime.now(UTC)
         except Error as error:
             raise _failure(error) from None
 
@@ -774,17 +778,19 @@ class WebSession:
             _LOG.info("the screencast of a page could not stop: %s", error.message)
 
     def _mark_end(self, pages: Sequence[_OpenedPage]) -> None:
-        """Make each of the pages, which are about to close, take a last picture, and note
-        when it comes: see `film_began`."""
+        """Make each of the pages, which are about to close, take three last pictures, and
+        note when they come: see `film_began`.
+
+        Not with Chromium, which stamps each picture with the moment it was taken: the time of
+        the first picture is then the start of the video, on every system. Firefox takes
+        pictures of a page before they can be watched, and WebKit stamps them some tenths of a
+        second late on macOS, so for them the start is worked out from the end."""
         recording = self._recording
-        if recording is None or not recording.video:
+        if recording is None or not recording.video or self._settings.engine == "chromium":
             return
         for opened in pages:
             if not opened.page.is_closed():
                 self._mark_end_of(opened)
-        closing = datetime.now(UTC)
-        for opened in pages:
-            opened.closing = closing
 
     def _mark_end_of(self, opened: _OpenedPage) -> None:
         self._end_watch(opened)
@@ -1206,12 +1212,16 @@ class WebSession:
         self._opened_pages = []
         self._routes = {}
         self._seen.clear()
+        filmed = [opened for _, opened in self._filmed]
         for step in steps:
             try:
                 step()
             except Error as error:
                 # Already gone: there is nothing left to close.
                 _LOG.info("closing the browser: %s", error.message)
+            # The first step closes the pages that were still open.
+            for opened in filmed:
+                opened.closed = opened.closed or datetime.now(UTC)
         if self._folder is not None:
             # The files of the steps: the browser that could still write there is closed.
             shutil.rmtree(self._folder, ignore_errors=True)
