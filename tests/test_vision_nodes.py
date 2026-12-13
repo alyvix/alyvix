@@ -88,6 +88,7 @@ PAGES = {
         }};
         window.flash = (shown, hidden) => {{
             const logo = document.getElementById('logo');
+            window.times.told = now();
             setTimeout(() => {{ logo.style.visibility = 'visible'; painted('shown'); }}, shown);
             if (hidden) {{
                 setTimeout(
@@ -553,17 +554,17 @@ def test_the_measure_of_an_object_is_the_time_until_the_page_showed_it(
 
 
 @pytest.mark.parametrize(
-    ("detection", "least_us", "most_us"),
+    ("detection", "since", "early_ms", "late_ms"),
     [
         # From the moment the logo appeared (300 ms) until it went away (1000 ms); a slow
         # machine sees the appearance late.
-        ("disappear", 450_000, 820_000),
+        ("disappear", "shown", 250, 150),
         # From the start of the node, a moment after the page was told.
-        ("appear_disappear", 850_000, 1_400_000),
+        ("appear_disappear", "told", 150, 150),
     ],
 )
 def test_a_disappearance_is_measured_from_the_appearance_or_from_the_start(
-    vision_session: WebSession, site: str, detection: str, least_us: int, most_us: int
+    vision_session: WebSession, site: str, detection: str, since: str, early_ms: int, late_ms: int
 ) -> None:
     done = run(
         vision_session,
@@ -571,15 +572,20 @@ def test_a_disappearance_is_measured_from_the_appearance_or_from_the_start(
             goto(site, "/flash"),
             _flash(300, 1000),
             _object("find", _order()[:1], inputs={"detection": detection}),
+            script("times", "window.times"),
         ],
-        ["find.found => found", "find.main_rect => main"],
+        ["find.found => found", "find.main_rect => main", "times.result => times"],
     )
 
     assert done.result.error_code is None, done.ended()
+    found, main, times = done.seen
     # The outputs are those of the object as it appeared.
-    assert done.seen == [True, {"x": 100, "y": 80, "width": 32, "height": 32}]
+    assert (found, main) == (True, {"x": 100, "y": 80, "width": 32, "height": 32})
     span = done.span("find")
-    assert least_us <= span["duration_us"] <= most_us
+    # What the page really did: a loaded machine runs its timers late, and the measure with them.
+    assert isinstance(times, dict)
+    real_ms = times["hidden"] - times[since]
+    assert real_ms - early_ms <= span["duration_us"] / 1000 <= real_ms + late_ms
     assert span["attributes"]["accuracy_ms"] < 100
     # The score is the one of the look in which the object appeared, not of a later one.
     assert span["attributes"]["score_logo"] == pytest.approx(1, abs=0.001)
