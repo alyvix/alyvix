@@ -154,7 +154,10 @@ the test case that does the same, as `alyvix convert` writes it: a Python script
 file, a TypeScript or JavaScript script, a file of the test runner of the library, a journey of
 Elastic Synthetics. The ending of the file name says the language: `.ts`, `.mts`, `.cts`, `.js`,
 `.mjs`, `.cjs`, and `.tsx` or `.jsx` for a file with tags, are TypeScript or JavaScript; any
-other ending is Python. The script is read, never run.
+other ending is Python. The script is read, never run. With `as_script` a Python script, or
+a test file for pytest, is not taken apart: the test case has one `code.script` node that runs
+it as it is, and each action in the browser is still a measure of the run. A TypeScript or
+JavaScript script cannot run as it is (`script_invalid`).
 
 - The answer has the parts of the answer of `load` that a test case without a file has:
   `testcase`, `layout` (no node is placed: the editor lays out the graphs), `code` and

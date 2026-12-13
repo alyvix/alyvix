@@ -11,6 +11,9 @@ import pytest
 from code_cases import CodeRun, code_case, run_code
 from flows import node
 
+from alyvix import testcase
+from alyvix.cli import main
+
 PAGES: dict[str, str | bytes] = {
     "/form": """<title>Form</title>
         <label>User <input id="user"></label>
@@ -153,3 +156,27 @@ def test_without_the_extra_the_node_names_it(site: str, monkeypatch: pytest.Monk
     done = file_run(GENERATED, site)
     assert done.outcome.error_code == "pytest_missing"
     assert "alyvix-alpha[pytest]" in (done.outcome.error_message or "")
+
+
+def test_the_command_keeps_a_test_file_as_it_is_and_the_test_case_runs_it(
+    site: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = tmp_path / "test_form.py"
+    script.write_text(GENERATED.format(site=site), encoding="utf-8", newline="\n")
+    assert main(["convert", str(script), "--as-script"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "Wrote test_form.alyvix: one node that runs the script as it is."
+    ]
+    case = testcase.load(tmp_path / "test_form.alyvix")
+    assert case.code == {"code/n2.py": GENERATED.format(site=site)}
+    done = run_code(case)
+    assert done.outcome.exit == "ok", done.outcome.error_message
+    assert [name for name, _, _ in done.details()][:2] == [
+        "test_example[chromium]",
+        f"goto {site.partition('://')[2]}/form",
+    ]
+    # Only Python runs as it is.
+    other = tmp_path / "form.spec.ts"
+    other.write_text("import { test } from '@playwright/test';\n", encoding="utf-8")
+    assert main(["convert", str(other), "--as-script"]) == 2
+    assert "Only a Python script can run as it is" in capsys.readouterr().err

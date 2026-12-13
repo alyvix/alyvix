@@ -376,6 +376,10 @@
           "description": "The script, a path of the machine that the host chose. The ending of its name says the language: .ts, .mts, .cts, .js, .mjs, .cjs, .tsx and .jsx are TypeScript or JavaScript, any other is Python.",
           "type": "string",
           "minLength": 1
+        },
+        "as_script": {
+          "description": "True: a Python script or a test file for pytest is kept as it is, in one code.script node that runs it. Without it the script becomes the nodes that do the same.",
+          "type": "boolean"
         }
       },
       "required": ["path"],

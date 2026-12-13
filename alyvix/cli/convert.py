@@ -51,6 +51,12 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
         "next to the script.",
     )
     parser.add_argument(
+        "--as-script",
+        action="store_true",
+        help="Keep a Python script, or a test file for pytest, as it is: one node runs it, "
+        "and each action in the browser is still measured.",
+    )
+    parser.add_argument(
         "--report",
         type=Path,
         metavar="FILE",
@@ -93,7 +99,7 @@ def _convert(arguments: argparse.Namespace) -> int:
             )
             return 2
     try:
-        found = convert_file(script)
+        found = convert_file(script, as_script=arguments.as_script)
     except FileNotFoundError:
         print("The script does not exist.", file=sys.stderr)
         return 2
@@ -118,6 +124,9 @@ def _convert(arguments: argparse.Namespace) -> int:
             return 2
     nodes = found.testcase["graphs"]["main"]["nodes"]
     kept = sum(1 for node in nodes if node["type"] == "code.python")
+    if arguments.as_script:
+        print(f"Wrote {output.name}: one node that runs the script as it is.")
+        return 0
     print(f"Wrote {output.name}: {len(nodes) - 1} nodes, {kept} of them hold code of the script.")
     for note in found.notes:
         where = f"line {note.line}" if note.line else "the script"

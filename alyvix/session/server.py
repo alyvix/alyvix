@@ -344,7 +344,7 @@ class Server:
         """A script of the browser library as a new test case, to edit and save: nothing is
         written, and the loaded test case stays the one that `save` and `run` work on."""
         try:
-            found = convert_file(Path(params["path"]))
+            found = convert_file(Path(params["path"]), as_script=params.get("as_script", False))
         except FileNotFoundError:
             raise _Refusal("file_not_found", "The file does not exist.") from None
         except OSError:
