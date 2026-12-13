@@ -9,13 +9,15 @@ the pictures of the video: the time a picture says must be the time the report g
 from __future__ import annotations
 
 import statistics
-import struct
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import cast
 
 import pytest
+from playwright.sync_api import Page
 
 from alyvix.web import BrowserSettings, Recording, WebFailure, WebSession
+from alyvix.web.session import _OpenedPage, _video_made
 
 # The top band is a code of 16 bars: the hundredths of a second of the clock, in binary.
 _CLOCK = """
@@ -108,17 +110,6 @@ class _Reader:
         self._session.close()
 
 
-def _recorder_made(video: Path) -> datetime | None:
-    """When the recorder of the browser library was made: it writes that in the file. Only
-    for the sentence of a failure: the video begins later, with its first picture."""
-    head = video.read_bytes()[:4096]
-    at = head.find(b"\x44\x61\x88")
-    if at < 0 or at + 11 > len(head):
-        return None
-    (nanoseconds,) = struct.unpack(">q", head[at + 3 : at + 11])
-    return datetime(2001, 1, 1, tzinfo=UTC) + timedelta(microseconds=nanoseconds / 1000)
-
-
 def _apart_ms(code: int, moment: datetime) -> float:
     """How many milliseconds the picture with this code is older than `moment`."""
     expected = moment.timestamp() * 1000
@@ -179,7 +170,11 @@ def test_a_video_has_the_picture_of_a_page_that_stands_still_before_its_first_pr
     session = _recorded(engine, tmp_path)
     try:
         session.page.goto(site + "/still")
+        # As a run does after each node.
+        session.await_first_pictures()
         session.page.wait_for_timeout(1000)
+        # The moment a report shows for the step that presses: the page is still white.
+        step = datetime.now(UTC)
         session.page.click("button")
         # The clock of the page is the clock of the machine: a press takes a while to arrive.
         pressed = datetime.fromtimestamp(session.page.evaluate("window.pressed") / 1000, UTC)
@@ -194,15 +189,21 @@ def test_a_video_has_the_picture_of_a_page_that_stands_still_before_its_first_pr
         length = reader.at(0)["length"]
         # The first picture of the video that is red, looking at 25 a second.
         red = next((at / 25 for at in range(int(length * 25)) if reader.at(at / 25)["red"]), None)
+        red_at_step = reader.at(max((step - began).total_seconds(), 0.0))["red"]
     finally:
         reader.close()
+    made = _video_made(video)
     said = (
         f"{engine}: the video is {length:.2f} s long and turns red at {red} s; it began "
-        f"{(pressed - began).total_seconds():.2f} s before the press; the page was asked to "
-        f"close {(closing - pressed).total_seconds():.2f} s after the press and was closed "
-        f"{(closed - pressed).total_seconds():.2f} s after it"
+        f"{(pressed - began).total_seconds():.3f} s before the press, the step "
+        f"{(pressed - step).total_seconds():.3f} s before it, and the recorder was made "
+        f"{'?' if made is None else format((pressed - made).total_seconds(), '.3f')} s before "
+        f"it; the page was asked to close {(closing - pressed).total_seconds():.2f} s after "
+        f"the press and was closed {(closed - pressed).total_seconds():.2f} s after it"
     )
     assert red is not None, said
+    # What a report shows for the step that presses is the page before the press.
+    assert not red_at_step, said
     # The moment the report gives to the first red picture, from the press: the page needs
     # some hundredths of a second to answer, and a browser can take few pictures a second.
     late = (began - pressed).total_seconds() + red
@@ -237,9 +238,10 @@ def test_a_second_page_that_is_pressed_as_soon_as_it_opens_is_not_red_before_the
     try:
         length = reader.at(0)["length"]
         red = next((at / 25 for at in range(int(length * 25)) if reader.at(at / 25)["red"]), None)
+        red_at_step = reader.at(max((step - began).total_seconds(), 0.0))["red"]
     finally:
         reader.close()
-    made = _recorder_made(video)
+    made = _video_made(video)
 
     def from_press(moment: datetime | None) -> str:
         return "?" if moment is None else f"{(moment - pressed).total_seconds():+.3f}"
@@ -255,3 +257,20 @@ def test_a_second_page_that_is_pressed_as_soon_as_it_opens_is_not_red_before_the
     assert -0.05 < late < 0.4, said
     # At the moment the step began the video has a picture, and it is not the red one.
     assert 0 <= (step - began).total_seconds() < red, said
+    assert not red_at_step, said
+
+
+def test_a_video_does_not_begin_before_its_recorder_was_made(tmp_path: Path) -> None:
+    made = datetime(2026, 12, 13, 10, 0, 0, tzinfo=UTC)
+    nanoseconds = round((made - datetime(2001, 1, 1, tzinfo=UTC)).total_seconds()) * 10**9
+    video = tmp_path / "page.webm"
+    video.write_bytes(b"\x1a\x45\xdf\xa3" + b"\x44\x61\x88" + nanoseconds.to_bytes(8, "big"))
+    # The browser gave the first picture a time older than the recorder: the recorder puts
+    # such a picture at its own start.
+    older = _OpenedPage(cast(Page, None), made - timedelta(milliseconds=80))
+    assert older.film_began(video) == made
+    younger = _OpenedPage(cast(Page, None), made + timedelta(milliseconds=300))
+    assert younger.film_began(video) == made + timedelta(milliseconds=300)
+    # A file that does not say when its recorder was made changes nothing.
+    video.write_bytes(b"\x1a\x45\xdf\xa3")
+    assert older.film_began(video) == made - timedelta(milliseconds=80)

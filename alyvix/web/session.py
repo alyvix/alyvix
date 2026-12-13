@@ -231,6 +231,25 @@ def _video_length(video: Path) -> timedelta | None:
     return timedelta(milliseconds=milliseconds)
 
 
+def _video_made(video: Path) -> datetime | None:
+    """When the recorder of the browser library was made, which it writes in the head of the
+    file; None when it is not there."""
+    try:
+        with video.open("rb") as file:
+            head = file.read(4096)
+    except OSError:
+        return None
+    # The DateUTC element: its id, the size of a 64 bit number, nanoseconds since 2001.
+    at = head.find(b"\x44\x61\x88")
+    if at < 0 or at + 11 > len(head):
+        return None
+    (nanoseconds,) = struct.unpack(">q", head[at + 3 : at + 11])
+    try:
+        return datetime(2001, 1, 1, tzinfo=UTC) + timedelta(microseconds=nanoseconds / 1000)
+    except OverflowError:
+        return None
+
+
 @dataclass
 class _OpenedPage:
     """A page of the context and when its video began."""
@@ -257,9 +276,13 @@ class _OpenedPage:
         """When the video of the page began. For a page whose end was marked (`_mark_end`)
         the end of the video says it: the file ends a known time after the last picture, so its
         length says when the first one was. A video never begins after its first picture
-        was seen, whatever its end and the clock of the browser say."""
+        was seen, whatever its end and the clock of the browser say, and never before its
+        recorder was made: the recorder puts a picture with an older time at its own start."""
         began = self._began_from_end(video)
-        return began if self.seen is None else min(began, self.seen)
+        if self.seen is not None:
+            began = min(began, self.seen)
+        made = _video_made(video)
+        return began if made is None else max(began, made)
 
     def _began_from_end(self, video: Path) -> datetime:
         if self.closed is None or len(self.last) < _END_MARKS:
