@@ -180,3 +180,17 @@ def test_the_command_keeps_a_test_file_as_it_is_and_the_test_case_runs_it(
     other.write_text("import { test } from '@playwright/test';\n", encoding="utf-8")
     assert main(["convert", str(other), "--as-script"]) == 2
     assert "Only a Python script can run as it is" in capsys.readouterr().err
+
+
+def test_a_test_that_skips_itself_keeps_its_span_with_the_reason(site: str) -> None:
+    source = (
+        "import pytest\n\n\n"
+        "def test_later(page) -> None:\n"
+        "    page.goto('{site}/form')\n"
+        "    pytest.skip('no data today')\n"
+    )
+    done = file_run(source, site)
+    assert done.outcome.exit == "ok", done.outcome.error_message
+    span = done.span("test_later[chromium]")
+    assert (span["status"], span["attributes"]["skipped"]) == ("ok", "no data today")
+    assert "The test test_later[chromium] skipped itself: no data today" in done.logs()

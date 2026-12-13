@@ -15,7 +15,7 @@ There are three ways to reach a feature:
 | --- | --- | --- |
 | **Node** | A node of the catalog (`alyvix/spec/nodes/web.json`), used in a graph | Yes, as a span with the detail level of the node |
 | **Code** | A function of `alyvix.web`, called from a `code.python` or `code.script` node | Yes, as a detail span under the code node |
-| **Raw page** | The page object of the library itself, from `web.raw_page()` or from a script that imports the library | As a part of the time of its code node. One span for each action comes with the runner of plain scripts, which is not built yet |
+| **Raw page** | The page object of the library itself, from `web.raw_page()`, from a script that starts the library, or from a test file for pytest | Yes: each action, navigation, assertion and wait is a detail span under the code node (`alyvix/web/library_hook.py`); a call that only reads is part of the time of its code node |
 
 ```mermaid
 flowchart LR
@@ -154,6 +154,22 @@ The tests are in `tests/test_user_actions.py` unless another file is named.
 | The page functions `__pw_recorderState()`, `__pw_recorderSetMode(mode)` and `__pw_recorderSetOverlayState({offsetX})`, and the mode names `recording`, `assertingVisibility`, `assertingText`, `assertingValue`, `assertingSnapshot` | The bar of `alyvix/web/user_actions.js` | The assertion tools of the bar stay off or do nothing, and the bar forgets where the user moved it. Recording itself goes on | `test_the_library_marks_the_element_under_the_mouse_only_while_the_actions_are_told` (the three functions are there, and the tools are on only while the actions are told), `test_a_tool_of_the_bar_makes_an_assertion_and_the_next_click_keeps_its_own_picture` |
 | The element `x-pw-glass`, in which the library draws its mark, its menu and its dialogs | `inLibrary` of `user_actions.js`, `_NO_BAR`, `_TAG_MARKS` and `_NO_MARKS` of `user_actions.py` | A click on a menu or a dialog of the library is taken for a click on the page, and the pictures of the nodes show the marks | `test_a_tool_of_the_bar_makes_an_assertion_and_the_next_click_keeps_its_own_picture`, `test_a_picture_that_covers_secrets_shows_neither_the_bar_nor_the_marks` |
 
+### The call hook
+
+`alyvix/web/library_hook.py` measures the calls that the code of a test case makes on the
+library itself (the README, "Code that calls the browser library itself"). The tests are in
+`tests/test_library_hook.py`.
+
+| Internal part | Used by | When it changes | Test that fails |
+| --- | --- | --- | --- |
+| `ChannelOwner._wrap_api_call(func, options)` of the client (`playwright/_impl/channel_owner.py`), with `ApiCallOptions(internal=True)` for the calls of the hook itself | `install`: the function around every public call | No call of the code is measured; `install` raises when the function is gone, so the package does not load | `test_the_library_has_the_names_that_the_hook_needs`; every other test of the file for the effect |
+| `capture_library_stack_trace()` (`client_stack_trace.py`): `apiName`, and `frames` with the files outside the library, the innermost first. The library names a call after the innermost function of its own folder, so the function of the hook is compiled with a file name inside that folder | The name of the span, and telling the calls of `alyvix.web` from those of the code | Spans get the name of another call, or the steps of `alyvix.web` are measured twice | `test_a_script_of_the_library_gives_one_span_per_action`, `test_the_page_of_the_run_is_measured_in_a_code_node` |
+| `current_zone().data("apiZone")` (`utils/zones.py`) | A call that the library makes inside another call is not a call of the code | Inner calls become spans of their own | The same tests: they compare the whole list of spans |
+| The function that a call hands over: its closure holds `params` (`selector`, `url`, `key`, `waitUntil`), and for an assertion the function inside it | The target in the name of a span; the element that gets a secret | Names without a target; a secret typed through the library is not hidden | The same tests; `tests/test_artifacts.py`, the three tests of secrets and code |
+| `browser_type._launch_params(options)` and its member `headless` | The window of a browser that the code starts is the one of the run settings | A script that asks for a window opens one on a machine without a desktop | `test_a_script_of_the_library_gives_one_span_per_action` (the script asks for a window and gets none) |
+| `connection.create_instrumentation()` and the listener function `run_after_create_browser_context(context)`; `BrowserContext.add_init_script(script, path)` of the client | `timing.js` in the pages of a browser that the code starts, and the browsers folder of the installation before the driver starts | Those pages are timed on the clock of the program (`timing_source` is not `browser`) | `test_a_script_of_the_library_gives_one_span_per_action` |
+| `Page._main_frame`, `Frame._page`, `Frame.evaluate(expression, arg)`, `Frame.eval_on_selector(selector, expression, arg, strict)`, `Page.screenshot(...)` with all its parameters by name, `Page.locator`, `Page.get_by_text` of the client; `_impl_obj` and `_sync` of an object of the synchronous interface | The marks of the timing, the dots on a field that gets a secret, the picture of a failure | No browser time, a video that is dropped although the field could show dots, no picture of a failure of a script | `tests/test_artifacts.py`: the three tests of secrets and code; `tests/test_pytest_node.py`: the failure picture of a test |
+
 ### What else the code relies on
 
 - The library tells a click of the left button and a typed address about half a second late,
@@ -178,7 +194,13 @@ The tests are in `tests/test_user_actions.py` unless another file is named.
 
 1. Change the version in `pyproject.toml` and at the top of this page, install the package,
    and install its browsers (`python -m playwright install`).
-2. Run `pytest tests/test_user_actions.py tests/test_inspector.py tests/test_record.py`.
+2. Run `pytest tests/test_user_actions.py tests/test_inspector.py tests/test_record.py
+   tests/test_library_hook.py tests/test_pytest_node.py tests/test_artifacts.py`. When
+   the package does not even load ("the browser library does not have the functions of
+   the call hook"), a part of the table "The call hook" moved: look for it in
+   `playwright/_impl/` of the installed package. Check also that the pytest plug-in of
+   the library (`pytest-playwright` in `pyproject.toml`) has a release for the new
+   version.
 3. If `test_the_recorder_of_the_library_is_where_alyvix_uses_it` fails, a function of the
    client moved: look for its new name in `playwright/_impl/browser_context.py` and
    `playwright/_impl/page.py` of the installed package.

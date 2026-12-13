@@ -367,6 +367,8 @@ flowchart LR
     PERFNODES -->|"end_scope, measure_of, note_status"| RECORDER
     UTILNODES -->|"set_output"| RECORDER
     FACADES -->|"begin_detail, end_detail, mark"| RECORDER
+    HOOK["web/library_hook.py: the calls of code on the browser library itself"]
+    HOOK -->|"begin_detail, end_detail"| RECORDER
     CODENODES -->|"not_reached: the declared measures the code did not reach"| RECORDER
     RECORDER -->|"spans, values, logs, exit, state"| CALLER
     RECORDER -->|"emit: span.started, span.finished, value.changed, log"| HOST
@@ -1084,6 +1086,7 @@ alyvix run login.alyvix -p base_url=https://example.com    # runs it and prints 
 alyvix validate login.alyvix    # the problems of a test case file, and what it needs to run
 alyvix convert login.py         # writes login.alyvix from a Python script of the browser library
 alyvix convert login.spec.ts    # the same from a TypeScript or JavaScript script
+alyvix convert login.py --as-script   # keeps the script, or a pytest file, as it is: one node runs it
 alyvix report show login_20261203_092000_000_UTC+0100.report.alyvix   # summary of a report
 alyvix report push login_20261203_092000_000_UTC+0100.report.alyvix --server https://alyvix.example.com --tenant acme   # sends it to a server
 alyvix run login.alyvix --server https://alyvix.example.com --tenant acme   # runs it, then sends its report
@@ -1329,7 +1332,13 @@ sync_playwright() as playwright: ...`, also with `async` and `await`), or a pyte
 alyvix convert login.py                   # writes login.alyvix next to the script
 alyvix convert login.py -o portal.alyvix  # another name; --force writes over a file
 alyvix convert login.py --report notes.json   # also writes the notes for a program
+alyvix convert login.py --as-script       # one node that runs the script as it is
 ```
+
+With `--as-script` the script is not taken apart: it runs as it is, each action in the browser
+is still a measure, and its steps can be changed only in the code (see "Code that calls the
+browser library itself" below). Without it the script becomes nodes that can be edited in the
+graph, and a step after a failure is reported as `not_executed`.
 
 ```text
 Wrote login.alyvix: 13 nodes, 1 of them hold code of the script.
@@ -1564,10 +1573,120 @@ each node and closes the ones that are left open when the node ends.*
 
 The functions of `alyvix.cv` work in the same way (see "Vision nodes" above).
 
-`web.raw_page()` gives the current page of the run as the page object of the browser library
-itself, for what `alyvix.web` has no function for. What the code does through it is part of
-the time of its code node: it is not measured one action at a time, and a secret that the code
-types through it is not masked. The code that `alyvix convert` keeps from a script uses it.
+#### Code that calls the browser library itself
+
+Code can work with the objects of the browser library itself, and it is still measured action
+by action. Nothing in the code changes: no import is replaced and no object is wrapped.
+
+| The code | Its browser | Where it runs |
+| --- | --- | --- |
+| A code node that takes `web.raw_page()`: the current page of the run, as the page object of the library, for what `alyvix.web` has no function for. The code that `alyvix convert` keeps from a script uses it | The browser of the run: the pages, the cookies and the sign-in of the nodes before it | On the thread of the run |
+| A whole Python script as the code generator of the library writes it (`with sync_playwright() as playwright: ...`, also with `async_playwright` and `asyncio.run`), in a `code.script` node | A browser that the script starts itself. It has a window only when the run has one (`--headed`), whatever the script asks for | On a thread of its own, while the thread of the run waits |
+| A test file for pytest (`def test_login(page): ...`), with its own fixtures and parameter tables, in a `code.script` node | The browser of the pytest plug-in of the library, with the engine of the settings of the test case | The same; pytest runs the tests in the process of the run |
+
+```sh
+alyvix convert login.py --as-script   # writes login.alyvix with one node that runs login.py as it is
+python -m pip install "alyvix-alpha[pytest]"   # pytest and the pytest plug-in of the library, for test files
+```
+
+- **What becomes a span.** An action, a navigation, an assertion of `expect` and a wait: the
+  calls that the converter knows as a node without an output
+  (`alyvix/convert/mapping.py`). The span has the name of the step of `alyvix.web` that does
+  the same (`goto shop.example/orders`, `fill "Order"`, `press Enter`, `assert text
+  "#total"`), the default limits of the test case and the time measured in the page. A call
+  that only reads (`title`, `inner_text`, `count`, `evaluate`) is part of the time of what is
+  around it, so code that polls does not make thousands of spans. `perf.measure` works around
+  the calls as around the calls of `alyvix.web`.
+- **A timeout** of a call gives a `timed_out` span, and the code gets the error of the
+  library, as it was written for. Another error gives a `failed` span. Code that handles the
+  error goes on, and its node does not fail.
+- **Two calls at the same time** in one code node (`asyncio.gather`): only the first is a
+  span, because a node has one innermost span at a time.
+- **A script that starts the library itself** is found by reading the file and the modules of
+  `code/lib/` that it imports: it uses `sync_playwright` or `async_playwright`. The library
+  can start once on a thread, and the thread of the run is the one of the browser of the run:
+  so this code gets its own thread, as when Python runs it alone. The functions of
+  `alyvix.web` and `alyvix.cv` for the page work with the browser of the run, not with the one
+  of the script: in such a file they fail with `browser_apart`, and the message says to use
+  another code node. When no other node needs the browser of the run, it is not started.
+- **A test file** is a script with a function `test_...` or a class `Test...` at its top.
+  Each test is a span named by its test id (`test_search[chromium]`), with the spans of what
+  the test and its fixtures do inside. A failed test is a `failed` span with its message
+  (`test_failed`), and the next tests still run; then the node fails with `tests_failed` and
+  the names of the failed tests. A test that a mark skips is `not_executed`, and the log of
+  the run has the reason; so is a test that pytest found and did not come to. A test that
+  skips itself while it runs keeps its span, with the reason in the attribute `skipped`. The
+  module `conftest` of `code/lib/` is the `conftest.py` of the tests: its fixtures come before
+  those of the plug-in (`browser_context_args`). The tests run one after the other in this
+  process; the video, the trace and the screenshots of the plug-in are off, because the run
+  settings own them. Without the extra the node fails with `pytest_missing` and names it.
+- **Secrets.** A call that gives an element a text equal to a secret of the run is treated
+  as `web.fill` treats it: the element is covered in the pictures of its page, and shows dots
+  while the browser of the run records a video or a trace. A secret that goes to the page
+  without an element (`page.keyboard.type`) cannot be hidden there: the video and the trace
+  of that run are not stored, and the log says so. The names of the spans are masked like
+  every text of the report.
+- **The picture of a failure.** The browser of a script is gone when its node ends, so the
+  picture is taken when a call of the library fails, or when a test fails, with the secrets
+  covered. It is the failure picture of the node.
+- **Not recorded:** the video and the diagnostic trace of a run show the browser of the run.
+  The browser that a script or pytest started is not in them, and the log of the run says so.
+  A breakpoint of an IDE does not stop inside a test file, which pytest runs from a copy.
+- **The version of the library** is the one inside the Alyvix environment, not one of the
+  script.
+
+```mermaid
+sequenceDiagram
+    participant U as Code of the test case
+    participant L as Browser library (client)
+    participant H as web/library_hook.py
+    participant P as Page with timing.js
+    participant R as perf.SpanRecorder
+    U->>L: page.get_by_label("User").fill("anna")
+    L->>H: ChannelOwner._wrap_api_call: every call of the public interface
+    H->>H: name of the call from the stack, parameters, mapping table
+    H->>P: internal call: start mark of the timing
+    H->>R: begin_detail: fill "User"
+    H->>L: the call itself, unchanged
+    L-->>H: the result, or the error of the library
+    H->>P: internal call: end mark, the time of the action in the page
+    H->>R: end_detail with the browser time, or failed, or timed_out
+    H-->>U: the result, or the same error
+```
+
+*One call of the code on the library. `library_hook.install` puts one function around the
+place where the client of the library begins every public call, of its synchronous and of its
+asynchronous interface, once for the process. A call made from a file of the `alyvix` package
+is a step of `alyvix.web`, which measures itself: the hook leaves it alone, so no step is
+measured twice. The hook uses names inside the library; the exact version in `pyproject.toml`
+and `tests/test_library_hook.py` guard them
+(see [docs/browser-library-coverage.md](docs/browser-library-coverage.md)).*
+
+```mermaid
+flowchart LR
+    NODE["nodes/code.py: code.script"]
+    FILES["CodeFiles.load: reads the file"]
+    SAME["exec on the thread of the run"]
+    APART["flow/code.py run_apart: a thread of its own"]
+    PYTEST["nodes/pytest_run.py: pytest.main with the plug-in of ours"]
+    SCRIPT["exec of the script: sync_playwright or asyncio.run"]
+    HOOK["web/library_hook.py"]
+    RECORDER["perf.SpanRecorder"]
+    NODE -->|"load"| FILES
+    FILES -->|"neither tests nor a start of the library"| SAME
+    FILES -->|"uses sync_playwright or async_playwright, or has tests"| APART
+    APART -->|"a test file"| PYTEST
+    APART -->|"a plain script"| SCRIPT
+    PYTEST -->|"one span for each test: begin_detail, end_detail, not_reached"| RECORDER
+    PYTEST -->|"the calls of the tests and of the fixtures"| HOOK
+    SCRIPT -->|"the calls of the script"| HOOK
+    SAME -->|"the calls on web.raw_page()"| HOOK
+    HOOK -->|"one span for each action: begin_detail, end_detail"| RECORDER
+```
+
+*How a `code.script` node runs its file. The choice is made by reading the file, never by
+running it. The thread of the run waits for the thread of the script, so the spans of a run
+still come one after the other, on one clock.*
 
 #### Extra packages
 
@@ -1713,13 +1832,15 @@ alyvix/                    Python package
                            running the graphs; pins.py, validation.py: checking them before;
                            code.py: reading the code files of code nodes
   nodes/                   implementations of the node types: flow.py, data.py, numbers.py,
-                           text.py, util.py, perf.py, web.py, code.py, vision.py
+                           text.py, util.py, perf.py, web.py, code.py, vision.py;
+                           pytest_run.py: a test file for pytest as the script of a node
   perf/                    recorder.py: the spans, values and log lines of a run;
                            facade.py: perf.measure, perf.mark, perf.watch_request for the
                            code of the user
   web/                     session.py, actions.py, locators.py, errors.py, browsers.py,
                            details.py, timing.js: the browser; facade.py: alyvix.web for the
-                           code; user_actions.py, user_actions.js: what a user does in the
+                           code; library_hook.py: the measures of code that calls the
+                           browser library itself; user_actions.py, user_actions.js: what a user does in the
                            pages, for a recording; inspector.py, inspector.js: the locators
                            that find an element, and the outline of a page
   session/                 runner.py: one run of a test case; record.py: one recording, and
