@@ -15,7 +15,7 @@ There are three ways to reach a feature:
 | --- | --- | --- |
 | **Node** | A node of the catalog (`alyvix/spec/nodes/web.json`), used in a graph | Yes, as a span with the detail level of the node |
 | **Code** | A function of `alyvix.web`, called from a `code.python` or `code.script` node | Yes, as a detail span under the code node |
-| **Raw page** | The page object of the library itself, from `web.raw_page()` or from a script that imports the library | Yes, one span for each action. Not built yet: it comes with the runner of plain scripts |
+| **Raw page** | The page object of the library itself, from `web.raw_page()` or from a script that imports the library | As a part of the time of its code node. One span for each action comes with the runner of plain scripts, which is not built yet |
 
 ```mermaid
 flowchart LR
@@ -23,23 +23,23 @@ flowchart LR
     CODE["Code node (code.python, code.script)"]
     NODES["Web nodes (alyvix/nodes/web.py)"]
     FACADE["alyvix.web (alyvix/web/facade.py)"]
-    RAW["web.raw_page(), not built yet"]
+    RAW["web.raw_page()"]
     ACTIONS["alyvix/web/actions.py"]
     SESSION["WebSession (alyvix/web/session.py)"]
     LIBRARY["Browser library (Playwright)"]
     GRAPH -->|"runs"| NODES
     GRAPH -->|"runs"| CODE
     CODE -->|"calls"| FACADE
-    CODE -.->|"will call"| RAW
+    CODE -->|"calls"| RAW
     NODES -->|"one action for each node"| ACTIONS
     FACADE -->|"the same actions"| ACTIONS
     ACTIONS -->|"timed, masked, with a timeout"| SESSION
     SESSION -->|"page, locator and context calls"| LIBRARY
-    RAW -.->|"the page object itself"| LIBRARY
+    RAW -->|"the page object itself"| LIBRARY
 ```
 
 *The three ways from a test case to the library. A node and a function of `alyvix.web` call the
-same action, so they are measured and masked in the same way. The raw page (dotted) gives the
+same action, so they are measured and masked in the same way. The raw page gives the
 object of the library to the code: it reaches every feature of the tables below.*
 
 ## What is covered

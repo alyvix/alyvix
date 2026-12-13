@@ -16,6 +16,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from playwright.sync_api import Page
+
 from alyvix import spec
 from alyvix.flow import NodeFailure, Secret
 from alyvix.flow.code import detail_level, running
@@ -667,6 +669,13 @@ def get_html(locator: Locator | None = None) -> str:
 def get_page() -> tuple[str, str]:
     """The title and the URL of the page."""
     return step("get page", lambda session, _: actions.get_page(session))
+
+
+def raw_page() -> Page:
+    """The current page of the run as the object of the browser library itself, for what this
+    module has no function for. What the code does through it is part of the time of its
+    code node, and is not measured one action at a time."""
+    return running().service(WebSession).page
 
 
 def get_box(locator: Locator) -> dict[str, float] | None:

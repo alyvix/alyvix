@@ -1067,6 +1067,7 @@ alyvix packages install login.alyvix --hashes hashes.json   # the same, each fil
 alyvix packages install --hashes hashes.json   # the packages that hashes.json names, without a test case
 alyvix run login.alyvix -p base_url=https://example.com    # runs it and prints its measures
 alyvix validate login.alyvix    # the problems of a test case file, and what it needs to run
+alyvix convert login.py         # writes login.alyvix from a Python script of the browser library
 alyvix report show login_20261203_092000_000_UTC+0100.report.alyvix   # summary of a report
 alyvix report push login_20261203_092000_000_UTC+0100.report.alyvix --server https://alyvix.example.com --tenant acme   # sends it to a server
 alyvix run login.alyvix --server https://alyvix.example.com --tenant acme   # runs it, then sends its report
@@ -1301,6 +1302,79 @@ def if_(ctx: flow.NodeContext) -> str:
     return "true" if ctx.typed("condition", bool) else "false"  # the output where the flow goes on
 ```
 
+### Converting a Python script
+
+`alyvix convert SCRIPT` reads a Python script that uses the browser library and writes a test
+case that does the same: a script as the code generator of the library writes it (`with
+sync_playwright() as playwright: ...`, also with `async` and `await`), or a pytest file with
+`def test_...(page)` functions. The script is read, never run.
+
+```sh
+alyvix convert login.py                   # writes login.alyvix next to the script
+alyvix convert login.py -o portal.alyvix  # another name; --force writes over a file
+```
+
+```text
+Wrote login.alyvix: 13 nodes, 1 of them hold code of the script.
+  line 16 (kept as code): Lines 16 to 18 of the script have no node: kept as code.
+```
+
+```mermaid
+flowchart TD
+    SCRIPT["Python script"]
+    TREE["Syntax tree (ast of the standard library)"]
+    STATEMENT["One statement (convert/python.py)"]
+    TABLE["Mapping table (convert/mapping.py)"]
+    NODES["Nodes and edges in the draft (convert/draft.py)"]
+    CHECK{"flow.check: can the graph run?"}
+    CODE["code.python node that keeps the statement, with its file under code/"]
+    FILE["Test case file, with the notes for the user"]
+    SCRIPT -->|"parsed, never run"| TREE
+    TREE -->|"statement after statement"| STATEMENT
+    STATEMENT -->|"which node does this call?"| TABLE
+    TABLE -->|"node type and inputs"| NODES
+    STATEMENT -->|"no rule knows it"| CODE
+    NODES -->|"checked after each statement"| CHECK
+    CHECK -->|"yes: the nodes stay"| FILE
+    CHECK -->|"no: the nodes are taken back"| CODE
+    CODE -->|"reads and sets variables"| FILE
+```
+
+*How a script becomes a test case. Each statement is tried on its own: when the mapping table
+and the rules know it, its nodes are added and the whole test case is checked as `alyvix
+validate` checks it. Nodes that would not pass are taken back and the statement is kept as
+code, so a converted script is always a test case that can run.*
+
+| In the script | In the test case |
+| --- | --- |
+| `page.goto(...)`, `page.get_by_role(...).click()`, `fill`, `press`, `check`, `select_option`, ... | The web node of the same action; the element as a locator of the node, with `filter`, `nth`, `first`, `last`, frames and nested locators |
+| `expect(element).to_be_visible()`, `to_have_text`, `to_have_count`, ..., `expect(page).to_have_title`, and their `not_to_` forms | The assertion node; `re.compile(...)` becomes a pattern |
+| `launch`, `new_context(viewport=..., locale=...)` | The engine and the settings of the browser of the test case; the first page is the one a run opens |
+| A second page, `with page.expect_popup()`, `page.close()` | `web.new_page`, `web.switch_page` before a step on another page, `web.close_page` |
+| `with page.expect_download(): ....click()` | `web.download` |
+| `page.once("dialog", lambda dialog: dialog.accept())` | `web.dialog` |
+| `timeout=5000` of a call, `set_default_timeout` | The time budget of the node (`timeout_ms`) |
+| `name = <value>`, a constant of the module | A variable of the test case, and `data.set_variable` |
+| `os.environ["NAME"]`, `os.getenv("NAME", "default")` | A parameter `name`; a secret when its name says so (`password`, `token`, `secret`) |
+| An f-string or `+` of texts and variables | A text template (`${name}`) |
+| `==`, `<`, `and`, `or`, `not`, `+`, `-`, `*`, `len`, `str`, `int`, `float`, `items[0]` | The pure nodes `compare.*`, `logic.*`, `math.*`, `list.*`, `convert.*` |
+| `text = element.inner_text()`, `count()`, `is_visible()`, `page.title()`, `page.url` | The node that reads, then the variable |
+| `if` / `else`, `for item in items`, `for index in range(...)`, `while`, `break` | `flow.if`, `flow.for_each`, `flow.for_range`, `flow.while`, `flow.break_loop` |
+| `print(...)` | `util.log` |
+| `page.wait_for_timeout(500)` | `flow.delay` |
+| Each `def test_...(page)` of a pytest file | A group with the name of the test; the browser is closed between two tests, as each test of the plug-in has a context of its own |
+| Anything else: a helper function, `try`, a comprehension, an unusual call | A `code.python` node with the statements as they are |
+
+A code node that is kept gets the variables it reads as inputs and gives back the ones that
+the script reads later; its page is `web.raw_page()`, the page of the run; the imports and
+the functions of the script that it uses are copied into its file; what it prints goes to the
+run log. The command lists each of these nodes with the lines of the script, and says when
+one needs a look: it uses something a test case does not have (a fixture, a download object),
+or has a `return`.
+
+`alyvix.convert.python.convert(source)` gives the same result to a program: the document of
+the test case, the code files and the notes.
+
 ### Code nodes
 
 A `code.python` node runs the function that `@node` marks in `code/<node id>.py`, inside the
@@ -1382,8 +1456,12 @@ context variable that `running_code` sets, so they work only inside a code node 
 case runs; anywhere else they raise `RuntimeError`. The recorder keeps the open detail spans of
 each node and closes the ones that are left open when the node ends.*
 
-The functions of `alyvix.cv` work in the same way (see "Vision nodes" above). Not there yet:
-`web.raw_page()` (the page object of the browser library).
+The functions of `alyvix.cv` work in the same way (see "Vision nodes" above).
+
+`web.raw_page()` gives the current page of the run as the page object of the browser library
+itself, for what `alyvix.web` has no function for. What the code does through it is part of
+the time of its code node: it is not measured one action at a time, and a secret that the code
+types through it is not masked. The code that `alyvix convert` keeps from a script uses it.
 
 #### Extra packages
 
@@ -1511,10 +1589,14 @@ alyvix/                    Python package
   __main__.py              python -m alyvix
   _native.pyi              types of the extension module
   cli/                     the alyvix command: --version; a module for each command
-                           (run.py, validate.py, report.py, session.py, browsers.py,
-                           packages.py);
+                           (run.py, validate.py, convert.py, report.py, session.py,
+                           browsers.py, packages.py); upload.py: sending a report to
+                           a server;
                            options.py: what every command has
   packages.py              the extra Python packages of the code: their folder, install
+  convert/                 python.py: a Python script of the browser library as a test case;
+                           mapping.py: which node does what a call of the library does;
+                           draft.py: the test case while it is written
   testcase/                load and save test case files; migrations.py: older formats and nodes;
                            pictures.py: the definition screenshots in the stores of the file
   report/                  write the report file of a run, read one back
