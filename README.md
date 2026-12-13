@@ -1663,9 +1663,9 @@ python -m pip install "alyvix-alpha[pytest]"   # pytest and the pytest plug-in o
   not of the spans of its actions.
 - **A breakpoint of an IDE** stops inside a test file as in any code file. A debug run gives
   pytest the files that it wrote into the workspace (`code/<node>.py`, `code/pytest.ini`),
-  so the lines that the IDE marks are those of the file that runs. The conftest is written
-  for the time of the tests as `conftest.py` at the top of the workspace, outside of `code/`:
-  a line marked in `code/lib/conftest.py` does not stop the run.
+  so the lines that the IDE marks are those of the file that runs. Nothing else is written
+  into the workspace: the conftest is loaded from `code/lib/conftest.py` of the workspace and
+  given to pytest as a plug-in, so a line marked in it stops the run too.
 - **The version of the library** is the one inside the Alyvix environment, not one of the
   script.
 

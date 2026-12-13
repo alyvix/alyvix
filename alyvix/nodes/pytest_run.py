@@ -19,9 +19,9 @@ The file is written into a folder of its own for the time of the tests, as `code
 with `code/pytest.ini` beside it and `conftest.py` one folder above; the other modules of
 `code/lib/` are imported from memory, as for every code node. A debug run uses the files
 that it wrote into the workspace instead, so that the lines that the IDE marks are those of
-the file that runs; there only `conftest.py` is written, for the time of the tests, outside
-of `code/`, where the host looks for changes of the code. This module needs pytest: it is
-imported only when the extra `alyvix-alpha[pytest]` is installed.
+the file that runs. Nothing else is written there: the module `conftest` is loaded from its
+file of the workspace, `code/lib/conftest.py`, and given to pytest as a plug-in. This module
+needs pytest: it is imported only when the extra `alyvix-alpha[pytest]` is installed.
 """
 
 import contextlib
@@ -29,6 +29,7 @@ import io
 import logging
 import sys
 import tempfile
+import types
 from collections.abc import Generator, Sequence
 from pathlib import Path
 from typing import Final
@@ -67,6 +68,24 @@ def _refusal(said: str, settings: Path) -> str:
     if not reason:
         reason = next((line[len("ERROR:") :] for line in lines if line.startswith("ERROR:")), "")
     return _short(reason.replace(str(settings), PYTEST_SETTINGS_ENTRY)).rstrip(".")
+
+
+def _shared(files: CodeFiles, source: str) -> types.ModuleType:
+    """The module `conftest` of the test case in a debug run, under the name of its file of
+    the workspace: a line that the IDE marks in it is a line of the code that runs."""
+    module = types.ModuleType("conftest")
+    module.__file__ = files.file_name(_CONFTEST)
+    try:
+        # Running the code of the test case is what a code node is for.
+        exec(compile(source, module.__file__, "exec"), module.__dict__)  # noqa: S102
+    except Exception as error:
+        _LOG.warning("the conftest of the test case could not be loaded", exc_info=error)
+        raise NodeFailure(
+            "tests_invalid",
+            f"The file {_CONFTEST} stopped with {type(error).__name__} when pytest loaded "
+            "it. Correct it, then run again.",
+        ) from None
+    return module
 
 
 class _Tests:
@@ -200,20 +219,20 @@ def run_tests(ctx: NodeContext, files: CodeFiles) -> None:
             # An empty file of settings: pytest then looks for no other one above the folder.
             settings = temporary / "pytest.ini"
             settings.write_text("[pytest]\n", encoding="utf-8")
-        # pytest finds a conftest in the folder of the test file or above it.
-        shared = base / "conftest.py"
+        plugins: list[object] = [tests]
         conftest = files.text(_CONFTEST)
-        if conftest is None:
-            # One that an interrupted debug run left in the workspace.
-            shared.unlink(missing_ok=True)
-        else:
-            shared.write_text(conftest, encoding="utf-8", newline="\n")
+        if conftest is not None and files.folder is None:
+            # pytest finds a conftest in the folder of the test file or above it.
+            (base / "conftest.py").write_text(conftest, encoding="utf-8", newline="\n")
+        elif conftest is not None:
+            # In the workspace only the code files of the test case are written.
+            plugins.append(_shared(files, conftest))
         arguments = [
             str(file),
             f"--rootdir={root}",
             f"--config-file={settings}",
-            # No conftest above the folder of the test case.
-            f"--confcutdir={base}",
+            # No conftest but the one of the test case: none of a folder of the user.
+            f"--confcutdir={base if files.folder is None else root}",
             # No module of the tests stays under a short name that the next run would find.
             "--import-mode=importlib",
             # Only the two text streams of Python: the events of the run go on to its host.
@@ -233,10 +252,8 @@ def run_tests(ctx: NodeContext, files: CodeFiles) -> None:
         ]
         try:
             with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
-                code = pytest.main(arguments, plugins=[tests])
+                code = pytest.main(arguments, plugins=plugins)
         finally:
-            if files.folder is not None:
-                shared.unlink(missing_ok=True)
             for name in set(sys.modules) - known:
                 if str(getattr(sys.modules[name], "__file__", None) or "").startswith(str(base)):
                     del sys.modules[name]

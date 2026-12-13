@@ -301,18 +301,26 @@ def test_a_marked_line_stops_a_test_of_a_test_file(session: Session, tmp_path: P
     testcase.save(code_case([node("n1", "code.script")], code), path)
     session.call("initialize", {"protocol_version": 1, "host": {"name": "test", "version": "1"}})
     assert session.call("load", {"path": str(path)})["problems"] == []
-    session.call("set_breakpoints", {"nodes": [], "code": [{"file": "code/n1.py", "line": 11}]})
+    marked = [{"file": "code/lib/conftest.py", "line": 6}, {"file": "code/n1.py", "line": 11}]
+    session.call("set_breakpoints", {"nodes": [], "code": marked})
     workspace = tmp_path / "workspace"
+    # A file of the user at the top of the workspace: the run leaves it as it is.
+    workspace.mkdir()
+    own = workspace / "conftest.py"
+    own.write_text("raise ValueError\n", encoding="utf-8")
     session.call("debug", {"options": RUN, "workspace": str(workspace)})
     attach = session.event("debug.attach")
-    # pytest runs the test file of the workspace, the one that the IDE has open.
-    file = workspace / "code" / "n1.py"
-    assert (attach["file"], attach["line"]) == (str(file), 11)
-    # The conftest is beside the tests for their time, outside of the code that the host
-    # watches.
-    assert (workspace / "conftest.py").read_text(encoding="utf-8") == CONFTEST
+    # The fixture of the conftest runs first, from its file of the workspace.
+    shared = workspace / "code" / "lib" / "conftest.py"
+    assert (attach["file"], attach["line"]) == (str(shared), 6)
     ide = Ide(attach["port"])
     try:
+        thread, frame = ide.stopped()
+        assert Path(frame["source"]["path"]) == shared
+        assert (frame["name"], frame["line"]) == ("start", 6)
+        ide.done(ide.send("continue", {"threadId": thread}))
+        # pytest runs the test file of the workspace, the one that the IDE has open.
+        file = workspace / "code" / "n1.py"
         thread, frame = ide.stopped()
         assert Path(frame["source"]["path"]) == file
         assert (frame["name"], frame["line"]) == ("test_total", 11)
@@ -325,7 +333,7 @@ def test_a_marked_line_stops_a_test_of_a_test_file(session: Session, tmp_path: P
         assert session.event("run.finished")["exit"] == "ok"
     finally:
         ide.close()
-    assert not (workspace / "conftest.py").exists()
+    assert own.read_text(encoding="utf-8") == "raise ValueError\n"
     assert session.call("shutdown") == {}
 
 

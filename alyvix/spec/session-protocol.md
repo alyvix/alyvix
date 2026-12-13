@@ -459,9 +459,9 @@ _A debug run. Every wait of a run is announced by `paused` and ended by `resumed
   host for the code of this test case. The runtime writes the code files there before the run
   starts (`code/<node id>.py`, `code/lib/<name>.py`, `code/pytest.ini`; a file that is the
   same is not touched, a code file that the test case does not have is removed) and runs the
-  code under those file names: pytest runs a test file from there, with those settings. For
-  the time of the tests of a test file it also writes the module `conftest` of `code/lib/` as
-  `conftest.py` at the top of the folder, outside of `code/`, and removes it after them. No
+  code under those file names: pytest runs a test file from there, with those settings and
+  with the module `conftest` of `code/lib/` as a plug-in. Nothing else of the folder is
+  written or removed. No
   debugger is loaded until a marked line is reached. Then:
 
   1. the runtime starts a debug server on a loopback port that the operating system chooses,
