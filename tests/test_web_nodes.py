@@ -6,6 +6,7 @@ browser against the server of `conftest.py`. The cases taken from the tests of A
 so. The nodes that start, set or close the browser are in `test_web_nodes_browser.py`."""
 
 import logging
+import re
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -963,7 +964,11 @@ def test_a_wait_that_does_not_end_is_a_timeout_that_says_what_it_waited_for(
     browser: WebSession, site: str, kind: str, inputs: dict[str, Any], message: str
 ) -> None:
     done = run(browser, [goto(site, "/wait"), node("wait", kind, inputs=inputs, timeout_ms=300)])
-    assert done.failure("wait") == ("timed_out", "web_timeout", message)
+    status, code, said = done.failure("wait")
+    assert (status, code) == ("timed_out", "web_timeout")
+    # The sentence has the time that was left when the wait began: a slow machine has used
+    # some of the 300 ms by then.
+    assert re.fullmatch(re.escape(message).replace(r"0\.3", r"0\.[1-3]"), said), said
 
 
 def test_handle_overlay_clicks_away_what_shows_up_before_an_action(
