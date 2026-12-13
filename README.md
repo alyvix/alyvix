@@ -1622,16 +1622,31 @@ python -m pip install "alyvix-alpha[pytest]"   # pytest and the pytest plug-in o
   settings own them. Without the extra the node fails with `pytest_missing` and names it.
 - **Secrets.** A call that gives an element a text equal to a secret of the run is treated
   as `web.fill` treats it: the element is covered in the pictures of its page, and shows dots
-  while the browser of the run records a video or a trace. A secret that goes to the page
-  without an element (`page.keyboard.type`) cannot be hidden there: the video and the trace
-  of that run are not stored, and the log says so. The names of the spans are masked like
-  every text of the report.
-- **The picture of a failure.** The browser of a script is gone when its node ends, so the
-  picture is taken when a call of the library fails, or when a test fails, with the secrets
-  covered. It is the failure picture of the node.
-- **Not recorded:** the video and the diagnostic trace of a run show the browser of the run.
-  The browser that a script or pytest started is not in them, and the log of the run says so.
-  A breakpoint of an IDE does not stop inside a test file, which pytest runs from a copy.
+  while the run records a video or a trace, in the browser of the run and in one that the
+  code started. A secret that goes to the page without an element (`page.keyboard.type`)
+  cannot be hidden there: the video and the trace of that run are not stored, and the log
+  says so. The names of the spans are masked like every text of the report.
+- **The pictures of the node.** The browser of a script is gone when its node ends. The
+  picture of a failure is taken when a call of the library fails, when a test fails, or
+  when the library stops because of an error of the script; the picture of a node that ends
+  well (`screenshots.on_success`) is taken before the last page of the script closes. Both
+  have the secrets covered.
+- **The recordings of the run** have the browsers that the code starts itself, as they have
+  the browser of the run: the video of each page (`video.webm`, `video-2.webm`, ... in the
+  order the videos began, with the moment of the first picture of each), and one network log
+  and one diagnostic trace for the whole run, which the trace viewer of the library opens.
+  This is so for a script, for a test file (pytest gives each test a page of its own, so
+  each test has its video) and for a context that a code node makes on the browser of the
+  run. A context that the code leaves open is closed before its browser closes or the
+  library stops, so its recordings are complete. A page that showed a secret in clear drops
+  the video and the trace, as in the browser of the run. Code that asks the library for a
+  video or a network log itself keeps what it asked for; code that starts a trace of a
+  context itself keeps its trace, and the trace of the run does not have that context (the
+  log of the run says so). What the run does for the recordings (the video of a page that
+  waits for its first picture, the end of a trace) is part of the time of the script node,
+  not of the spans of its actions.
+- **A breakpoint of an IDE** does not stop inside a test file, which pytest runs from a
+  copy.
 - **The version of the library** is the one inside the Alyvix environment, not one of the
   script.
 
@@ -1687,6 +1702,38 @@ flowchart LR
 *How a `code.script` node runs its file. The choice is made by reading the file, never by
 running it. The thread of the run waits for the thread of the script, so the spans of a run
 still come one after the other, on one clock.*
+
+```mermaid
+sequenceDiagram
+    participant U as Code of the test case
+    participant L as Browser library (client)
+    participant H as web/library_hook.py
+    participant C as web/code_browser.py
+    participant S as web.WebSession
+    participant N as session/runner.py
+    U->>L: browser.new_context() or browser.new_page()
+    L->>H: run_before_create_browser_context(options)
+    H->>C: record(options): video folder, network log file
+    L->>H: run_after_create_browser_context(context)
+    H->>C: created(context): start the trace, watch the pages
+    C->>L: internal calls: tracing.start, screencast.start for the first picture
+    U->>L: page.goto(...), page.click(...)
+    H->>C: ready(page) before the call, checked(page) after it
+    C->>S: reveal() when a page shows a secret in clear
+    U->>L: context.close(), browser.close(), or the end of "with sync_playwright()"
+    L->>H: run_before_close_browser_context(context)
+    H->>C: closing(context): last check, tracing.stop, end marks of the videos
+    C->>S: code_films, code_traces, code_network_logs
+    N->>S: videos, code_traces, code_network_logs at the end of the run
+    N->>N: one network.har and one diagnostic.zip, masked, into the report
+```
+
+*What the run records of a context that the code makes. The library tells its own listeners
+when a context is about to be made, when it was made and before it closes; `browser.close()`
+and the stop of the library do not tell the last one, so the hook closes the contexts that
+are still open before them. `code_browser` works with the objects inside the library, which
+are the same for the synchronous and the asynchronous interface. The start of a video is
+found as for the browser of the run (see "Screenshots and artifacts of a run").*
 
 #### Extra packages
 
@@ -1842,7 +1889,9 @@ alyvix/                    Python package
   web/                     session.py, actions.py, locators.py, errors.py, browsers.py,
                            details.py, timing.js: the browser; facade.py: alyvix.web for the
                            code; library_hook.py: the measures of code that calls the
-                           browser library itself; user_actions.py, user_actions.js: what a user does in the
+                           browser library itself; code_browser.py: the video, the network
+                           log and the trace of the browsers that such code starts;
+                           user_actions.py, user_actions.js: what a user does in the
                            pages, for a recording; inspector.py, inspector.js: the locators
                            that find an element, and the outline of a page
   session/                 runner.py: one run of a test case; record.py: one recording, and

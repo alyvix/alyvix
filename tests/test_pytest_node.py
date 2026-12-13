@@ -11,7 +11,7 @@ import pytest
 from code_cases import CodeRun, code_case, run_code
 from flows import node
 
-from alyvix import testcase
+from alyvix import report, testcase
 from alyvix.cli import main
 
 PAGES: dict[str, str | bytes] = {
@@ -126,6 +126,13 @@ def test_each_test_has_its_status_and_a_failed_one_does_not_stop_the_next(
     assert "The test test_skipped[chromium] was skipped: not ready" in done.logs()
     # The picture of the page of the failed test, taken before pytest closed the page.
     assert "on_failure" in done.span("Script")["screenshots"]
+    # pytest gives each test a page of its own: the run failed, so it keeps their videos.
+    assert done.outcome.report_path is not None
+    found = report.read(done.outcome.report_path)
+    videos = [video["file"] for video in found.run["videos"]]
+    assert videos == ["video.webm", "video-2.webm", "video-3.webm", "video-4.webm"]
+    starts = [video["start_us"] for video in found.run["videos"]]
+    assert starts == sorted(starts)
 
 
 def test_the_conftest_of_the_test_case_changes_the_fixtures_of_the_library(site: str) -> None:

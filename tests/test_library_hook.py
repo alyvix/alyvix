@@ -9,6 +9,9 @@ import pytest
 from code_cases import CodeRun, code_case, python, run_code
 from flows import node
 from playwright._impl.channel_owner import ChannelOwner
+from playwright._impl.client_instrumentation import ClientInstrumentation
+from playwright.async_api import _context_manager as async_manager
+from playwright.sync_api import _context_manager as sync_manager
 
 from alyvix.web import WebSession, library_hook
 
@@ -160,6 +163,34 @@ def test_the_library_has_the_names_that_the_hook_needs(monkeypatch: pytest.Monke
     monkeypatch.delattr(ChannelOwner, "_wrap_api_call")
     with pytest.raises(RuntimeError, match="call hook"):
         library_hook.install()
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "run_before_create_browser_context",
+        "run_after_create_browser_context",
+        "run_before_close_browser_context",
+    ],
+)
+def test_the_library_tells_its_listeners_about_the_contexts(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The recording of a browser of the code hangs on these: without one of them the
+    # package must not load.
+    monkeypatch.setattr(library_hook, "_original", None)
+    monkeypatch.delattr(ClientInstrumentation, name)
+    with pytest.raises(RuntimeError, match="call hook"):
+        library_hook.install()
+
+
+def test_the_stop_of_the_library_goes_through_the_hook() -> None:
+    # A context that the code left open is closed there, so that its video is complete.
+    for manager, stop in (
+        (sync_manager.PlaywrightContextManager, "__exit__"),
+        (async_manager.PlaywrightContextManager, "__aexit__"),
+    ):
+        assert vars(manager)[stop].__module__ == library_hook.__name__
 
 
 MIXED = """

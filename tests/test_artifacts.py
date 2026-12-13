@@ -500,22 +500,32 @@ def test_a_secret_for_a_field_that_is_not_there_keeps_the_video_of_the_failure(
     assert not [line for line in _log(found) if "is not stored" in line]
 
 
-def _code_report(source: str, folder: Path, **options: Any) -> report.Report:
+def _code_report(
+    source: str,
+    folder: Path,
+    *,
+    exit: str = "failed",
+    policy: str | None = None,
+    on_success: bool = False,
+) -> report.Report:
     """Run a test case of one code node, `code.script` unless the file has a `@node`
     function, with the secret parameter `password`, and read its report."""
     step = node("code", "code.script")
     if "@node" in source:
         step = node("code", "code.python", config={"inputs": [], "outputs": []})
-    logic = _logic([step], parameters=({"name": "password", "type": "secret"},))
+    parameters = ({"name": "password", "type": "secret"},)
+    logic = _logic([step], policy=policy, on_success=on_success, parameters=parameters)
     case = testcase.new(logic)
     case.archive.insert("code/code.py", source.encode())
     run_options = RunOptions(
-        testcase_name="artifacts", report_dir=folder, secrets={"password": HIDDEN}, **options
+        testcase_name="artifacts", report_dir=folder, secrets={"password": HIDDEN}
     )
     outcome = Run(case, run_options, new_run_id()).execute()
-    assert outcome.exit == "failed"
+    assert outcome.exit == exit
     assert outcome.report_path is not None
-    return report.read(outcome.report_path)
+    found = report.read(outcome.report_path)
+    found.archive.verify()
+    return found
 
 
 def _failure_picture(found: report.Report) -> bytes:
@@ -579,8 +589,146 @@ def test_a_script_with_its_own_browser_gets_the_picture_of_its_failure_without_t
     # The field that got the secret, and the text of the page that repeats it.
     for box in REPEATED.values():
         assert _colours(picture, box) == {COVER}
+    # The page showed the secret in clear while it was filmed: the video is not stored.
     assert "artifacts/video.webm" not in found.archive.paths()
-    assert (
-        "The video and the diagnostic trace of the run record the browser of the run. "
-        "The browser that the code started itself is not recorded."
-    ) in _log(found)
+    assert [line for line in _log(found) if "The video of the run is not stored" in line]
+
+
+SCRIPT = """
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as library:
+    browser = library.{engine}.launch()
+    context = browser.new_context()
+    page = context.new_page()
+    page.goto("{site}/page")
+    page.locator("#ok").click()
+    page.close()
+    context.close()
+    browser.close()
+"""
+
+
+@pytest.mark.parametrize("engine", ["chromium", "firefox", "webkit"])
+def test_the_browser_of_a_script_is_in_the_video_the_trace_and_the_picture_of_the_run(
+    engine: str, site: str, tmp_path: Path
+) -> None:
+    source = SCRIPT.format(site=site, engine=engine)
+    found = _code_report(source, tmp_path, exit="ok", policy="always", on_success=True)
+    (video,) = found.run["videos"]
+    assert video["file"] == "video.webm"
+    assert (found.archive.get("artifacts/video.webm") or b"").startswith(b"\x1a\x45\xdf\xa3")
+    # The video begins inside the node, before the first thing the script does to its page.
+    (line,) = [line for line in found.flow if line["ref"]["node"] == "code"]
+    began = line["start_offset_us"] + line["unmeasured_us"]
+    first = min(span["start_offset_us"] for span in found.spans if span["kind"] == "detail")
+    assert began < video["start_us"] <= first + line["unmeasured_us"]
+    assert "trace.trace" in _trace(found)
+    har = json.loads(found.archive.get("artifacts/network.har") or b"{}")
+    assert [entry["request"]["url"] for entry in har["log"]["entries"]] == [site + "/page"]
+    # The browser is gone when the node ends: its picture was taken before it closed.
+    store = Store(found.archive.get("screenshots/run.axs") or b"")
+    assert _span(found, "code")["screenshots"] == {"on_success": 0}
+    assert len(store) == 1
+    assert not [line for line in _log(found) if "not stored" in line or "not recorded" in line]
+
+
+OWN_TRACE = """
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as library:
+    browser = library.chromium.launch()
+    context = browser.new_context()
+    context.tracing.start(screenshots=True)
+    page = context.new_page()
+    page.goto("{site}/page")
+    context.tracing.stop(path=r"{trace}")
+    browser.close()
+"""
+
+
+def test_a_script_that_records_a_trace_itself_keeps_it_and_the_run_says_so(
+    site: str, tmp_path: Path
+) -> None:
+    trace = tmp_path / "own.zip"
+    source = OWN_TRACE.format(site=site, trace=trace)
+    found = _code_report(source, tmp_path / "report", exit="ok", policy="always")
+    assert trace.read_bytes().startswith(b"PK\x03\x04")
+    assert "artifacts/diagnostic.zip" not in found.archive.paths()
+    assert [line for line in _log(found) if "records a diagnostic trace of its browser" in line]
+    # The video of the page is still the one of the run.
+    assert [video["file"] for video in found.run["videos"]] == ["video.webm"]
+
+
+TWO_CONTEXTS = """
+from playwright.sync_api import sync_playwright
+
+from alyvix import node, web
+
+
+@node
+def run(ctx) -> None:
+    web.goto("{site}/page")
+    browser = web.raw_page().context.browser
+    page = browser.new_page()
+    page.goto("{site}/login")
+    page.close()
+    # The code leaves this one open: the run closes it with its browser.
+    browser.new_page().goto("{site}/repeat")
+"""
+
+
+def test_the_contexts_that_code_makes_are_joined_with_the_recordings_of_the_run(
+    site: str, tmp_path: Path
+) -> None:
+    found = _code_report(TWO_CONTEXTS.format(site=site), tmp_path, exit="ok", policy="always")
+    videos = [video["file"] for video in found.run["videos"]]
+    assert videos == ["video.webm", "video-2.webm", "video-3.webm"]
+    starts = [video["start_us"] for video in found.run["videos"]]
+    assert starts == sorted(starts)
+    for name in videos:
+        assert (found.archive.get("artifacts/" + name) or b"").startswith(b"\x1a\x45\xdf\xa3")
+    # One trace for the viewer of the library: the parts of each context have its number.
+    parts = sorted(name for name in _trace(found) if name.endswith(".trace"))
+    assert parts == ["0-trace.trace", "1-trace.trace", "2-trace.trace"]
+    har = json.loads(found.archive.get("artifacts/network.har") or b"{}")
+    asked = [entry["request"]["url"] for entry in har["log"]["entries"]]
+    assert asked == [site + path for path in ("/page", "/login", "/repeat")]
+
+
+LEFT_OPEN = """
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as library:
+    page = library.chromium.launch().new_page(
+        viewport={{"width": {width}, "height": {height}}}
+    )
+    page.goto("{site}/login")
+    page.locator("#plain").fill("{text}")
+    {then}
+"""
+
+
+def test_a_script_that_fails_and_closes_nothing_keeps_its_video_and_its_picture(
+    site: str, tmp_path: Path
+) -> None:
+    # No call of the library fails: the picture is the one of the page that the script left.
+    source = LEFT_OPEN.format(
+        site=site, text=HIDDEN, width=WIDTH, height=HEIGHT, then='raise ValueError("no")'
+    )
+    found = _code_report(source, tmp_path)
+    # The field got the secret through the library and showed dots while it was filmed.
+    assert _colours(_failure_picture(found), FIELDS["plain"]) == {COVER}
+    assert [video["file"] for video in found.run["videos"]] == ["video.webm"]
+    assert "artifacts/network.har" in found.archive.paths()
+    assert not [line for line in _log(found) if "is not stored" in line]
+
+
+def test_a_secret_that_a_script_types_with_the_keyboard_drops_its_video(
+    site: str, tmp_path: Path
+) -> None:
+    then = f'page.keyboard.type("{HIDDEN}")\n    raise ValueError("no")'
+    source = LEFT_OPEN.format(site=site, text="public", width=WIDTH, height=HEIGHT, then=then)
+    found = _code_report(source, tmp_path)
+    assert "artifacts/video.webm" not in found.archive.paths()
+    assert [line for line in _log(found) if "The video of the run is not stored" in line]

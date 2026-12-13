@@ -23,7 +23,7 @@ from specs import FIXTURES, load_json
 from alyvix import report, testcase
 from alyvix.session import Run, RunOptions, new_run_id
 from alyvix.web import BrowserSettings, Recording, WebFailure, WebSession
-from alyvix.web.session import _OpenedPage, _video_made
+from alyvix.web.session import OpenedPage, _video_made
 
 # The top band is a code of 16 bars: the hundredths of a second of the clock, in binary.
 _CLOCK = """
@@ -302,9 +302,9 @@ def test_a_video_does_not_begin_before_its_recorder_was_made(tmp_path: Path) -> 
     video.write_bytes(b"\x1a\x45\xdf\xa3" + b"\x44\x61\x88" + nanoseconds.to_bytes(8, "big"))
     # The browser gave the first picture a time older than the recorder: the recorder puts
     # such a picture at its own start.
-    older = _OpenedPage(cast(Page, None), made - timedelta(milliseconds=80))
+    older = OpenedPage(cast(Page, None), made - timedelta(milliseconds=80))
     assert older.film_began(video) == made
-    younger = _OpenedPage(cast(Page, None), made + timedelta(milliseconds=300))
+    younger = OpenedPage(cast(Page, None), made + timedelta(milliseconds=300))
     assert younger.film_began(video) == made + timedelta(milliseconds=300)
     # A file that does not say when its recorder was made changes nothing.
     video.write_bytes(b"\x1a\x45\xdf\xa3")
@@ -385,3 +385,149 @@ def test_the_video_of_a_run_shows_each_step_as_the_page_was_when_it_began(
     # The step that presses again begins on the red page, and its press makes it green.
     assert shown["second"]["red"], said
     assert shown["second_wait"]["green"], said
+
+
+# A script that starts the browser library itself: its browser is not the one of the run.
+_OWN_COLOURS = """
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as library:
+    browser = library.{engine}.launch()
+    page = browser.new_page(viewport={{"width": 640, "height": 400}})
+    page.goto("{site}/colours")
+    page.click("button")
+    page.wait_for_timeout(700)
+    page.click("button")
+    page.wait_for_timeout(700)
+    browser.close()
+"""
+# The same with the asynchronous interface, and nothing is closed: the library stops.
+_OWN_COLOURS_ASYNC = """
+import asyncio
+
+from playwright.async_api import async_playwright
+
+
+async def main() -> None:
+    async with async_playwright() as library:
+        browser = await library.{engine}.launch()
+        page = await browser.new_page(viewport={{"width": 640, "height": 400}})
+        await page.goto("{site}/colours")
+        await page.click("button")
+        await page.wait_for_timeout(700)
+        await page.click("button")
+        await page.wait_for_timeout(700)
+
+
+asyncio.run(main())
+"""
+_OWN_CLOCK = """
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as library:
+    browser = library.{engine}.launch()
+    context = browser.new_context(viewport={{"width": 640, "height": 400}})
+    page = context.new_page()
+    page.goto("{site}/clock")
+    page.wait_for_timeout(2500)
+    context.close()
+    browser.close()
+"""
+
+
+def _script_video(source: str, folder: Path) -> tuple[report.Report, Path]:
+    """Run a test case of one script node that keeps its video, and give its report and the
+    file of its one video. Skips when the browser of the script is not installed."""
+    logic: dict[str, Any] = load_json(FIXTURES / "testcases" / "minimal" / "testcase.json")
+    logic["settings"]["artifacts"] = {
+        **dict.fromkeys(logic["settings"]["artifacts"], "off"),
+        "video": "always",
+    }
+    order = [START, node("code", "code.script")]
+    logic["graphs"]["main"] = graph(order, ["start.then -> code"])
+    case = testcase.new(logic)
+    case.archive.insert("code/code.py", source.encode())
+    options = RunOptions(testcase_name="script", report_dir=folder)
+    outcome = Run(case, options, new_run_id()).execute()
+    if "Executable doesn't exist" in (outcome.error_message or ""):
+        pytest.skip("the browser of the script is not installed")
+    assert outcome.exit == "ok", outcome.error_message
+    assert outcome.report_path is not None
+    found = report.read(outcome.report_path)
+    assert [video["file"] for video in found.run["videos"]] == ["video.webm"]
+    file = folder / "video.webm"
+    file.write_bytes(found.archive.get("artifacts/video.webm") or b"")
+    return found, file
+
+
+@pytest.mark.parametrize(
+    ("engine", "source"),
+    [
+        ("chromium", _OWN_COLOURS),
+        ("firefox", _OWN_COLOURS),
+        ("webkit", _OWN_COLOURS),
+        ("chromium", _OWN_COLOURS_ASYNC),
+    ],
+    ids=["chromium", "firefox", "webkit", "chromium-async"],
+)
+def test_the_video_of_the_browser_of_a_script_shows_each_call_as_the_page_was_when_it_began(
+    engine: str, source: str, site: str, tmp_path: Path
+) -> None:
+    found, file = _script_video(source.format(engine=engine, site=site), tmp_path)
+    (video,) = found.run["videos"]
+    (stood,) = [line["unmeasured_us"] for line in found.flow if line["ref"]["node"] == "code"]
+    presses = sorted(
+        span["start_offset_us"] for span in found.spans if span["name"] == 'click "button"'
+    )
+    assert len(presses) == 2
+    # As a host that replays the run: the moment a call began, on the clock of the machine,
+    # from the start of the video.
+    first, second = ((press + stood - video["start_us"]) / 1_000_000 for press in presses)
+    reader = _Reader(site, file)
+    try:
+        length = reader.at(0)["length"]
+        shown = {
+            name: reader.at(min(_place(moment), length))
+            for name, moment in (("first", first), ("second", second), ("later", second + 0.5))
+        }
+    finally:
+        reader.close()
+    said = (
+        f"{engine}: the presses began {first:.3f} s and {second:.3f} s from the start of the "
+        f"video, which is {length:.2f} s long and is said to begin "
+        f"{video['start_us'] / 1_000_000:.3f} s into the run"
+    )
+    # The video begins before the first thing the script does to its page.
+    assert first >= 0, said
+    assert not shown["first"]["red"] and not shown["first"]["green"], said
+    assert shown["second"]["red"], said
+    assert shown["later"]["green"], said
+
+
+@pytest.mark.parametrize("engine", _ENGINES)
+def test_each_picture_of_the_video_of_a_script_is_shown_at_the_moment_it_was_taken(
+    engine: str, site: str, tmp_path: Path
+) -> None:
+    found, file = _script_video(_OWN_CLOCK.format(engine=engine, site=site), tmp_path)
+    (video,) = found.run["videos"]
+    began = datetime.fromisoformat(found.run["started_at"]) + timedelta(
+        microseconds=video["start_us"]
+    )
+    reader = _Reader(site, file)
+    try:
+        length = reader.at(0)["length"]
+        moments = [0.1 + 0.2 * index for index in range(int((length - 1.4) / 0.2))]
+        codes = [(at, int(reader.at(_place(at))["code"])) for at in moments]
+    finally:
+        reader.close()
+    ages = [
+        _apart_ms(code, began + timedelta(seconds=at)) for at, code in codes if code not in _BLANK
+    ]
+    said = (
+        f"{engine}: ages in ms {[round(age) for age in ages]}; the video is {length:.2f} s "
+        f"long; the codes read were {[code for _, code in codes]}"
+    )
+    assert len(ages) >= 5, said
+    # The same limits as for the browser of the run.
+    assert min(ages) > (-20 if engine == "chromium" else -80), said
+    assert statistics.quantiles(ages, n=4)[0] < 200, said

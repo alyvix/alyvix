@@ -83,7 +83,7 @@ DOTS: Final = "element => element.style.setProperty('-webkit-text-security', 'di
 # How many places of a document show one of `texts` in clear: a field that holds it, or a text
 # of the page, that does not show dots in its place. What a document does not draw as a text
 # (a script, a style) is not counted.
-_SHOWN: Final = """texts => {
+SHOWN: Final = """texts => {
     const dotted = element => {
         if (element.localName === 'input' && element.type === 'password') {
             return true;
@@ -167,8 +167,8 @@ class Frames:
 
 # How long a run waits for the first picture of the video of a page that just opened, and how
 # often it asks Chromium to draw the page again meanwhile.
-_FIRST_PICTURE_MS: Final = 1500
-_REDRAW_EVERY_MS: Final = 300
+FIRST_PICTURE_MS: Final = 1500
+REDRAW_EVERY_MS: Final = 300
 
 # How a video ends. The recorder of the browser library gives the last picture once more, one
 # second after it was taken, when the page closes within that second. The program that writes
@@ -180,22 +180,22 @@ _TAIL: Final = timedelta(seconds=1)
 _TAIL_LIMIT: Final = timedelta(seconds=0.8)
 _PICTURE_S: Final = 0.04
 # The pictures taken to mark the end of a video, and how long each may take to come.
-_END_MARKS: Final = 3
-_END_MARK_WAIT_MS: Final = 400
+END_MARKS: Final = 3
+END_MARK_WAIT_MS: Final = 400
 # The start that the first picture gave is kept when the end of the video says the same within
 # this much, and when it says something too far to be true.
 _SAME_START: Final = timedelta(seconds=0.1)
 _OTHER_VIDEO: Final = timedelta(seconds=10)
 # How long a page may take to draw the picture that marks the end of its video.
-_END_MARK_MS: Final = 500
+END_MARK_MS: Final = 500
 # Waits for the pictures that the page has already drawn.
-_DRAWN: Final = """() => new Promise(done => {
+DRAWN: Final = """() => new Promise(done => {
   setTimeout(() => done(true), 100);
   requestAnimationFrame(() => requestAnimationFrame(() => done(true)));
 })"""
 # Draws something new that cannot be seen, so that the browser takes a picture: one point, at one
 # or two hundredths of black. The run is over, nothing of the test case looks at the page any more.
-_END_MARK: Final = """() => {
+END_MARK: Final = """() => {
   let mark = document.getElementById("alyvix-end-of-video");
   if (mark === null) {
     mark = document.createElement("div");
@@ -252,10 +252,12 @@ def _video_made(video: Path) -> datetime | None:
 
 
 @dataclass
-class _OpenedPage:
-    """A page of the context and when its video began."""
+class OpenedPage[P]:
+    """A page of a context and when its video began. `page` is the object that the owner of
+    the record works with: of the synchronous interface for the browser of the run, the one
+    inside the library for a browser of the code."""
 
-    page: Page
+    page: P
     # When the page opened, until its first picture says when it was taken: a video begins
     # with the first picture of its page, some tenths of a second after the page opened.
     began: datetime
@@ -270,7 +272,7 @@ class _OpenedPage:
     # How many of those pictures came, when the last three came, and when the page was
     # closed.
     marks: int = 0
-    last: deque[datetime] = field(default_factory=lambda: deque(maxlen=_END_MARKS))
+    last: deque[datetime] = field(default_factory=lambda: deque(maxlen=END_MARKS))
     closed: datetime | None = None
 
     def film_began(self, video: Path) -> datetime:
@@ -286,7 +288,7 @@ class _OpenedPage:
         return began if made is None else max(began, made)
 
     def _began_from_end(self, video: Path) -> datetime:
-        if self.closed is None or len(self.last) < _END_MARKS:
+        if self.closed is None or len(self.last) < END_MARKS:
             return self.began
         first, second, third = self.last
         if self.closed - third > _TAIL_LIMIT:
@@ -452,6 +454,18 @@ class WebSession:
         # The picture that code with a browser of its own took when a call of it
         # failed: the next screenshot of the run. Set by `library_hook`.
         self.code_picture: bytes | None = None
+        # The picture of the last page of a browser of the code, taken before it closed:
+        # the screenshot of a node that ended well. Taken only when `picture_at_end` asks.
+        self.code_end_picture: bytes | None = None
+        self.picture_at_end = False
+        # True while this session makes the context of the run: `library_hook` leaves it alone.
+        self.starting = False
+        # What `code_browser` recorded of the browsers that the code started itself: the
+        # video of each page, and the diagnostic trace and the network log of each context.
+        # A network log is written when its context closes.
+        self.code_films: list[tuple[Path, OpenedPage[Any]]] = []
+        self.code_traces: list[Path] = []
+        self.code_network_logs: list[Path] = []
         # What a device preset adds to the settings: user agent, mobile, touch.
         self._device: dict[str, Any] = {}
         self._requests: APIRequestContext | None = None
@@ -478,14 +492,14 @@ class WebSession:
         self.raw_covered: weakref.WeakKeyDictionary[object, set[str]] = weakref.WeakKeyDictionary()
         self._recording: Recording | None = None
         # Every page of the context, in the order they opened: each has a video of its own.
-        self._opened_pages: list[_OpenedPage] = []
+        self._opened_pages: list[OpenedPage[Page]] = []
         # The texts that nothing may show: the secrets, and the sensitive values the fields got.
         self._private = {text for text in private if text}
         if settings.http_credentials is not None:
             self._private.update(_private_of_credentials(*settings.http_credentials))
         # What a recording must know; kept after the browser closes.
         self._revealed = False
-        self._filmed: tuple[tuple[Path, _OpenedPage], ...] = ()
+        self._filmed: tuple[tuple[Path, OpenedPage[Page]], ...] = ()
         # Requests, answers and messages of the pages, and when the step that runs now and the
         # step before it started (on the clock of the program).
         self._seen: deque[Seen] = deque(maxlen=_REQUESTS_KEPT)
@@ -522,9 +536,21 @@ class WebSession:
     @property
     def videos(self) -> tuple[tuple[Path, datetime], ...]:
         """The file of each recorded video and when it began, one for each page in the order
-        the pages opened. The files are complete once the browser is closed; empty when no
-        video was recorded."""
-        return tuple((video, opened.film_began(video)) for video, opened in self._filmed)
+        the videos began: the pages of the browser of the run, and those of the browsers that
+        the code started itself. The files are complete once the browsers are closed; empty
+        when no video was recorded."""
+        films = (*self._filmed, *self.code_films)
+        return tuple(
+            sorted(
+                ((video, opened.film_began(video)) for video, opened in films),
+                key=lambda film: film[1],
+            )
+        )
+
+    @property
+    def recording(self) -> Recording | None:
+        """What the run records, or None."""
+        return self._recording
 
     @property
     def films(self) -> bool:
@@ -651,15 +677,19 @@ class WebSession:
             if self._browser is None:
                 launcher: BrowserType = getattr(self._playwright(), settings.engine)
                 self._browser = self._launch(launcher)
-            context = self._browser.new_context(
-                viewport={"width": settings.width, "height": settings.height},
-                device_scale_factor=settings.device_scale_factor,
-                locale=settings.locale,
-                timezone_id=settings.timezone,
-                color_scheme=settings.color_scheme,
-                ignore_https_errors=settings.ignore_certificate_errors,
-                **options,
-            )
+            self.starting = True
+            try:
+                context = self._browser.new_context(
+                    viewport={"width": settings.width, "height": settings.height},
+                    device_scale_factor=settings.device_scale_factor,
+                    locale=settings.locale,
+                    timezone_id=settings.timezone,
+                    color_scheme=settings.color_scheme,
+                    ignore_https_errors=settings.ignore_certificate_errors,
+                    **options,
+                )
+            finally:
+                self.starting = False
             if recording is not None and recording.trace:
                 context.tracing.start(screenshots=True, snapshots=True)
             context.add_init_script(_timing_script())
@@ -788,13 +818,13 @@ class WebSession:
     def _opened(self, page: Page) -> None:
         # A new tab or window, also one that the page opened: the flow goes on there.
         self._active = page
-        opened = _OpenedPage(page, datetime.now(UTC))
+        opened = OpenedPage[Page](page, datetime.now(UTC))
         self._opened_pages.append(opened)
         recording = self._recording
         if recording is not None and recording.video:
             self._watch_first_picture(opened)
 
-    def _watch_first_picture(self, opened: _OpenedPage) -> None:
+    def _watch_first_picture(self, opened: OpenedPage[Page]) -> None:
         """Note when the first picture of the page is taken: its video begins there."""
 
         def first(frame: ScreencastFrame) -> None:
@@ -824,8 +854,8 @@ class WebSession:
                 continue
             opened.awaited = True
             waited = 0
-            while opened.watched and waited < _FIRST_PICTURE_MS and not opened.page.is_closed():
-                if waited % _REDRAW_EVERY_MS == 0 and self._settings.engine == "chromium":
+            while opened.watched and waited < FIRST_PICTURE_MS and not opened.page.is_closed():
+                if waited % REDRAW_EVERY_MS == 0 and self._settings.engine == "chromium":
                     self._redraw(opened.page)
                 try:
                     # The pictures arrive while the page is waited for.
@@ -849,7 +879,7 @@ class WebSession:
         except Error as error:
             _LOG.info("a page could not be asked to draw itself again: %s", error.message)
 
-    def _end_watch(self, opened: _OpenedPage) -> None:
+    def _end_watch(self, opened: OpenedPage[Page]) -> None:
         """Stop waiting for the first picture of the page: only one screencast of a page can
         give its frames, and a vision step needs it."""
         if not opened.watched:
@@ -860,7 +890,7 @@ class WebSession:
         except Error as error:
             _LOG.info("the screencast of a page could not stop: %s", error.message)
 
-    def _mark_end(self, pages: Sequence[_OpenedPage]) -> None:
+    def _mark_end(self, pages: Sequence[OpenedPage[Page]]) -> None:
         """Make each of the pages, which are about to close, take three last pictures, and
         note when they come: see `film_began`.
 
@@ -875,7 +905,7 @@ class WebSession:
             if not opened.page.is_closed():
                 self._mark_end_of(opened)
 
-    def _mark_end_of(self, opened: _OpenedPage) -> None:
+    def _mark_end_of(self, opened: OpenedPage[Page]) -> None:
         self._end_watch(opened)
 
         def last(frame: ScreencastFrame) -> None:
@@ -888,13 +918,13 @@ class WebSession:
             # The watch goes on until the page closes: a page that moves takes more pictures.
             page.screencast.start(on_frame=last)
             # The first picture that comes is an old one, given again to who begins to watch.
-            page.wait_for_function(_DRAWN, timeout=_END_MARK_MS)
+            page.wait_for_function(DRAWN, timeout=END_MARK_MS)
             opened.marked = True
-            for _ in range(_END_MARKS):
+            for _ in range(END_MARKS):
                 before = opened.marks
-                page.wait_for_function(_END_MARK, timeout=_END_MARK_MS)
+                page.wait_for_function(END_MARK, timeout=END_MARK_MS)
                 waited = 0
-                while opened.marks == before and waited < _END_MARK_WAIT_MS:
+                while opened.marks == before and waited < END_MARK_WAIT_MS:
                     page.wait_for_timeout(20)
                     waited += 20
         except Error as error:
@@ -1128,7 +1158,7 @@ class WebSession:
             return
         texts = sorted(self._private)
         try:
-            self._revealed = any(frame.evaluate(_SHOWN, texts) for frame in page.frames)
+            self._revealed = any(frame.evaluate(SHOWN, texts) for frame in page.frames)
         except Error as error:
             # A document that is going away (a navigation, a closed page) shows nothing now.
             _LOG.debug("a page could not be checked for private texts: %s", _said(error, True))
@@ -1168,10 +1198,12 @@ class WebSession:
 
     def run_screenshot(self, *, timeout_ms: float) -> bytes | None:
         """A PNG picture of the viewport of the current page, for the screenshots of a run;
-        after a failure of code with a browser of its own, the picture of that failure. It
-        never starts the browser or opens a page: None when there is no page. None too when
-        the picture could not be taken, and the log of the run says so."""
-        kept, self.code_picture = self.code_picture, None
+        after code with a browser of its own, the picture of its failure, or the one of its
+        last page before it closed. It never starts the browser or opens a page: None when
+        there is no page. None too when the picture could not be taken, and the log of the
+        run says so."""
+        kept = self.code_picture or self.code_end_picture
+        self.code_picture = self.code_end_picture = None
         if kept is not None:
             return kept
         context = self._context
@@ -1292,6 +1324,12 @@ class WebSession:
             self._end_recording(self._context)
             # The network log and the video are complete when the context is closed.
             steps.append(self._context.close)
+        if self._browser is not None:
+            # The contexts that code made on this browser and left open: each is closed by
+            # itself, so that what the run records of it is complete (`code_browser`).
+            steps.extend(
+                context.close for context in self._browser.contexts if context is not self._context
+            )
         if self._requests is not None:
             steps.append(self._requests.dispose)
         if self._browser is not None:

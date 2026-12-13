@@ -30,6 +30,7 @@ import io
 import json
 import logging
 import queue
+import re
 import shutil
 import tempfile
 import threading
@@ -279,6 +280,13 @@ class Run:
             templates=lambda name: archive.get(TEMPLATE_FOLDER + name),
             definitions=definitions.get,
         )
+        # A browser that the code started itself is gone when its node ends: the picture
+        # of a node that ends well is then taken before that browser closes.
+        self._session.picture_at_end = pictures and any(
+            {**settings["screenshots"], **node.get("screenshots", {})}.get("on_success") is True
+            for body in (*logic["graphs"].values(), *logic["functions"].values())
+            for node in body["nodes"]
+        )
         try:
             self._interpreter = flow.Interpreter(
                 program,
@@ -361,8 +369,8 @@ class Run:
                 result = replace(result, error_message=recorder.mask(result.error_message))
             artifacts: dict[str, bytes] = {}
             video_starts: dict[str, int] = {}
-            if recording is not None and browser is not None:
-                artifacts, video_starts = self._artifacts(recording)
+            if recording is not None:
+                artifacts, video_starts = self._artifacts(recording, browser is not None)
             report_path = self._write_report(result, browser, artifacts, video_starts)
         if folder.exists():
             _LOG.warning("the temporary folder of the run could not be removed: %s", folder)
@@ -391,7 +399,7 @@ class Run:
         """After a node: let the video of a page that just opened take its first picture, so
         that the video shows the page as it was before the next node does something to it.
         The picture that failed code left belongs to its node only."""
-        self._session.code_picture = None
+        self._session.code_picture = self._session.code_end_picture = None
         if self._needs_browser:
             self._session.await_first_pictures()
 
@@ -423,10 +431,14 @@ class Run:
         self._frames += 1
         return frame
 
-    def _artifacts(self, recording: web.Recording) -> tuple[dict[str, bytes], dict[str, int]]:
+    def _artifacts(
+        self, recording: web.Recording, started: bool
+    ) -> tuple[dict[str, bytes], dict[str, int]]:
         """The artifacts that the policies and the end of the run ask for, by file name, and
         when each video began: microseconds from the start of the run, on the clock of the
-        machine."""
+        machine. `started`: the browser of the run started, so it recorded too. The contexts
+        that the code made itself have a network log and a trace each: they are joined with
+        the ones of the browser of the run."""
         failed = self._recorder.exit == "failed"
         wanted = {
             name: policy == "always" or (policy == "on_failure" and failed)
@@ -436,12 +448,16 @@ class Run:
         found: dict[str, bytes] = {}
         video_starts: dict[str, int] = {}
         if recording.network_log and wanted["network_log"]:
-            data = self._read(recording.network_log_file, "network.har")
-            if data is not None:
+            own = (recording.network_log_file,) if started else ()
+            # A context of the code that never closed wrote no log.
+            ended = [path for path in session.code_network_logs if path.exists()]
+            logs = [self._read(path, "network.har") for path in (*own, *ended)]
+            if logs and None not in logs:
                 try:
                     # Also the secrets that steps gave to the browser: a header, a cookie.
                     mask = flow.masker(session.private_texts)
-                    found["network.har"] = _masked_network_log(data, mask)
+                    joined = _joined_network_logs([data for data in logs if data is not None])
+                    found["network.har"] = _masked_network_log(joined, mask)
                 except ValueError:
                     self._unreadable("network.har")
         if recording.video and wanted["video"]:
@@ -469,10 +485,16 @@ class Run:
                     f"shorter than {flow.MIN_MASKED_CHARACTERS} characters cannot be masked in it.",
                 )
             else:
-                data = self._read(recording.trace_file, "diagnostic.zip")
-                if data is not None:
+                # The trace of the browser of the run, when it started, and the traces of
+                # the contexts that the code made itself.
+                own = (recording.trace_file,) if started else ()
+                traces = [
+                    self._read(path, "diagnostic.zip") for path in (*own, *session.code_traces)
+                ]
+                if traces and None not in traces:
                     try:
-                        found["diagnostic.zip"] = _masked_trace(data, flow.masker(private))
+                        joined = _joined_traces([data for data in traces if data is not None])
+                        found["diagnostic.zip"] = _masked_trace(joined, flow.masker(private))
                     except (BadZipFile, ValueError):
                         self._unreadable("diagnostic.zip")
         return found, video_starts
@@ -773,6 +795,33 @@ def _reached(step: tuple[Step, int, str | None], depth: int, group: str | None) 
     return began_group is not None and group != began_group
 
 
+# The parts of a diagnostic trace that tell what happened: `trace.trace`, `trace.network`,
+# `trace.stacks`. The other entries are resources, named after their content.
+_TRACE_PART: Final = re.compile(r"[\d-]*trace\.[a-z]+")
+
+
+def _joined_traces(traces: Sequence[bytes]) -> bytes:
+    """Several diagnostic traces as one archive, the way the test runner of the browser
+    library joins them, so that its trace viewer opens the result: the parts of each trace
+    get its number in front of their names, and a resource is stored once. One trace stays
+    as it is. Raises `BadZipFile`."""
+    if len(traces) == 1:
+        return traces[0]
+    joined = io.BytesIO()
+    stored: set[str] = set()
+    with ZipFile(joined, "w", ZIP_DEFLATED) as target:
+        for number, data in enumerate(traces):
+            with ZipFile(io.BytesIO(data)) as source:
+                for entry in source.infolist():
+                    name = entry.filename
+                    if _TRACE_PART.fullmatch(name):
+                        name = f"{number}-{name}"
+                    if name not in stored:
+                        stored.add(name)
+                        target.writestr(name, source.read(entry))
+    return joined.getvalue()
+
+
 def _masked_trace(data: bytes, mask: Callable[[str], str]) -> bytes:
     """A diagnostic trace (a zip archive) with `***` in place of the private texts in every
     entry: the calls with their values, the snapshots of the documents, the resources. Its
@@ -793,6 +842,25 @@ def _masked_trace(data: bytes, mask: Callable[[str], str]) -> bytes:
                 content = mask(content.decode("latin-1")).encode("latin-1")
             target.writestr(entry.filename, content)
     return masked.getvalue()
+
+
+def _joined_network_logs(logs: Sequence[bytes]) -> bytes:
+    """Several network logs (HAR) as one: the pages and the requests of all of them, in the
+    order of the logs. One log stays as it is. Raises `ValueError` when one is not a
+    network log."""
+    if len(logs) == 1:
+        return logs[0]
+    joined: Any = None
+    for data in logs:
+        log = json.loads(data)
+        if not isinstance(log, dict) or not isinstance(log.get("log"), dict):
+            raise ValueError("not a network log")
+        if joined is None:
+            joined = log
+            continue
+        for part in ("pages", "entries"):
+            joined["log"].setdefault(part, []).extend(_objects(log["log"].get(part)))
+    return json.dumps(joined, ensure_ascii=False).encode()
 
 
 def _masked_network_log(data: bytes, mask: Callable[[str], str]) -> bytes:

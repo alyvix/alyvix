@@ -20,7 +20,11 @@ dots cannot be set, the video and the trace of the run are not stored.
 Code that starts the library itself works with a browser of its own, which is gone when
 the code ends. When a call of such code fails, the hook takes the picture of its page at
 that moment, with the private texts of the run covered, and the run uses it as the
-picture of the failed node.
+picture of the failed node. What the run records of its own browser (a video, a diagnostic
+trace) it records of the contexts that the code makes as well: `code_browser` does it, and
+the hook tells it when a context is made and when one is about to close. A context that
+the code left open is closed before its browser closes and before the library stops, so
+that its recordings are complete.
 
 This uses names inside the library, so it is right only for the version of the library that
 the package pins; `tests/test_library_hook.py` fails when an upgrade moves them.
@@ -43,14 +47,16 @@ from playwright._impl.channel_owner import ApiCallOptions, ChannelOwner
 from playwright._impl.client_instrumentation import ClientInstrumentation
 from playwright._impl.client_stack_trace import capture_library_stack_trace
 from playwright._impl.utils.zones import current_zone
+from playwright.async_api import _context_manager as async_manager
 from playwright.sync_api import Error
 from playwright.sync_api import TimeoutError as LibraryTimeout
+from playwright.sync_api import _context_manager as sync_manager
 
 from alyvix.convert import mapping
 from alyvix.flow import MIN_MASKED_CHARACTERS, NodeContext, NodeFailure
 from alyvix.flow.code import apart, code_context, detail_level
 from alyvix.perf.recorder import SpanRecorder
-from alyvix.web import details
+from alyvix.web import code_browser, details
 from alyvix.web.browsers import use_browsers_dir
 from alyvix.web.errors import WebTimeout
 from alyvix.web.session import DOTS, WebSession
@@ -91,6 +97,12 @@ _OPEN: Final[set[tuple[object, str]]] = set()
 
 _Wrap = Callable[[Any, Callable[..., Awaitable[Any]], ApiCallOptions | None], Awaitable[Any]]
 _original: _Wrap | None = None
+# What the hook needs of the listeners of the library, by the name the library calls.
+_LISTENED: Final = (
+    "run_before_create_browser_context",
+    "run_after_create_browser_context",
+    "run_before_close_browser_context",
+)
 
 # A frame of this function must look like a frame of the library: the library names a call
 # after the innermost function of its own folder that code of another folder called.
@@ -202,8 +214,7 @@ class _Call:
         a browser that is filmed, make it show dots."""
         if self.page is not None and self.selector is not None:
             session.raw_covered.setdefault(self.page, set()).add(self.selector)
-        if apart() or not session.films:
-            # The browser that the code started itself is not recorded.
+        if not session.films:
             return
         frame, selector = self.frame, self.selector
         dotted = False
@@ -223,6 +234,9 @@ class _Call:
 
     async def before(self) -> None:
         session = self._session
+        if self.page is not None:
+            # The video of a page that just opened shows it as it was before this call.
+            await code_browser.ready(self.page)
         if self.private and session is not None:
             await self._hide(session)
         if self._key in _OPEN:
@@ -245,6 +259,12 @@ class _Call:
     async def after(self, error: BaseException | None) -> None:
         if not self.begun:
             return
+        await self._measured(error)
+        if self.page is not None:
+            # After the span has ended: the look is in no measure of a call.
+            await code_browser.checked(self.page)
+
+    async def _measured(self, error: BaseException | None) -> None:
         measure = None
         if self.origin is not None and error is None:
             measure = await _ask(self.page, _END, [self.origin, self.until, self.level])
@@ -342,10 +362,94 @@ def picture(page: object, session: WebSession) -> bytes | None:
     return found if isinstance(found, bytes) else None
 
 
-def _begin(owner: object, trace: Mapping[str, Any], function: object) -> _Call | None:
-    """The span of a call that begins, or None for a call that has none. `trace` is what the
-    library found on the stack: the name of the call and the frames outside the library, the
-    innermost first."""
+@dataclass
+class _Before:
+    """A call of the code before which the run has something to do, and that has no span."""
+
+    work: Callable[[Any], Awaitable[None]]
+    owner: Any
+
+    async def before(self) -> None:
+        await self.work(self.owner)
+
+    async def after(self, _error: BaseException | None) -> None:
+        return None
+
+
+async def _internal(owner: Any, call: Callable[[], Awaitable[Any]], seconds: float) -> Any:
+    """Run a call of the library that is no call of the code: it has no span, and the
+    library does not show it in a trace. Raises `Error`, or `TimeoutError` after `seconds`."""
+    if _original is None:
+        raise RuntimeError("the call hook is not installed")
+    asked = _original(owner, lambda _zone: call(), ApiCallOptions(internal=True))
+    return await asyncio.wait_for(asked, seconds)
+
+
+def _last_page(context: Any) -> Any:
+    """The page of a context that opened last and is still open; None when there is none."""
+    live = [page for page in context.pages if not page.is_closed()]
+    return live[-1] if live else None
+
+
+async def _closing(context: Any) -> None:
+    """Before a context of the code closes: the picture of its last page, when a node that
+    ends well has one, and the end of what the run records of the context."""
+    known = code_browser.of(context)
+    if known is None:
+        return
+    session = known.session
+    page = _last_page(context)
+    if session.picture_at_end and page is not None:
+        session.code_end_picture = await _picture(page, session) or session.code_end_picture
+    await code_browser.closing(context)
+
+
+async def _closing_page(page: Any) -> None:
+    """Before the code closes a page."""
+    known = code_browser.of(page.context)
+    if known is None:
+        return
+    session = known.session
+    if session.picture_at_end and not page.is_closed():
+        session.code_end_picture = await _picture(page, session) or session.code_end_picture
+    await code_browser.closing_page(page)
+
+
+async def _close_left_open(contexts: list[Any], failed: bool) -> None:
+    """Before a browser closes or the library stops: close the contexts that the code left
+    open, so that what the run records of them is complete. `failed`: the code ends with an
+    error, and the picture of the page it leaves is the picture of the failure."""
+    for context in contexts:
+        known = code_browser.of(context)
+        if known is None:
+            continue
+        session = known.session
+        page = _last_page(context)
+        if failed and page is not None and session.code_picture is None:
+            session.code_picture = await _picture(page, session)
+        if known.records or session.picture_at_end:
+            await code_browser.close(context)
+
+
+async def _closing_browser(browser: Any) -> None:
+    await _close_left_open(list(browser.contexts), False)
+
+
+# The calls of the code before which the run ends or gives up something that it records,
+# each with the class of the object that the call first speaks to. `page.close()` of a page
+# that has a context of its own speaks to the context, which has told its end by then.
+_BEFORE: Final[Mapping[str, tuple[str, Callable[[Any], Awaitable[None]]]]] = {
+    "Page.close": ("Page", _closing_page),
+    "Browser.close": ("Browser", _closing_browser),
+    "Screencast.start": ("Page", code_browser.unwatch),
+    "Tracing.start": ("Tracing", code_browser.own_trace),
+}
+
+
+def _begin(owner: object, trace: Mapping[str, Any], function: object) -> _Call | _Before | None:
+    """The span of a call that begins, or what is done before a call that ends something
+    recorded; None for a call that has neither. `trace` is what the library found on the
+    stack: the name of the call and the frames outside the library, the innermost first."""
     ctx = code_context()
     if ctx is None:
         return None
@@ -353,6 +457,9 @@ def _begin(owner: object, trace: Mapping[str, Any], function: object) -> _Call |
     if frames and str(frames[0]["file"]).startswith(_PACKAGE):
         return None
     api_name = str(trace["apiName"])
+    if api_name in _BEFORE:
+        spoken_to, work = _BEFORE[api_name]
+        return _Before(work, owner) if type(owner).__name__ == spoken_to else None
     kind, _, method = api_name.rpartition(".")
     key = method
     if kind in _ASSERTIONS:
@@ -380,32 +487,41 @@ def _begin(owner: object, trace: Mapping[str, Any], function: object) -> _Call |
     return call
 
 
+def _code_session() -> WebSession | None:
+    """The web session of the run while code of a test case makes a context of its own;
+    None outside code, in a run without a browser, and while the session makes its own."""
+    ctx = code_context()
+    if ctx is None:
+        return None
+    try:
+        session = ctx.service(WebSession)
+    except NodeFailure:
+        return None
+    return None if session.starting else session
+
+
 class _Contexts:
-    """Gives the timing script to the pages of a browser that the code started itself."""
+    """Follows the contexts that the code makes itself: their pages get the timing script,
+    and the run records of them what it records of its own browser."""
+
+    async def run_before_create_browser_context(self, options: dict[str, Any]) -> None:
+        session = _code_session()
+        if session is not None:
+            code_browser.record(options, session)
 
     async def run_after_create_browser_context(self, context: Any) -> None:
-        if not _watching() or _original is None:
+        session = _code_session()
+        if session is None:
             return
         script = resources.files("alyvix.web").joinpath("timing.js").read_text(encoding="utf-8")
         try:
-            await _original(
-                context,
-                lambda _zone: context.add_init_script(script, None),
-                ApiCallOptions(internal=True),
-            )
-        except Error as error:
+            await _internal(context, lambda: context.add_init_script(script, None), _ASK_S)
+        except (Error, TimeoutError) as error:
             _LOG.info("a browser of the code is measured on the clock of the program: %s", error)
-        ctx = code_context()
-        try:
-            session = None if ctx is None else ctx.service(WebSession)
-        except NodeFailure:
-            return
-        if session is not None and session.films:
-            session.tell(
-                "info",
-                "The video and the diagnostic trace of the run record the browser of the run. "
-                "The browser that the code started itself is not recorded.",
-            )
+        await code_browser.created(context, session, _internal)
+
+    async def run_before_close_browser_context(self, context: Any) -> None:
+        await _closing(context)
 
 
 def install() -> None:
@@ -417,7 +533,17 @@ def install() -> None:
     wrapped = getattr(ChannelOwner, "_wrap_api_call", None)
     params = getattr(browser_type, "_launch_params", None)
     made = getattr(connection, "create_instrumentation", None)
-    if not (callable(wrapped) and callable(params) and callable(made)):
+    stop = vars(sync_manager.PlaywrightContextManager).get("__exit__")
+    stop_async = vars(async_manager.PlaywrightContextManager).get("__aexit__")
+    listened = all(callable(getattr(ClientInstrumentation, name, None)) for name in _LISTENED)
+    if not (
+        callable(wrapped)
+        and callable(params)
+        and callable(made)
+        and callable(stop)
+        and callable(stop_async)
+        and listened
+    ):
         raise RuntimeError("the browser library does not have the functions of the call hook")
     scope: dict[str, Any] = {
         "watching": _watching,
@@ -454,3 +580,30 @@ def install() -> None:
         return found
 
     browser_type._launch_params = launch_params
+
+    def stop_sync(manager: Any, *error: Any) -> None:
+        """The synchronous interface stops: first the contexts that the code left open."""
+        client, library = manager._client, getattr(manager, "_playwright", None)
+        if client is not None and library is not None and not manager._exit_was_called:
+            contexts = code_browser.of_connection(client._connection)
+            if contexts and not client._close_promise.done():
+                try:
+                    library._sync(_close_left_open(contexts, bool(error and error[0])))
+                except Error as failure:
+                    _LOG.info("the contexts of the code were not closed: %s", failure)
+        stop(manager, *error)
+
+    async def stop_asynchronous(manager: Any, *error: Any) -> None:
+        """The same for the asynchronous interface."""
+        client = manager._client
+        if client is not None and not manager._exit_was_called:
+            contexts = code_browser.of_connection(client._connection)
+            await _close_left_open(contexts, bool(error and error[0]))
+        await stop_async(manager, *error)
+
+    of_sync, of_async = (
+        sync_manager.PlaywrightContextManager,
+        async_manager.PlaywrightContextManager,
+    )
+    of_sync.__exit__ = stop_sync  # type: ignore[method-assign]
+    of_async.__aexit__ = stop_asynchronous  # type: ignore[method-assign, assignment]

@@ -58,8 +58,8 @@ folder an archive is unpacked into.
 | `values.jsonl`, `log.jsonl` | no | Values and log lines |
 | `testcase/<entry>` | `manifest.json` and `testcase.json` | Every entry of the test case that ran, except its `mimetype` |
 | `screenshots/run.axs` | no | Screenshots of the run |
-| `artifacts/video.webm`, `artifacts/network.har`, `artifacts/diagnostic.zip` | no | Optional artifacts |
-| `artifacts/video-<n>.webm` | no | The video of the page that opened as number `n` of the run, from 2 to 99 (`video.webm` is the first page) |
+| `artifacts/video.webm`, `artifacts/network.har`, `artifacts/diagnostic.zip` | no | Optional artifacts. The network log and the diagnostic trace are one file each for the whole run: when code of the test case made contexts of its own (a script that starts the browser library itself, a test file for pytest), their logs are joined into `network.har`, and their traces into `diagnostic.zip` the way the test runner of the browser library joins traces, with the number of each trace in front of the names of its parts (`0-trace.trace`, `1-trace.network`), so that the trace viewer of the library opens the file |
+| `artifacts/video-<n>.webm` | no | The video of the page whose video began as number `n` of the run, from 2 to 99 (`video.webm` is the first one). The pages of the browser of the run and the pages of the browsers that code of the test case started itself are counted together |
 
 `<name>` is one file name that is valid on Windows, Linux and macOS:
 
