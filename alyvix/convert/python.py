@@ -88,6 +88,8 @@ _NODE_FUNCTION: Final = "kept_code"
 # Names that a script cannot have, for what a reader of another language found in it:
 # `with <step>("name"):` is a named step, `<use>(option=...)` gives options of the
 # browser context to every test, and the function `<exit>` is what runs after the tests.
+# A locator that names a field for a password.
+_PASSWORD_FIELD: Final = re.compile(r"passw|passcode|pwd", re.IGNORECASE)
 STEP: Final = "<step>"
 USE: Final = "<use>"
 EXIT: Final = "<exit>"
@@ -1055,6 +1057,19 @@ class Script:
             self._draft.feed(node, "locator", literal(locator, "locator"))
         for pin, value in inputs.items():
             self._draft.feed(node, pin, value)
+        if (
+            spec.node in ("web.fill", "web.type")
+            and locator is not None
+            and _PASSWORD_FIELD.search(str(locator)) is not None
+            and any(value.literal for value in inputs.values() if value.type == "string")
+        ):
+            self.note(
+                "attention",
+                call.lineno,
+                f"Line {call.lineno} of the script types a text into a field that looks like a "
+                "password field. The text is in the test case as it is written: put it into "
+                "a secret parameter, so that no log, picture or report shows it.",
+            )
         timeout = timeout if timeout is not None else self._timeout
         if timeout is not None and spec.node.startswith("web."):
             node["timeout_ms"] = timeout

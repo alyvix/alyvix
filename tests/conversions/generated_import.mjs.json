@@ -6,7 +6,7 @@
         "engine": "webkit",
         "viewport": {
           "width": 1280,
-          "height": 800
+          "height": 720
         },
         "device_scale_factor": 1,
         "locale": "fr-FR",

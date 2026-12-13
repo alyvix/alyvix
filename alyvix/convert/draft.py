@@ -20,7 +20,9 @@ def _settings() -> Json:
     return {
         "browser": {
             "engine": "chromium",
-            "viewport": {"width": 1280, "height": 800},
+            # The size that the browser library gives a page when a script names none:
+            # the test case runs at the size the script ran at.
+            "viewport": {"width": 1280, "height": 720},
             "device_scale_factor": 1,
             "locale": "en-US",
         },
