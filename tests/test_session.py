@@ -1767,6 +1767,144 @@ def test_a_picture_of_the_page_is_captured_and_an_object_is_tried_on_it(
     assert host.call("vision.test", {**drawn, "config": {"components": [main]}})["found"]
 
 
+def vision_steps(home: str) -> Message:
+    """A test case that opens a page, finds its heading and looks for a text that is not
+    there, with a picture of every step."""
+    logic = document(
+        graph(
+            [
+                START,
+                node("open", "web.goto", inputs={"url": home}),
+                node("heading", "vision.read_text", inputs={"mode": "check", "pattern": "Welc"}),
+                node(
+                    "absent",
+                    "vision.read_text",
+                    inputs={"mode": "check", "pattern": "Goodbye"},
+                    timeout_ms=500,
+                    on_failure="continue",
+                ),
+            ],
+            ["start.then -> open", "open.then -> heading", "heading.then -> absent"],
+        )
+    )
+    logic["settings"]["screenshots"]["on_success"] = True
+    return logic
+
+
+def span_of(path: Path, node_id: str) -> Message:
+    found: Message = next(
+        span for span in report.read(path).spans if span["ref"].get("node") == node_id
+    )
+    return found
+
+
+def test_a_picture_of_a_step_of_a_report_is_captured_with_the_context_of_the_run(
+    host: Host, home: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, vision_steps(home)))})
+    host.call("run", {**RUN, "report_dir": str(tmp_path)})
+    path = Path(host.until("run.finished")["report_path"])
+    found, absent = span_of(path, "heading"), span_of(path, "absent")
+    assert (found["status"], absent["status"]) == ("ok", "timed_out")
+    assert set(absent["screenshots"]) == {"on_failure"}
+
+    shot = host.call(
+        "capture.report", {"path": str(path), "span_id": found["span_id"], "role": "on_success"}
+    )
+    picture = Picture.from_png(Path(shot["path"]).read_bytes())
+    assert (shot["width"], shot["height"]) == (picture.width, picture.height) == (1280, 800)
+    assert Path(shot["path"]).parent.name == "captured"
+    browser = report.read(path).run["browser"]
+    assert shot["context"] == {
+        "viewport": {"width": 1280, "height": 800},
+        "device_scale_factor": 1,
+        "browser_engine": "chromium",
+        "browser_version": browser["version"],
+        "color_scheme": "light",
+        "locale": "en-US",
+        "operating_system": report.read(path).run["platform"],
+        "font_rendering": {"win32": "directwrite", "darwin": "coretext"}.get(
+            sys.platform, "freetype"
+        ),
+    }
+    assert shot["missing"] == []
+    # The picture of a step that failed, and the commands of drawing work on both.
+    failed = {"path": str(path), "span_id": absent["span_id"], "role": "on_failure"}
+    assert host.call("capture.report", failed)["path"] != shot["path"]
+    assert host.call("vision.suggest", {"image_path": shot["path"]})["boxes"]
+    heading = {"x": 8, "y": 16, "width": 170, "height": 48}
+    main = {
+        "id": "c1",
+        "type": "image",
+        "rect": heading,
+        "image": {"template": "n2_c1.png", "threshold": 0.9, "colors": True},
+    }
+    tried = host.call(
+        "vision.test",
+        {
+            "image_path": shot["path"],
+            "definition_path": shot["path"],
+            "config": {"components": [main]},
+        },
+    )
+    assert tried["matches"] == [{"component_id": "c1", "found": True, "rect": heading}]
+
+    # The refusals: no such step or picture, a file that is not a report, a picture too large.
+    wrong_role = {**failed, "role": "on_success"}
+    assert host.refused("capture.report", wrong_role)[1] == "not_found"
+    assert host.refused("capture.report", {**failed, "span_id": 999})[1] == "not_found"
+    assert (
+        host.refused("capture.report", {**failed, "path": str(tmp_path / "gone.alyvix")})[1]
+        == "file_not_found"
+    )
+    not_a_report = str(saved(tmp_path, hello(), "case.alyvix"))
+    assert host.refused("capture.report", {**failed, "path": not_a_report})[1:] == (
+        "archive_invalid",
+        "The file cannot be used: this file is a test case, not a report.",
+    )
+    (tmp_path / "text.alyvix").write_text("no archive", encoding="utf-8")
+    assert (
+        host.refused("capture.report", {**failed, "path": str(tmp_path / "text.alyvix")})[1]
+        == "archive_invalid"
+    )
+    for wrong in ({**failed, "role": "definition"}, {**failed, "span_id": 0}, {"path": str(path)}):
+        assert host.refused("capture.report", wrong)[0] == protocol.INVALID_PARAMS
+    monkeypatch.setattr(session_server, "_MAX_CAPTURE_PIXELS", 1280 * 800 - 1)
+    assert host.refused("capture.report", failed)[1] == "picture_too_large"
+
+
+def test_a_report_tells_no_member_of_a_context_that_the_run_may_have_changed(
+    host: Host, home: str, tmp_path: Path
+) -> None:
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, vision_steps(home)))})
+    host.call("run", {**RUN, "report_dir": str(tmp_path)})
+    path = Path(host.until("run.finished")["report_path"])
+    found = span_of(path, "heading")
+    archive = Archive.read(path.read_bytes())
+    # A node that can change the colour scheme and the locale, and a viewport of the end of
+    # the run that does not give the size of the picture.
+    logic = json.loads(archive.get("testcase/testcase.json") or b"")
+    logic["graphs"]["main"]["nodes"].append({"id": "dark", "type": "web.emulate_media"})
+    archive.insert("testcase/testcase.json", json.dumps(logic).encode())
+    run = json.loads(archive.get(report.RUN_ENTRY) or b"")
+    run["browser"]["viewport"] = {"width": 1000, "height": 700}
+    archive.insert(report.RUN_ENTRY, json.dumps(run).encode())
+    changed = tmp_path / "changed.report.alyvix"
+    changed.write_bytes(archive.to_bytes())
+    shot = host.call(
+        "capture.report", {"path": str(changed), "span_id": found["span_id"], "role": "on_success"}
+    )
+    assert shot["missing"] == ["viewport", "device_scale_factor", "color_scheme", "locale"]
+    assert set(shot["context"]) == {
+        "browser_engine",
+        "browser_version",
+        "operating_system",
+        "font_rendering",
+    }
+
+
 def test_a_recording_has_the_browser_that_the_host_names(host: Host, home: str) -> None:
     host.initialize()
     browser = {

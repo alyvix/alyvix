@@ -16,7 +16,7 @@ COMMANDS = (
     "set_breakpoints get_variables set_variable evaluate_pin record.start record.stop "
     "inspect.start inspect.stop inspect.pick inspect.test_locator inspect.outline "
     "screenshot.read report.picture report.artifact report.network capture.screenshot "
-    "vision.test vision.suggest shutdown"
+    "capture.report vision.test vision.suggest shutdown"
 ).split()
 EVENTS = (
     "run.started span.started span.finished node.started node.finished value.changed log "

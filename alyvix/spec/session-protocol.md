@@ -134,6 +134,7 @@ whenever a browser is open: in `Paused` and in `Recording`._
 | `report.artifact` | Idle, Running, Paused, Recording | Writes an artifact of the report loaded last (a video, for example) as a file |
 | `report.network` | Idle, Running, Paused, Recording | The network log of the report loaded last, as rows of a table |
 | `capture.screenshot` | Paused, Recording | Takes a picture of the page for a vision node |
+| `capture.report` | Idle, Paused, Recording | Takes a picture of a step of a report file for a vision node |
 | `vision.suggest` | Idle, Paused, Recording | Proposes boxes on a picture for the components of a vision node |
 | `vision.test` | Idle, Paused, Recording (the current page: Paused, Recording) | Tries the components of a vision node on a picture |
 | `shutdown` | any | Ends the process |
@@ -218,7 +219,7 @@ component a box (`rect`) and a file name (`image.template`, a plain name such as
 - A template that no image component names is removed from the file.
 
 **Drawing a vision object.** An editor draws the components of a `vision.object` on a picture
-of the page and tries them before it saves. Three commands serve it; none of them changes the
+of the page and tries them before it saves. Four commands serve it; none of them changes the
 test case.
 
 - `capture.screenshot` takes a picture of the page of the open browser, as the vision nodes see
@@ -226,6 +227,30 @@ test case.
   and writes it as a new PNG file of the session folder. The answer has the `context` that a
   definition screenshot stores. The host gives the path back in `screenshots` of `save`, as it
   does for a recorded picture.
+- `capture.report` takes the picture from a report file instead, so that a template can come
+  from the machine that ran the test case: a run of a server, or one of this computer. The
+  host gives the `path` of the file (any report, not only the one that `load` opened) and the
+  picture as the report names it: the `span_id` of a step and the `role` of the picture in the
+  `screenshots` of its span (`on_success`, `on_failure`, `annotation`). The run took the
+  picture as `capture.screenshot` takes one. The answer is the one of `capture.screenshot`,
+  written into `captured/` in the same way, with the `context` that the report tells and
+  `missing`: the members of a capture context that it does not tell. Nothing is guessed:
+  - the operating system is the `platform` of `run.json`, and the font rendering is the one
+    of that system;
+  - the browser engine and its version are the `browser` of `run.json`; its viewport and
+    scale factor are those of the end of the run, so they are given only when they make the
+    size of the picture;
+  - the locale and the colour scheme are the browser settings of the test case in the report
+    (light without a colour scheme), and they are missing when the test case has a node that
+    can change them during the run: `web.emulate`, `web.emulate_media`, `code.python`.
+
+  `save` needs a whole context: a host gives the missing members (it asks its user) before it
+  saves the picture as a definition screenshot. The report file is read as `load` reads one,
+  with the same limits and checks, and only the bytes of the picture leave it: no name of the
+  report becomes a path. The refusals are `file_not_found` and `file_not_readable` for the
+  path, `archive_invalid` for a file that is not a report or is damaged, `format_too_new`,
+  `not_found` when the report has no such step or the step has no picture in that role, and
+  `picture_too_large` for a picture of more than 33 177 600 pixels (7680 by 4320).
 - `vision.suggest` gives the boxes that a picture proposes for components, as the designer of
   Alyvix 4 found them: images first, then rectangles, then texts. The editor shows them, and the
   user takes one in the place of drawing it.
@@ -248,13 +273,20 @@ sequenceDiagram
     participant H as Host
     participant R as Runtime (Server)
     participant B as Browser thread (LiveBrowser)
+    participant P as Report file
     participant F as Session folder
 
-    H->>R: capture.screenshot
-    R->>B: picture
-    B-->>R: PNG bytes, capture context
+    alt the page of the open browser
+        H->>R: capture.screenshot
+        R->>B: picture
+        B-->>R: PNG bytes, capture context
+    else a step of a report
+        H->>R: capture.report (path, span_id, role)
+        R->>P: reads and checks it, rebuilds the frame of the span
+        P-->>R: picture, capture context of run.json and of the test case
+    end
     R->>F: writes captured/capture-<random>.png
-    R-->>H: result (path, width, height, context)
+    R-->>H: result (path, width, height, context; missing for a report)
     H->>R: vision.suggest (image_path)
     R->>F: reads the picture
     R-->>H: result (boxes)
@@ -266,8 +298,9 @@ sequenceDiagram
     R-->>H: result (manifest, screenshots: the index)
 ```
 
-_From a picture of the page to a saved vision object. The components travel as JSON and the
-pictures stay in the session folder: only `save` writes into the test case file._
+_From a picture of the page, or of a step of a report, to a saved vision object. The components
+travel as JSON and the pictures stay in the session folder: only `save` writes into the test
+case file._
 
 `load` of a report file answers with `kind: "report"`, the manifest of the report and the test
 case that ran, as the report keeps it, and with `report`: the run (`run.json`), its `spans`, its
@@ -629,14 +662,15 @@ schema). Every other error has the code -32000 and a stable name in `data.code`:
 | --- | --- |
 | `protocol_version_not_supported` | `initialize` asked for another protocol version |
 | `wrong_state` | The command is not allowed in the current state |
-| `file_not_found`, `file_not_readable` | `load` or `save` could not use the path, or `run` a file of `files` |
+| `file_not_found`, `file_not_readable` | `load`, `save` or `capture.report` could not use the path, or `run` a file of `files` |
 | `archive_invalid` | The file is not an Alyvix archive, or it is damaged or unsafe |
 | `format_too_new` | The file was written by a newer version; the message names it |
 | `testcase_invalid` | The test case has errors; `data.problems` lists them |
 | `capability_missing` | The test case needs something this process cannot give |
 | `packages_missing` | The packages that `requirements.txt` of the test case names are not installed |
 | `packages_changed` | The process has loaded packages of an older `requirements.txt` of the test case: it must be started again |
-| `not_found` | A node, pin, variable, screenshot or file named by the command does not exist, or a pin has no value; for the `report.` commands, no report is loaded or it has no such picture, artifact or network log |
+| `not_found` | A node, pin, variable, screenshot or file named by the command does not exist, or a pin has no value; for the `report.` commands, no report is loaded or it has no such picture, artifact or network log; for `capture.report`, the report has no such step or no picture of it in that role |
+| `picture_too_large` | `capture.report` found a picture larger than a vision node can be drawn on |
 | `locator_invalid` | `inspect.test_locator` got a locator that the browser cannot read |
 | `browser_not_ready` | The browser did not answer a command of the inspector in time, or could not start |
 | `internal_error` | Anything else; the details are in the diagnostics on the standard error, not in the message |

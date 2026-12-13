@@ -783,6 +783,50 @@
       "additionalProperties": false
     },
 
+    "params:capture.report": {
+      "description": "Takes a picture of a step of a report file as a captured picture of the session, as capture.screenshot takes one of the page.",
+      "type": "object",
+      "properties": {
+        "path": { "description": "The report file, a path of the machine that the host chose.", "type": "string", "minLength": 1 },
+        "span_id": { "description": "The step: a span of the report.", "type": "integer", "minimum": 1 },
+        "role": { "description": "Which picture of the span: a member of its screenshots.", "enum": ["on_success", "on_failure", "annotation"] }
+      },
+      "required": ["path", "span_id", "role"],
+      "additionalProperties": false
+    },
+    "result:capture.report": {
+      "type": "object",
+      "properties": {
+        "path": { "description": "A new PNG file in the session folder.", "type": "string" },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "context": {
+          "description": "The capture context of the picture as far as the report tells it: a capture context without the members named by missing.",
+          "type": "object",
+          "properties": {
+            "viewport": { "$ref": "screenshots-index.schema.json#/$defs/captureContext/properties/viewport" },
+            "device_scale_factor": { "$ref": "screenshots-index.schema.json#/$defs/captureContext/properties/device_scale_factor" },
+            "browser_engine": { "$ref": "screenshots-index.schema.json#/$defs/captureContext/properties/browser_engine" },
+            "browser_version": { "$ref": "screenshots-index.schema.json#/$defs/captureContext/properties/browser_version" },
+            "color_scheme": { "$ref": "screenshots-index.schema.json#/$defs/captureContext/properties/color_scheme" },
+            "locale": { "$ref": "screenshots-index.schema.json#/$defs/captureContext/properties/locale" },
+            "operating_system": { "$ref": "screenshots-index.schema.json#/$defs/captureContext/properties/operating_system" },
+            "font_rendering": { "$ref": "screenshots-index.schema.json#/$defs/captureContext/properties/font_rendering" }
+          },
+          "required": ["operating_system", "font_rendering"],
+          "additionalProperties": false
+        },
+        "missing": {
+          "description": "The members that a capture context needs and the report does not tell, because the run did not write them or may have changed them before the picture. Empty: context is a whole capture context.",
+          "type": "array",
+          "items": { "enum": ["viewport", "device_scale_factor", "browser_engine", "color_scheme", "locale"] },
+          "uniqueItems": true
+        }
+      },
+      "required": ["path", "width", "height", "context", "missing"],
+      "additionalProperties": false
+    },
+
     "params:vision.test": {
       "description": "Runs the detection of a vision.object node once, before it is saved.",
       "type": "object",

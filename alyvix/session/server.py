@@ -39,6 +39,7 @@ from alyvix.session.runner import (
     new_run_id,
 )
 from alyvix.testcase import pictures
+from alyvix.web.user_actions import FONT_RENDERING
 
 _LOG: Final = logging.getLogger(__name__)
 _SCHEMA: Final = "session-protocol.schema.json#/$defs/"
@@ -75,6 +76,7 @@ _ALLOWED: Final[Mapping[str, frozenset[str]]] = {
     "report.artifact": frozenset({"idle", "running", "paused", "recording"}),
     "report.network": frozenset({"idle", "running", "paused", "recording"}),
     "capture.screenshot": _WITH_BROWSER,
+    "capture.report": frozenset({"idle", "paused", "recording"}),
     # On a picture of the session they need no browser.
     "vision.test": frozenset({"idle", "paused", "recording"}),
     "vision.suggest": frozenset({"idle", "paused", "recording"}),
@@ -91,6 +93,12 @@ _SHUTDOWN_WAIT_S: Final = 30.0
 # page takes some seconds.
 _BROWSER_WAIT_S: Final = 20.0
 _INTERNAL: Final = "Something went wrong inside Alyvix."
+# The largest picture that `capture.report` takes: a viewport of 3840 by 2160 at the scale
+# factor 2. The store of a report already keeps a frame under 100 million pixels.
+_MAX_CAPTURE_PIXELS: Final = 7680 * 4320
+# The nodes that can change the locale or the colour scheme of the page during a run: after
+# one of them the settings of the test case no longer tell how a picture was taken.
+_CONTEXT_CHANGERS: Final = frozenset({"web.emulate", "web.emulate_media", "code.python"})
 
 type _Json = dict[str, Any]
 
@@ -188,6 +196,7 @@ class Server:
             "report.artifact": self._report_artifact,
             "report.network": self._report_network,
             "capture.screenshot": self._capture,
+            "capture.report": self._capture_report,
             "vision.test": self._test_vision,
             "vision.suggest": self._suggest,
             "shutdown": self._shutdown,
@@ -792,20 +801,70 @@ class Server:
         png: bytes = taken["png"]
         try:
             size = Picture.from_png(png)
+        except StoreError:
+            _LOG.warning("a picture of the page could not be read", exc_info=True)
+            raise _Refusal("file_not_readable", "The picture could not be written.") from None
+        return {
+            "path": str(self._captured(png)),
+            "width": size.width,
+            "height": size.height,
+            "context": taken["context"],
+        }
+
+    def _capture_report(self, params: _Json) -> _Json:
+        """A picture of a step of a report file, as a new captured picture of the session
+        folder, with the capture context that the report tells."""
+        try:
+            found = report.read(Path(params["path"]))
+        except FileNotFoundError:
+            raise _Refusal("file_not_found", "The file does not exist.") from None
+        except OSError:
+            raise _Refusal("file_not_readable", "The file could not be read.") from None
+        except report.ArchiveError as error:
+            raise _archive_refusal(error) from None
+        span = next((span for span in found.spans if span["span_id"] == params["span_id"]), None)
+        frame = None if span is None else span.get("screenshots", {}).get(params["role"])
+        try:
+            picture = None if frame is None else _run_picture(found, frame)
+        except StoreError:
+            _LOG.warning("a picture of a report could not be read", exc_info=True)
+            raise _Refusal(
+                "archive_invalid", "The picture cannot be read: the report is damaged."
+            ) from None
+        if picture is None:
+            raise _Refusal(
+                "not_found",
+                "The report has no picture of this step for this moment. Choose a step that "
+                "shows a picture in the report.",
+            )
+        if picture.width * picture.height > _MAX_CAPTURE_PIXELS:
+            raise _Refusal(
+                "picture_too_large",
+                f"The picture is {picture.width} by {picture.height} pixels: a vision node can "
+                "be drawn on a picture of at most 33,177,600 pixels (7680 by 4320). Choose a "
+                "picture of a run with a smaller viewport or scale factor.",
+            )
+        context, missing = _report_context(found, picture)
+        return {
+            "path": str(self._captured(pictures.png_of(picture))),
+            "width": picture.width,
+            "height": picture.height,
+            "context": context,
+            "missing": missing,
+        }
+
+    def _captured(self, png: bytes) -> Path:
+        """A new file of `captured/` in the session folder, with a PNG picture."""
+        try:
             folder = self._session_folder() / "captured"
             folder.mkdir(exist_ok=True)
             # A name of its own: the host may still hold the path of an earlier picture.
             path = folder / f"capture-{uuid4().hex}.png"
             path.write_bytes(png)
-        except (OSError, StoreError):
-            _LOG.warning("a picture of the page could not be kept", exc_info=True)
+        except OSError:
+            _LOG.warning("a captured picture could not be kept", exc_info=True)
             raise _Refusal("file_not_readable", "The picture could not be written.") from None
-        return {
-            "path": str(path),
-            "width": size.width,
-            "height": size.height,
-            "context": taken["context"],
-        }
+        return path
 
     def _test_vision(self, params: _Json) -> _Json:
         config: _Json = params["config"]
@@ -1034,6 +1093,54 @@ def _run_picture(found: report.Report, frame: int) -> Picture | None:
         return None
     store = Store(data)
     return store.rebuild(frame) if frame < len(store) else None
+
+
+def _report_context(found: report.Report, picture: Picture) -> tuple[_Json, list[str]]:
+    """The capture context of a picture of a run, as far as the report tells it, and the
+    members that a definition screenshot needs and the report does not tell. Nothing is
+    guessed: a member that the run may have changed before the picture is left out."""
+    context: _Json = {
+        "operating_system": found.run["platform"],
+        # The runtime that captures a picture names it from the system in the same way.
+        "font_rendering": FONT_RENDERING[found.run["platform"]],
+    }
+    browser = found.run.get("browser")
+    if browser is not None:
+        context["browser_engine"] = browser["engine"]
+        context["browser_version"] = browser["version"]
+        viewport, scale = browser["viewport"], browser["device_scale_factor"]
+        # `run.json` has the browser as the run ended: a step may have changed the viewport,
+        # so it tells the picture only when it gives the size of the picture.
+        size = (round(viewport["width"] * scale), round(viewport["height"] * scale))
+        if size == (picture.width, picture.height):
+            context["viewport"] = viewport
+            context["device_scale_factor"] = scale
+    settings = _browser_settings(found)
+    if settings is not None:
+        context["locale"] = settings["locale"]
+        # A browser without a colour scheme of the test case is light.
+        context["color_scheme"] = settings.get("color_scheme", "light")
+    index = spec.schemas()["screenshots-index.schema.json"]
+    required: list[str] = index["$defs"]["captureContext"]["required"]
+    return context, [name for name in required if name not in context]
+
+
+def _browser_settings(found: report.Report) -> _Json | None:
+    """The browser settings of the test case that ran, when they tell the locale and the
+    colour scheme of every picture of the run: None when the copy of the test case does not
+    follow its schema, or when one of its nodes can change them."""
+    data = found.archive.get(_IN_REPORT + "testcase.json")
+    try:
+        logic: _Json = json.loads(data or b"")
+    except ValueError:
+        return None
+    if not spec.validator_for("testcase.schema.json").is_valid(logic):
+        return None
+    graphs = [*logic["graphs"].values(), *logic["functions"].values()]
+    if any(node["type"] in _CONTEXT_CHANGERS for graph in graphs for node in graph["nodes"]):
+        return None
+    settings: _Json = logic["settings"]["browser"]
+    return settings
 
 
 def _definition_picture(found: report.Report, screenshot_id: str) -> Picture | None:

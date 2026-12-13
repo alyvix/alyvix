@@ -109,7 +109,8 @@ _ROLE_OPTIONS: Final = {
     "level": "level",
 }
 _SYSTEMS: Final = {"win32": "windows", "darwin": "macos"}
-_FONT_RENDERING: Final = {"windows": "directwrite", "linux": "freetype", "macos": "coretext"}
+# The family of text rasterisation of each operating system, as a capture context names it.
+FONT_RENDERING: Final = {"windows": "directwrite", "linux": "freetype", "macos": "coretext"}
 
 
 @dataclass(frozen=True)
@@ -740,7 +741,7 @@ def capture_context(session: WebSession) -> dict[str, Any]:
         "color_scheme": settings.color_scheme or "light",
         "locale": settings.locale,
         "operating_system": system,
-        "font_rendering": _FONT_RENDERING[system],
+        "font_rendering": FONT_RENDERING[system],
     }
     info = session.info()
     if info is not None:

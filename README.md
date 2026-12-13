@@ -659,7 +659,8 @@ to replay, and the test case that the session keeps stays the same. The pictures
 artifacts of that report come as new files of the session folder (`report.picture`,
 `report.artifact`), and its network log as rows of a table (`report.network`). `Run` is also what the
 `alyvix run` command uses, without a host. For an editor that draws a vision object, the session
-takes a picture of the open page (`capture.screenshot`), proposes boxes on a picture
+takes a picture of the open page (`capture.screenshot`) or of a step of a report file
+(`capture.report`), proposes boxes on a picture
 (`vision.suggest`) and tries the components once before they are saved (`vision.test`,
 `alyvix/session/vision.py`).*
 
