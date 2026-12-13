@@ -122,10 +122,14 @@ impl MainFound {
 }
 
 /// What [`find_object`] found: for each group, every place of its main with its subs, in
-/// the order of the search (`_components_found` of Alyvix 4).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// the order of the search (`_components_found` of Alyvix 4); and for each group the best
+/// score of each component, the main first and then its subs: the highest of all the
+/// searches of that image component (a sub is searched around every place of the main), None
+/// for a rectangle, a text, and an image that was never searched or had no score.
+#[derive(Debug, Clone, PartialEq)]
 pub struct ObjectFound {
     pub groups: Vec<Vec<MainFound>>,
+    pub scores: Vec<Vec<Option<f64>>>,
 }
 
 impl ObjectFound {
@@ -157,13 +161,19 @@ pub fn find_object<E: From<Error>>(
     mut read_text: impl FnMut(&TextReading<'_>) -> Result<Option<Rectangle>, E>,
 ) -> Result<ObjectFound, E> {
     let mut found = Vec::with_capacity(groups.len());
+    let mut scores = Vec::with_capacity(groups.len());
     for (group_index, group) in groups.iter().enumerate() {
+        let mut group_scores = vec![None; group.subs.len() + 1];
         let mains: Vec<Rectangle> = match &group.main {
-            MainComponent::Image(search) => search
-                .find(screen, None, scaling_factor)?
-                .into_iter()
-                .map(|found| found.place)
-                .collect(),
+            MainComponent::Image(search) => {
+                let searched = search.find(screen, None, scaling_factor)?;
+                group_scores[0] = searched.best;
+                searched
+                    .matches
+                    .into_iter()
+                    .map(|found| found.place)
+                    .collect()
+            }
             MainComponent::Rectangle(search) => search.find(screen, None, scaling_factor)?,
         };
         let mut group_found = Vec::with_capacity(mains.len());
@@ -173,10 +183,12 @@ pub fn find_object<E: From<Error>>(
                 let region = sub.region.moved(main);
                 let area = sub.region.cut(region, screen);
                 let first = match (&sub.component, area) {
-                    (SubComponent::Image(search), Some(area)) => search
-                        .find(screen, Some(area), scaling_factor)?
-                        .first()
-                        .map(|found| found.place),
+                    (SubComponent::Image(search), Some(area)) => {
+                        let searched = search.find(screen, Some(area), scaling_factor)?;
+                        let score = &mut group_scores[sub_index + 1];
+                        *score = higher(*score, searched.best);
+                        searched.matches.first().map(|found| found.place)
+                    }
                     (SubComponent::Rectangle(search), Some(area)) => search
                         .find(screen, Some(area), scaling_factor)?
                         .first()
@@ -201,8 +213,19 @@ pub fn find_object<E: From<Error>>(
             group_found.push(MainFound { place: main, subs });
         }
         found.push(group_found);
+        scores.push(group_scores);
     }
-    Ok(ObjectFound { groups: found })
+    Ok(ObjectFound {
+        groups: found,
+        scores,
+    })
+}
+
+fn higher(one: Option<f64>, other: Option<f64>) -> Option<f64> {
+    match (one, other) {
+        (Some(one), Some(other)) => Some(one.max(other)),
+        _ => one.or(other),
+    }
 }
 
 #[cfg(test)]
@@ -314,14 +337,19 @@ mod tests {
         }
     }
 
+    fn object(groups: Vec<Vec<MainFound>>) -> ObjectFound {
+        ObjectFound {
+            groups,
+            scores: Vec::new(),
+        }
+    }
+
     #[test]
     fn an_object_appears_when_every_group_has_a_main_with_all_its_subs() {
-        let object = ObjectFound {
-            groups: vec![
-                vec![main_found(&[true, false]), main_found(&[true, true])],
-                vec![main_found(&[])],
-            ],
-        };
+        let object = object(vec![
+            vec![main_found(&[true, false]), main_found(&[true, true])],
+            vec![main_found(&[])],
+        ]);
 
         let appeared = object.appeared().expect("every group is found");
 
@@ -331,13 +359,9 @@ mod tests {
 
     #[test]
     fn an_object_does_not_appear_when_one_group_is_missing() {
-        let incomplete = ObjectFound {
-            groups: vec![vec![main_found(&[true])], vec![main_found(&[false])]],
-        };
-        let no_main = ObjectFound {
-            groups: vec![vec![main_found(&[true])], vec![]],
-        };
-        let no_group = ObjectFound { groups: vec![] };
+        let incomplete = object(vec![vec![main_found(&[true])], vec![main_found(&[false])]]);
+        let no_main = object(vec![vec![main_found(&[true])], vec![]]);
+        let no_group = object(vec![]);
 
         assert_eq!(incomplete.appeared(), None);
         assert_eq!(no_main.appeared(), None);

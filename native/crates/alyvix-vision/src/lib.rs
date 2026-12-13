@@ -32,8 +32,8 @@ pub use object::{
 };
 pub use ocr::{Language, OcrEngine, Word, read_on_this_thread};
 pub use search::{
-    CONTOUR_PARAMETERS, ContourParameters, Contours, ImageSearch, Match, RectangleSearch,
-    auto_contour,
+    CONTOUR_PARAMETERS, ContourParameters, Contours, ImageFound, ImageSearch, Match,
+    RectangleSearch, auto_contour,
 };
 
 /// Why a kernel refused or failed.

@@ -63,6 +63,15 @@ pub struct Match {
     pub score: f64,
 }
 
+/// What one [`ImageSearch::find`] gave: the places, and the highest value of the comparison in
+/// the area, also under the likelihood and before the colours are compared (None when the
+/// area is not larger than the template, or when no value is finite).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImageFound {
+    pub matches: Vec<Match>,
+    pub best: Option<f64>,
+}
+
 /// An image component: the places where a template matches with at least `likelihood` and,
 /// when `match_colors` is set, also has about the same colours.
 #[derive(Clone)]
@@ -74,14 +83,14 @@ pub struct ImageSearch {
 
 impl ImageSearch {
     /// Port of `ImageManager.find` (Alyvix 4): the places in `area` (the whole screenshot
-    /// without one), in the order of Alyvix 4. `scaling_factor` is the scaling of the screen
-    /// (1 for 100 %).
+    /// without one), in the order of Alyvix 4, with the best score of the area.
+    /// `scaling_factor` is the scaling of the screen (1 for 100 %).
     pub fn find(
         &self,
         screen: &Screenshot,
         area: Option<Rectangle>,
         scaling_factor: f64,
-    ) -> Result<Vec<Match>, Error> {
+    ) -> Result<ImageFound, Error> {
         let kernel_screen = screen.as_kernel();
         let area = area.map(Rectangle::to_kernel);
         let wanted = AxTemplate {
@@ -89,12 +98,13 @@ impl ImageSearch {
             width: self.template.width,
             height: self.template.height,
         };
+        let mut best = f64::NAN;
         let found = collect(
             "ax_match_template",
             |matches: *mut AxMatch, capacity, count, error| {
                 // SAFETY: the screenshot and the template point to buffers of the sizes they say,
                 // the area is null or valid for a read, `matches` has room for `capacity` results,
-                // and `count` and `error` are valid for a write.
+                // and `count`, `best` and `error` are valid for a write.
                 unsafe {
                     ax_match_template(
                         &raw const kernel_screen,
@@ -106,12 +116,13 @@ impl ImageSearch {
                         matches,
                         capacity,
                         count,
+                        &raw mut best,
                         error,
                     )
                 }
             },
         )?;
-        Ok(found
+        let matches = found
             .iter()
             .map(|found| Match {
                 place: Rectangle {
@@ -122,7 +133,11 @@ impl ImageSearch {
                 },
                 score: found.score,
             })
-            .collect())
+            .collect();
+        Ok(ImageFound {
+            matches,
+            best: (!best.is_nan()).then_some(best),
+        })
     }
 }
 

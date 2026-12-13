@@ -981,6 +981,14 @@ and the first with it.*
   from the moment the object appeared until it was gone; for `appear_disappear` from the
   start of the node until it was gone. The attribute `accuracy_ms` of the span says how
   exact the measure is, more or less.
+- **How well a template matched.** The span of `vision.find_image` has the attributes `score`
+  and `threshold`; the span of `vision.object` has `score_<component id>` for each image
+  component that was searched (a sub is searched only around a place of its main). A score
+  goes from 0 to 1 and is the best of the look that counts: the one that found, the last one
+  before the time ran out, or the one in which the object appeared for `disappear` and
+  `appear_disappear`. It is there also when nothing was found, and so says how far a template
+  is from its threshold on another machine. A rectangle, a text and `vision.read_text` have
+  no score: they are found or not, without a degree.
 - **Without a usable frame** the time is the one of Alyvix 4 for pictures taken one after
   the other: the middle between the last picture without the change and the first with it,
   more or less half of the time between them. This happens when no frame shows the change

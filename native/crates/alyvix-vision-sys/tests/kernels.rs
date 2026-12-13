@@ -78,14 +78,25 @@ impl Picture {
     }
 }
 
-/// Looks for the mark and gives the status, the results that had room, the number found
-/// and the text of the error.
-fn find_mark(
+/// What one call of `ax_match_template` gave.
+struct Searched {
+    status: c_int,
+    /// The results that had room.
+    matches: Vec<AxMatch>,
+    count: usize,
+    best: f64,
+    /// The text of the error.
+    reason: String,
+}
+
+/// Looks for the mark of `picture` in `screen` with at least `likelihood`.
+fn search_mark(
+    screen: &AxScreen,
     picture: &Picture,
     area: Option<AxRectangle>,
+    likelihood: f64,
     capacity: usize,
-) -> (c_int, Vec<AxMatch>, usize, String) {
-    let screen = picture.screen();
+) -> Searched {
     let pixels = picture.mark();
     let wanted = AxTemplate {
         bgr: pixels.as_ptr(),
@@ -94,23 +105,25 @@ fn find_mark(
     };
     let mut matches = vec![AxMatch::default(); capacity];
     let mut count = usize::MAX;
+    let mut best = 0.0;
     let mut error = AxError {
         message: [0; AX_MESSAGE_SIZE],
     };
     // SAFETY: the screenshot and the template point to buffers of the sizes they say, the
     // area is null or valid for a read, `matches` has room for `capacity` results, and
-    // `count` and `error` are valid for a write.
+    // `count`, `best` and `error` are valid for a write.
     let status = unsafe {
         ax_match_template(
-            &raw const screen,
+            screen,
             area.as_ref().map_or(ptr::null(), ptr::from_ref),
             &raw const wanted,
-            0.9,
+            likelihood,
             1,
             1.0,
             matches.as_mut_ptr(),
             capacity,
             &raw mut count,
+            &raw mut best,
             &raw mut error,
         )
     };
@@ -120,12 +133,24 @@ fn find_mark(
         .take_while(|&&byte| byte != 0)
         .map(|&byte| byte as u8)
         .collect();
-    (
+    Searched {
         status,
         matches,
         count,
-        String::from_utf8(text).expect("the kernels write UTF-8"),
-    )
+        best,
+        reason: String::from_utf8(text).expect("the kernels write UTF-8"),
+    }
+}
+
+/// Looks for the mark and gives the status, the results that had room, the number found
+/// and the text of the error.
+fn find_mark(
+    picture: &Picture,
+    area: Option<AxRectangle>,
+    capacity: usize,
+) -> (c_int, Vec<AxMatch>, usize, String) {
+    let found = search_mark(&picture.screen(), picture, area, 0.9, capacity);
+    (found.status, found.matches, found.count, found.reason)
 }
 
 fn place(found: &AxMatch) -> (usize, usize) {
@@ -184,6 +209,74 @@ fn an_area_as_large_as_the_template_finds_nothing_as_in_alyvix_4() {
     let (status, _, count, _) = find_mark(&Picture::new(), Some(exact), 8);
 
     assert_eq!((status, count), (AX_OK, 0));
+}
+
+#[test]
+fn the_best_score_is_the_highest_value_found_or_not() {
+    let picture = Picture::new();
+    let screen = picture.screen();
+
+    let found = search_mark(&screen, &picture, None, 0.9, 8);
+    assert_eq!((found.status, found.count), (AX_OK, 2));
+    assert!((found.best - 1.0).abs() < 0.0001, "best {}", found.best);
+
+    // A likelihood that no place reaches: nothing is found, the best score is still given.
+    let too_high = search_mark(&screen, &picture, None, 1.5, 8);
+    assert_eq!((too_high.status, too_high.count), (AX_OK, 0));
+    assert_eq!(too_high.best, found.best);
+
+    // Between the two marks there is only the background: a score under the likelihood.
+    let between = AxRectangle {
+        x: 25,
+        y: 0,
+        width: 40,
+        height: 38,
+    };
+    let under = search_mark(&screen, &picture, Some(between), 0.9, 8);
+    assert_eq!((under.status, under.count), (AX_OK, 0));
+    assert!(
+        under.best.is_finite() && under.best < 0.9,
+        "best {}",
+        under.best
+    );
+}
+
+#[test]
+fn an_area_without_a_result_has_no_best_score() {
+    let (left, top) = PLACES[0];
+    let exact = AxRectangle {
+        x: left as c_int,
+        y: top as c_int,
+        width: MARK as c_int,
+        height: MARK as c_int,
+    };
+    let picture = Picture::new();
+
+    let searched = search_mark(&picture.screen(), &picture, Some(exact), 0.9, 8);
+
+    assert_eq!((searched.status, searched.count), (AX_OK, 0));
+    assert!(searched.best.is_nan(), "best {}", searched.best);
+}
+
+#[test]
+fn a_flat_picture_gives_no_score_that_is_not_finite() {
+    let picture = Picture::new();
+    let flat = vec![128; WIDTH * HEIGHT * 3];
+    let screen = AxScreen {
+        bgr: flat.as_ptr(),
+        gray: flat.as_ptr(),
+        width: WIDTH as c_int,
+        height: HEIGHT as c_int,
+    };
+
+    let searched = search_mark(&screen, &picture, None, 0.9, 8);
+
+    assert_eq!((searched.status, searched.count), (AX_OK, 0));
+    assert!(
+        searched.best.is_nan() || (-1.0..0.9).contains(&searched.best),
+        "best {}",
+        searched.best
+    );
 }
 
 #[test]

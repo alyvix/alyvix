@@ -99,7 +99,7 @@ def find_image(
         "find image",
         image,
         lambda screen, scale: (
-            find_image_in(screen, search, region=region, scaling_factor=scale) or None
+            find_image_in(screen, search, region=region, scaling_factor=scale)[0] or None
         ),
         "The image",
     )

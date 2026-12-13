@@ -319,6 +319,7 @@ fn check(corpus: &Path) -> Counts {
                 MainComponent::Image(search) => search
                     .find(screen, None, scaling)
                     .expect("a search")
+                    .matches
                     .into_iter()
                     .map(|found| (found.place, Some(found.score)))
                     .collect(),

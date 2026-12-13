@@ -97,11 +97,14 @@ int ax_to_gray(const uint8_t *bgr, int width, int height, uint8_t *gray, ax_erro
 
 // Port of `ImageManager.find` (Alyvix 4, alyvix/core/engine/image.py): the places where the
 // template matches with at least `likelihood`, and, when `match_colors` is not zero, also has
-// about the same colours.
+// about the same colours. `best` gets the highest value of the comparison in the area, before
+// the likelihood and the colours are checked, also when no place reaches the likelihood; a
+// value that is not finite is left out. It gets NaN when no value is left: an area not
+// larger than the template, for example.
 int ax_match_template(const ax_screen *screen, const ax_rectangle *area,
                       const ax_template *wanted, double likelihood, int match_colors,
                       double scaling_factor, ax_match *matches, size_t capacity, size_t *count,
-                      ax_error *error);
+                      double *best, ax_error *error);
 
 // Port of `RectangleManager.find` (Alyvix 4, alyvix/core/engine/rectangle.py): the closed
 // outlines whose bounding rectangle has a width and a height inside the limits. It reads only

@@ -165,7 +165,9 @@ unsafe extern "C" {
 
     /// The places where `wanted` matches with at least `likelihood`, in the order of
     /// Alyvix 4. `area` is null for the whole screenshot. At most `capacity` results are
-    /// written to `matches`, and `count` always gets the number that was found.
+    /// written to `matches`, and `count` always gets the number that was found. `best` gets
+    /// the highest value of the comparison in the area, also under `likelihood`, or NaN when
+    /// there is none.
     pub fn ax_match_template(
         screen: *const AxScreen,
         area: *const AxRectangle,
@@ -176,6 +178,7 @@ unsafe extern "C" {
         matches: *mut AxMatch,
         capacity: usize,
         count: *mut usize,
+        best: *mut c_double,
         error: *mut AxError,
     ) -> c_int;
 

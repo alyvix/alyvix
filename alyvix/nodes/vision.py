@@ -108,6 +108,26 @@ def _timed(ctx: NodeContext, measure_ms: float, accuracy_ms: float) -> None:
     ctx.attribute("accuracy_ms", round(accuracy_ms, 1))
 
 
+class _Scores:
+    """The best scores of the look that counts for a step: the last look, until one finds.
+    After that the search runs only on the frames of the screencast, to learn when the page
+    changed: a frame is a JPEG picture and its scores do not count."""
+
+    def __init__(self) -> None:
+        self.values: dict[str, float] = {}
+        self._found = False
+
+    def seen(self, values: dict[str, float], *, found: bool) -> None:
+        if not self._found:
+            self.values, self._found = values, found
+
+
+def _scored(ctx: NodeContext, scores: Mapping[str, float]) -> None:
+    """Report the best scores of the look that counts for the step, from 0 to 1."""
+    for name, score in scores.items():
+        ctx.attribute(name, round(min(max(score, 0.0), 1.0), 4))
+
+
 def _look[T](
     ctx: NodeContext,
     began_ms: float,
@@ -209,15 +229,34 @@ def find_object(ctx: NodeContext) -> str:
     if on_page:
         _same_context(drawing, session)
 
-    def appeared(screen: Screenshot, scale: float) -> cv.MainFound | None:
-        _same_size(drawing, screen)
-        found = cv.find_object(screen, [group], scale).appeared
-        return None if found is None else found[0]
+    scores = _Scores()
 
-    if detection == "appear":
-        main = _look(ctx, began_ms, appeared, "The object")
-    else:
-        main = _appear_and_disappear(ctx, began_ms, appeared, from_start=detection != "disappear")
+    def look(screen: Screenshot, scale: float, *, scored: bool) -> cv.MainFound | None:
+        _same_size(drawing, screen)
+        found = cv.find_object(screen, [group], scale)
+        if scored:
+            pairs = zip(components, found.scores[0], strict=True)
+            scores.seen(
+                {f"score_{part['id']}": score for part, score in pairs if score is not None},
+                found=found.appeared is not None,
+            )
+        return None if found.appeared is None else found.appeared[0]
+
+    def appeared(screen: Screenshot, scale: float) -> cv.MainFound | None:
+        return look(screen, scale, scored=True)
+
+    def still_there(screen: Screenshot, scale: float) -> bool:
+        return look(screen, scale, scored=False) is not None
+
+    try:
+        if detection == "appear":
+            main = _look(ctx, began_ms, appeared, "The object")
+        else:
+            main = _appear_and_disappear(
+                ctx, began_ms, appeared, still_there, from_start=detection != "disappear"
+            )
+    finally:
+        _scored(ctx, scores.values)
     ctx.set_output("found", main is not None)
     subs = components[1:]
     places = [_NOWHERE] * len(subs) if main is None else [place or _NOWHERE for place in main.subs]
@@ -246,13 +285,15 @@ def _appear_and_disappear(
     ctx: NodeContext,
     began_ms: float,
     appeared: Callable[[Screenshot, float], cv.MainFound | None],
+    still_there: Callable[[Screenshot, float], bool],
     *,
     from_start: bool,
 ) -> cv.MainFound:
-    """Watch the page until the object appears and then until it is gone, as Alyvix 4 does;
-    both waits share the time of the node. The measure ends when the object is gone, and
-    starts at the start of the node (`from_start`, the detection appear_disappear) or when
-    the object appeared (the detection disappear). Gives the object as it appeared."""
+    """Watch the page with `appeared` until the object appears and then with `still_there`
+    until it is gone, as Alyvix 4 does; both waits share the time of the node. The measure
+    ends when the object is gone, and starts at the start of the node (`from_start`, the
+    detection appear_disappear) or when the object appeared (the detection disappear).
+    Gives the object as it appeared."""
     session = _session(ctx)
     scale = session.settings.device_scale_factor
 
@@ -268,7 +309,7 @@ def _appear_and_disappear(
     )
     hidden = watch(
         session,
-        lambda screen: None if appeared(screen, scale) is not None else True,
+        lambda screen: None if still_there(screen, scale) else True,
         "The object",
         limit_ms=_timeout_ms(ctx),
         pause=pause,
@@ -290,14 +331,20 @@ def find_image(ctx: NodeContext) -> str:
         raise VisionFailure("threshold_invalid", "The threshold must be between 0 and 1.")
     search = ImageSearch(cv.template(template), threshold, ctx.typed("colors", bool))
     region = _rect(ctx, "region")
-    found = _look(
-        ctx,
-        began_ms,
-        lambda screen, scale: (
-            cv.find_image(screen, search, region=region, scaling_factor=scale) or None
-        ),
-        "The image",
-    )
+    scores = _Scores()
+
+    def look(screen: Screenshot, scale: float) -> list[tuple[Rect, float]] | None:
+        places, best = cv.find_image(screen, search, region=region, scaling_factor=scale)
+        scores.seen({} if best is None else {"score": best}, found=bool(places))
+        return places or None
+
+    try:
+        found = _look(ctx, began_ms, look, "The image")
+    finally:
+        _scored(ctx, scores.values)
+        if scores.values:
+            # A variable can give the threshold: the report says which one was used.
+            ctx.attribute("threshold", threshold)
     places = found or []
     ctx.set_output("found", bool(places))
     ctx.set_output("rects", [_rect_value(place) for place, _ in places])

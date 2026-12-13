@@ -135,6 +135,9 @@ impl Screenshot {
 #[pyclass(module = "alyvix._native", frozen)]
 pub struct Template(alyvix_vision::Template);
 
+/// The places of an image search with their scores, and the best score of the area.
+type ImageFound = (Vec<(Rect, f64)>, Option<f64>);
+
 /// An image component: the places where a template matches with at least `likelihood`, and
 /// with about the same colours when `match_colors` is set.
 #[pyclass(module = "alyvix._native", frozen)]
@@ -152,21 +155,24 @@ impl ImageSearch {
     }
 
     /// The places in `area` (the whole screenshot without one) with their scores, in the
-    /// order of Alyvix 4.
+    /// order of Alyvix 4, and the best score of the area, also under `likelihood` (None when
+    /// the area has none).
     fn find(
         &self,
         py: Python<'_>,
         screen: &Bound<'_, Screenshot>,
         area: Option<Rect>,
         scaling_factor: f64,
-    ) -> PyResult<Vec<(Rect, f64)>> {
+    ) -> PyResult<ImageFound> {
         let screen = &screen.get().screen;
         py.detach(|| self.0.find(screen, area.map(rectangle), scaling_factor))
             .map(|found| {
-                found
+                let places = found
+                    .matches
                     .into_iter()
                     .map(|found| (rect(found.place), found.score))
-                    .collect()
+                    .collect();
+                (places, found.best)
             })
             .map_err(|error| vision_error(py, &error))
     }
@@ -318,9 +324,14 @@ pub enum SubOf<'py> {
 type GroupOf<'py> = (MainOf<'py>, Vec<(Bound<'py, Region>, SubOf<'py>)>);
 
 /// For each group, every place of its main with the place of each of its subs (None: not
-/// found); and, when the object appeared, the position of the main of each group it
-/// appeared with.
-type ObjectFound = (Vec<Vec<(Rect, Vec<Option<Rect>>)>>, Option<Vec<usize>>);
+/// found); when the object appeared, the position of the main of each group it appeared
+/// with; and for each group the best score of its main and of each sub (None: not an image,
+/// or never searched).
+type ObjectFound = (
+    Vec<Vec<(Rect, Vec<Option<Rect>>)>>,
+    Option<Vec<usize>>,
+    Vec<Vec<Option<f64>>>,
+);
 
 /// Why the search of an object stopped: the vision, or the function of a text sub.
 enum Stopped {
@@ -421,5 +432,5 @@ pub fn find_object(
                 .collect()
         })
         .collect();
-    Ok((groups, appeared))
+    Ok((groups, appeared, found.scores))
 }

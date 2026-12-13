@@ -157,7 +157,7 @@ ALYVIX_NATIVE_OFFLINE=1 cargo build --manifest-path native/Cargo.toml --release
 | --- | --- | --- |
 | `ax_get_versions` | | The versions of OpenCV, Tesseract and Leptonica |
 | `ax_to_gray` | The gray picture of `EngineManager.worker` | The gray form of a screenshot |
-| `ax_match_template` | `ImageManager.find`, `alyvix/core/engine/image.py` | The places where a template matches, with the colour check and the score |
+| `ax_match_template` | `ImageManager.find`, `alyvix/core/engine/image.py` | The places where a template matches, with the colour check and the score; and the best score of the area, also under the likelihood (not in Alyvix 4) |
 | `ax_find_rectangles` | `RectangleManager.find`, `alyvix/core/engine/rectangle.py` | The closed outlines of a size inside the limits |
 | `ax_ocr_open`, `ax_ocr_close` | The start of Tesseract in `TextManager._find_sub`, `alyvix/core/engine/text.py` | An OCR engine: Tesseract with the data of one language |
 | `ax_ocr_words`, `ax_ocr_copy_words` | The reading of `TextManager._find_sub` | The words of an area of a screenshot: text, rectangle and confidence |
@@ -275,6 +275,11 @@ them all as well.*
 - **An object appears** when every group has a main with all its subs; `appeared` gives the
   first such main of each group, the one Alyvix 4 acts on. An object without groups never
   appears.
+- **The best score of each image component** is in `scores`, found or not: for a main, the
+  best of its search on the whole screenshot; for a sub, the best of its searches around every
+  place of the main. A sub that was never searched, a rectangle and a text have none. It is
+  the highest value of the comparison, before the likelihood and the colours are checked, and
+  costs no second search: the kernel keeps it while it reads the values it reads anyway.
 
 ## The Python bindings
 
@@ -285,12 +290,12 @@ uses them.
 | Name in `alyvix._native` | What it is in `alyvix-vision` |
 | --- | --- |
 | `Screenshot(picture)`, `Screenshot.from_jpeg(data)` | `Screenshot`, from a `Picture` (red, green, blue) or from a frame of the browser screencast, decoded by the crate `zune-jpeg` in `alyvix-py`. `crop(area)` gives a `Template` |
-| `ImageSearch(template, likelihood, match_colors)`, `RectangleSearch(min_width, max_width, min_height, max_height)` | The searches; `find(screen, area, scaling_factor)` gives every place, and for an image its score |
+| `ImageSearch(template, likelihood, match_colors)`, `RectangleSearch(min_width, max_width, min_height, max_height)` | The searches; `find(screen, area, scaling_factor)` gives every place, and for an image its score with the best score of the area |
 | `Language(name, data)` | `Language`: the name and the bytes of the language data |
 | `Region(area, unlimited)` | The region of a sub: `(dx, dy, width, height)` from the main, and the sides without limit |
 | `Word` | A word that was read: `text`, `left`, `top`, `right`, `bottom`, `confidence` |
 | `read_words(screen, language, area)` | The words of an area, read with the engine of the thread |
-| `find_object(screen, groups, scaling_factor, read_text)` | `find_object`: every main of each group with its subs, and the mains it appeared with |
+| `find_object(screen, groups, scaling_factor, read_text)` | `find_object`: every main of each group with its subs, the mains it appeared with, and the best score of each component |
 | `auto_contour(screen, scaling_factor)` | `auto_contour`: the boxes of pictures, of rectangles and of text |
 | `VisionError` | `Error`, with a `kind`: `invalid_input`, `kernel_failed` or `invalid_output` |
 

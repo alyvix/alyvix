@@ -23,7 +23,7 @@ from flows import START, document, graph, node
 from specs import FIXTURES, load_json
 from web_cases import goto, lit, run, script, step
 
-from alyvix import testcase
+from alyvix import report, testcase
 from alyvix._native import Archive, ImageSearch, Picture, Screenshot
 from alyvix.cv import VisionNotFound
 from alyvix.cv import page as cv_page
@@ -276,6 +276,93 @@ def test_a_given_picture_is_searched_once(vision_session: WebSession, site: str)
     assert (text, matched) == ("Order 4521 ready", True)
 
 
+def test_the_report_has_the_best_score_of_each_search_also_when_nothing_was_found(
+    site: str, tmp_path: Path
+) -> None:
+    logo = _component(
+        "logo",
+        "image",
+        (100, 80, 32, 32),
+        image={"template": "logo.png", "threshold": 0.9, "colors": True},
+    )
+
+    def sub(template: str) -> dict[str, Any]:
+        """An image sub in a region around the logo."""
+        return _component(
+            "sub",
+            "image",
+            (100, 80, 32, 32),
+            region=_region(90, 70, 52, 52),
+            image={"template": template, "threshold": 0.9, "colors": True},
+        )
+
+    late = {"timeout_ms": 500, "on_failure": "continue"}
+    steps = [
+        START,
+        node("open", "web.goto", inputs={"url": site + "/vision"}),
+        node(
+            "shot",
+            "web.screenshot",
+            inputs={
+                "scope": "element",
+                "locator": {"value": {"strategy": "css", "value": "#logo"}},
+            },
+        ),
+        node("image_found", "vision.find_image", inputs={"threshold": 0.9}),
+        # The logo is not in this region of the page.
+        node(
+            "image_absent",
+            "vision.find_image",
+            inputs={
+                "threshold": 0.9,
+                "region": {"value": {"x": 600, "y": 300, "width": 200, "height": 200}},
+            },
+            **late,
+        ),
+        _object("object_found", [logo, sub("logo.png")]),
+        _object("object_absent", [logo, sub("absent.png")], **late),
+    ]
+    edges = [f"{a['id']}.then -> {b['id']}" for a, b in itertools.pairwise(steps)]
+    logic = document(
+        graph(
+            steps,
+            [*edges, "shot.image => image_found.template", "shot.image => image_absent.template"],
+        )
+    )
+    case = testcase.new(logic)
+    for name, png in TEMPLATES.items():
+        case.archive.insert(testcase.TEMPLATE_FOLDER + name, png)
+    outcome = Run(
+        case, RunOptions(testcase_name="scores", report_dir=tmp_path), new_run_id()
+    ).execute()
+
+    assert outcome.report_path is not None
+    spans = {
+        span["ref"]["node"]: span
+        for span in report.read(outcome.report_path).spans
+        if span["kind"] == "node"
+    }
+
+    def scores(node_id: str) -> dict[str, Any]:
+        attributes: dict[str, Any] = spans[node_id].get("attributes", {})
+        return {name: value for name, value in attributes.items() if name != "accuracy_ms"}
+
+    assert spans["image_found"]["status"] == "ok"
+    assert scores("image_found") == {"score": pytest.approx(1, abs=0.001), "threshold": 0.9}
+    assert spans["image_absent"]["status"] == "timed_out"
+    under = scores("image_absent")
+    assert under["threshold"] == 0.9 and 0 <= under["score"] < 0.9, under
+    assert spans["object_found"]["status"] == "ok"
+    assert scores("object_found") == {
+        "score_logo": pytest.approx(1, abs=0.001),
+        "score_sub": pytest.approx(1, abs=0.001),
+    }
+    assert spans["object_absent"]["status"] == "timed_out"
+    absent = scores("object_absent")
+    assert absent["score_logo"] == pytest.approx(1, abs=0.001), absent
+    assert 0 <= absent["score_sub"] < 0.9, absent
+
+
 # The time of a change ----------------------------------------------------------------------
 
 # One frame of the screencast of Chromium, and the step of the clock of the program.
@@ -355,7 +442,7 @@ def test_a_page_with_two_pixels_for_each_css_pixel_is_timed_by_its_pictures(site
             session.page.evaluate("window.flash(300, 0)")
             seen = cv_page.watch(
                 session,
-                lambda screen: cv_search.find_image(screen, logo) or None,
+                lambda screen: cv_search.find_image(screen, logo)[0] or None,
                 "The logo",
                 limit_ms=10_000,
                 pause=lambda: None,
@@ -486,6 +573,8 @@ def test_a_disappearance_is_measured_from_the_appearance_or_from_the_start(
     span = done.span("find")
     assert least_us <= span["duration_us"] <= most_us
     assert span["attributes"]["accuracy_ms"] < 100
+    # The score is the one of the look in which the object appeared, not of a later one.
+    assert span["attributes"]["score_logo"] == pytest.approx(1, abs=0.001)
 
 
 def test_an_object_that_stays_fails_a_disappearance_at_the_time_limit(

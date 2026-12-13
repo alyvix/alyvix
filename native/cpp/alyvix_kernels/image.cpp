@@ -6,6 +6,8 @@
 // OpenCV, their arguments and their order are the ones of that file: a change here changes
 // what users find.
 
+#include <cmath>
+#include <limits>
 #include <vector>
 
 #include <opencv2/core.hpp>
@@ -52,12 +54,13 @@ int ax_to_gray(const uint8_t *bgr, int width, int height, uint8_t *gray, ax_erro
 int ax_match_template(const ax_screen *screen, const ax_rectangle *area,
                       const ax_template *wanted, double likelihood, int match_colors,
                       double scaling_factor, ax_match *matches, size_t capacity, size_t *count,
-                      ax_error *error) {
+                      double *best, ax_error *error) {
     return alyvix::guarded(error, [&]() -> int {
-        if (count == nullptr || (matches == nullptr && capacity > 0)) {
+        if (count == nullptr || best == nullptr || (matches == nullptr && capacity > 0)) {
             return alyvix::fail(error, AX_INVALID_ARGUMENT, "there is no place for the results");
         }
         *count = 0;
+        *best = std::numeric_limits<double>::quiet_NaN();
         if (screen == nullptr || screen->bgr == nullptr || screen->gray == nullptr) {
             return alyvix::fail(error, AX_INVALID_ARGUMENT, "the screenshot is missing");
         }
@@ -99,9 +102,14 @@ int ax_match_template(const ax_screen *screen, const ax_rectangle *area,
         const double tolerance_height =
             wanted->height / 2.0 + alyvix::OVERLAPPING_FACTOR * scaling_factor;
         std::vector<cv::Point> analysed;
+        // A value that is not finite is no score: the best one is kept in the same pass.
+        float highest = -std::numeric_limits<float>::infinity();
         for (int row = 0; row < result.rows; ++row) {
             const float *values = result.ptr<float>(row);
             for (int column = 0; column < result.cols; ++column) {
+                if (std::isfinite(values[column]) && values[column] > highest) {
+                    highest = values[column];
+                }
                 if (!(values[column] >= threshold)) {
                     continue;
                 }
@@ -131,6 +139,9 @@ int ax_match_template(const ax_screen *screen, const ax_rectangle *area,
                 }
                 ++*count;
             }
+        }
+        if (std::isfinite(highest)) {
+            *best = static_cast<double>(highest);
         }
         return AX_OK;
     });

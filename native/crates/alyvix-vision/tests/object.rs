@@ -113,6 +113,49 @@ fn an_object_does_not_appear_when_one_of_thirty_subs_is_not_in_its_region() {
     assert_eq!(main.subs[..29].iter().flatten().count(), 29);
     assert_eq!(main.subs[29], None);
     assert_eq!(found.appeared(), None);
+    // The main and every sub that is there have the full score; the missing one a score
+    // under its likelihood.
+    let scores = &found.scores[0];
+    assert_eq!(scores.len(), 31);
+    assert!(
+        scores[..30]
+            .iter()
+            .all(|score| score.is_some_and(|score| (score - 1.0).abs() < 0.0001)),
+        "{scores:?}"
+    );
+    assert!(
+        scores[30].is_some_and(|score| score < 0.9),
+        "{:?}",
+        scores[30]
+    );
+}
+
+#[test]
+fn a_sub_that_was_never_searched_has_no_score() {
+    let screen = noise();
+    let places = sub_places();
+    let mut groups = object(&screen, &places[..2]);
+    let rectangle = RectangleSearch {
+        min_width: 5,
+        max_width: 20,
+        min_height: 5,
+        max_height: 20,
+    };
+    groups[0].subs[1].component = SubComponent::Rectangle(rectangle);
+    // A likelihood that no place reaches: the main is not found, so no sub is searched.
+    if let MainComponent::Image(main) = &mut groups[0].main {
+        main.likelihood = 1.5;
+    }
+
+    let found = find_object(&screen, &groups, 1.0, no_text).expect("a search");
+
+    assert!(found.groups[0].is_empty());
+    let scores = &found.scores[0];
+    assert!(
+        scores[0].is_some_and(|score| (score - 1.0).abs() < 0.0001),
+        "{scores:?}"
+    );
+    assert_eq!(scores[1..], [None, None]);
 }
 
 #[test]
@@ -241,7 +284,8 @@ fn a_sub_keeps_the_first_of_the_places_found_in_its_region() {
     };
     let patches = image(&screen, patch)
         .find(&screen, Some(area(image_region)), 1.0)
-        .expect("a search");
+        .expect("a search")
+        .matches;
     let outlines = squares
         .find(&screen, Some(area(rectangle_region)), 1.0)
         .expect("a search");

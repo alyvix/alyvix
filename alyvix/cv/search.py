@@ -85,10 +85,13 @@ class MainFound:
 class ObjectFound:
     """Every place of the main of each group, in the order of Alyvix 4. When the object
     appeared, `appeared` has the main of each group it appeared with: the first one that has
-    all its subs."""
+    all its subs. `scores` has, for each group, the best score of its main and of each sub:
+    the highest over every place where an image component was searched, also under its
+    threshold; None for a rectangle, a text, and an image that was not searched."""
 
     groups: tuple[tuple[MainFound, ...], ...]
     appeared: tuple[MainFound, ...] | None
+    scores: tuple[tuple[float | None, ...], ...]
 
 
 def _native[T](call: Callable[[], T]) -> T:
@@ -153,11 +156,12 @@ def find_image(
     *,
     region: Rect | None = None,
     scaling_factor: float = 1.0,
-) -> list[tuple[Rect, float]]:
-    """The places where the template matches, with their scores, in the order of Alyvix 4."""
+) -> tuple[list[tuple[Rect, float]], float | None]:
+    """The places where the template matches, with their scores, in the order of Alyvix 4;
+    and the best score of the region, also under the threshold (None: nothing to compare)."""
     inside, area = _area(screen, region)
     if not inside:
-        return []
+        return [], None
     return _native(lambda: search.find(screen, area, scaling_factor))
 
 
@@ -312,7 +316,7 @@ def find_object(
         )
         for group in groups
     ]
-    found, appeared = _native(
+    found, appeared, scores = _native(
         lambda: native_find_object(screen, native_groups, scaling_factor, read)
     )
     mains = tuple(
@@ -336,6 +340,7 @@ def find_object(
         None
         if appeared is None
         else tuple(mains[number][at] for number, at in enumerate(appeared)),
+        tuple(tuple(group) for group in scores),
     )
 
 

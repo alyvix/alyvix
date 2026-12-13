@@ -116,9 +116,10 @@ class Template: ...
 @final
 class ImageSearch:
     def __init__(self, template: Template, likelihood: float, match_colors: bool) -> None: ...
+    # The places with their scores, and the best score of the area, also under the likelihood.
     def find(
         self, screen: Screenshot, area: Rect | None, scaling_factor: float
-    ) -> list[tuple[Rect, float]]: ...
+    ) -> tuple[list[tuple[Rect, float]], float | None]: ...
 
 @final
 class RectangleSearch:
@@ -160,9 +161,14 @@ def read_words(screen: Screenshot, language: Language, area: Rect) -> list[Word]
 def auto_contour(
     screen: Screenshot, scaling_factor: float
 ) -> tuple[list[Rect], list[Rect], list[Rect]]: ...
+
+# The places of each group, the main of each group it appeared with, and the best score of
+# each component of each group (the main first; None: not an image, or never searched).
 def find_object(
     screen: Screenshot,
     groups: list[tuple[MainSearch, list[tuple[Region, SubSearch]]]],
     scaling_factor: float,
     read_text: ReadText,
-) -> tuple[list[list[tuple[Rect, list[Rect | None]]]], list[int] | None]: ...
+) -> tuple[
+    list[list[tuple[Rect, list[Rect | None]]]], list[int] | None, list[list[float | None]]
+]: ...
