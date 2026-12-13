@@ -70,7 +70,7 @@ run arrives as events, and `run.finished` is always the last event of a run._
 stateDiagram-v2
     [*] --> Created
     Created --> Idle: initialize
-    Idle --> Idle: load, save, validate, set_breakpoints
+    Idle --> Idle: load, convert, save, validate, set_breakpoints
     Idle --> Running: run, debug
     Running --> Paused: breakpoint, step done, pause, the node of until is over
     Paused --> Running: resume, step_over, step_into, step_out
@@ -115,6 +115,7 @@ whenever a browser is open: in `Paused` and in `Recording`._
 | --- | --- | --- |
 | `initialize` | Created | Agrees on the protocol version; returns versions and capabilities |
 | `load` | Idle | Opens a test case or a report file and returns its content as JSON |
+| `convert` | Idle | Reads a script of the browser library and returns it as a new test case, with the notes of the conversion; writes nothing |
 | `save` | Idle, Paused, Recording | Writes the test case file from the JSON the host sends |
 | `validate` | any | Full validation of the loaded test case, or of the one sent; lists problems, required capabilities, the measures declared in code and, in `code_pins`, the pins that the file of each `code.python` node has (an editor writes them into the config of the node when the code changed) |
 | `run` | Idle | Starts a run |
@@ -147,6 +148,46 @@ last test case that was loaded or saved.
 and its identifier. With `new_identity` the file is a copy with a new identifier. With `fresh`
 the test case is one that the host made from nothing: the file gets a new identifier and takes
 no entry of the loaded test case.
+
+**Converting a script.** `convert` reads a script of the browser library (`path`) and gives
+the test case that does the same, as `alyvix convert` writes it: a Python script or pytest
+file, a TypeScript or JavaScript script, a file of the test runner of the library, a journey of
+Elastic Synthetics. The ending of the file name says the language: `.ts`, `.mts`, `.cts`, `.js`,
+`.mjs`, `.cjs`, and `.tsx` or `.jsx` for a file with tags, are TypeScript or JavaScript; any
+other ending is Python. The script is read, never run.
+
+- The answer has the parts of the answer of `load` that a test case without a file has:
+  `testcase`, `layout` (no node is placed: the editor lays out the graphs), `code` and
+  `problems`. `notes` says what the user should know, in the order the converter found it:
+  `kind` is `code` (lines kept as code), `attention` (something to look at before the test case
+  is used) or `info`; `line` is the line of the script, 0 for the script as a whole; `node` is
+  the node that the note is about, or null.
+- `convert` changes nothing: it writes no file, and the loaded test case stays the one that
+  `save`, `validate` and `run` work on. A host treats the answer as a test case that it made
+  from nothing: it saves it with `fresh`, and a run needs that save first, as for any new test
+  case.
+- The script is read with the limits of the command line: a file of more than 2 MiB, or one
+  that is not text in UTF-8, is refused with `script_invalid`, and so is a script that cannot
+  become a test case (not valid in its language, not a script of the library). The message
+  says what is wrong and what to do. A path that cannot be used is `file_not_found` or
+  `file_not_readable`.
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant R as Runtime (Server)
+    participant S as Script file
+
+    H->>R: convert (path of the script)
+    R->>S: reads at most 2 MiB, never runs it
+    R-->>H: result (testcase, layout, code, problems, notes)
+    Note over H: the user looks at the notes and edits the new test case
+    H->>R: save (path, testcase, layout, code, fresh)
+    R-->>H: result (manifest)
+```
+
+_A script that the user drops on the editor. Only `save` writes a file, and only from then on
+is the converted test case the one that the runtime keeps._
 
 **Python packages of the code.** `requirements` is the text of `requirements.txt`, the list
 of the extra packages that the code nodes import (`archive.md` says how a line is written).
@@ -662,10 +703,11 @@ schema). Every other error has the code -32000 and a stable name in `data.code`:
 | --- | --- |
 | `protocol_version_not_supported` | `initialize` asked for another protocol version |
 | `wrong_state` | The command is not allowed in the current state |
-| `file_not_found`, `file_not_readable` | `load`, `save` or `capture.report` could not use the path, or `run` a file of `files` |
+| `file_not_found`, `file_not_readable` | `load`, `convert`, `save` or `capture.report` could not use the path, or `run` a file of `files` |
 | `archive_invalid` | The file is not an Alyvix archive, or it is damaged or unsafe |
 | `format_too_new` | The file was written by a newer version; the message names it |
 | `testcase_invalid` | The test case has errors; `data.problems` lists them |
+| `script_invalid` | `convert` cannot make a test case of the script; the message says why and what to do |
 | `capability_missing` | The test case needs something this process cannot give |
 | `packages_missing` | The packages that `requirements.txt` of the test case names are not installed |
 | `packages_changed` | The process has loaded packages of an older `requirements.txt` of the test case: it must be started again |

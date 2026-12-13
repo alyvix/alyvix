@@ -78,7 +78,9 @@ exclude = [{ path = "alyvix/spec/fixtures/**/*", format = "wheel" }]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-extend-exclude = ["native"]
+# The scripts of tests/conversions are data: they are written as people and the code
+# generator of the browser library write them, not as this project does.
+extend-exclude = ["native", "tests/conversions"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "N", "S", "C4", "PTH", "RUF"]
@@ -93,6 +95,7 @@ ignore = ["N818"]
 strict = true
 python_version = "3.12"
 files = ["alyvix", "tests"]
+exclude = ["^tests/conversions/"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,825 @@
+{
+  "testcase": {
+    "format": 1,
+    "settings": {
+      "browser": {
+        "engine": "chromium",
+        "viewport": {
+          "width": 1280,
+          "height": 800
+        },
+        "device_scale_factor": 1,
+        "locale": "en-US"
+      },
+      "screenshots": {
+        "on_success": false,
+        "on_failure": true,
+        "definition": true
+      },
+      "artifacts": {
+        "video": "on_failure",
+        "network_log": "on_failure",
+        "diagnostic_trace": "off"
+      },
+      "measures": {
+        "default_detail": "basic",
+        "timing_source": "browser",
+        "declared_from_code": true
+      }
+    },
+    "parameters": [
+      {
+        "name": "shop_url",
+        "type": "string",
+        "default": "https://shop.example.com"
+      }
+    ],
+    "variables": [
+      {
+        "name": "SHOP",
+        "type": "string"
+      },
+      {
+        "name": "MAX_ORDERS",
+        "type": "integer",
+        "default": 5
+      },
+      {
+        "name": "count",
+        "type": "integer"
+      },
+      {
+        "name": "numbers",
+        "type": "list<string>"
+      },
+      {
+        "name": "number",
+        "type": "string"
+      },
+      {
+        "name": "index",
+        "type": "integer"
+      },
+      {
+        "name": "pages",
+        "type": "integer"
+      },
+      {
+        "name": "title",
+        "type": "string"
+      }
+    ],
+    "graphs": {
+      "main": {
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "flow.start"
+          },
+          {
+            "id": "n2",
+            "type": "data.set_variable",
+            "config": {
+              "variable": "SHOP"
+            },
+            "inputs": {
+              "value": {
+                "param": "shop_url"
+              }
+            }
+          },
+          {
+            "id": "n3",
+            "type": "web.goto",
+            "inputs": {
+              "url": {
+                "expr": "${SHOP}/orders"
+              }
+            }
+          },
+          {
+            "id": "n4",
+            "type": "web.count",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "css",
+                  "value": "tr.order"
+                }
+              }
+            }
+          },
+          {
+            "id": "n5",
+            "type": "data.set_variable",
+            "config": {
+              "variable": "count"
+            }
+          },
+          {
+            "id": "n6",
+            "type": "compare.eq",
+            "inputs": {
+              "a": {
+                "var": "count"
+              },
+              "b": {
+                "value": 0
+              }
+            }
+          },
+          {
+            "id": "n7",
+            "type": "flow.if"
+          },
+          {
+            "id": "n8",
+            "type": "util.log",
+            "inputs": {
+              "message": {
+                "value": "no orders"
+              }
+            }
+          },
+          {
+            "id": "n9",
+            "type": "compare.gt",
+            "inputs": {
+              "a": {
+                "var": "count"
+              },
+              "b": {
+                "var": "MAX_ORDERS"
+              }
+            }
+          },
+          {
+            "id": "n10",
+            "type": "flow.if"
+          },
+          {
+            "id": "n11",
+            "type": "util.log",
+            "inputs": {
+              "message": {
+                "expr": "${count} orders, only ${MAX_ORDERS} are checked"
+              }
+            }
+          },
+          {
+            "id": "n12",
+            "type": "util.log",
+            "inputs": {
+              "message": {
+                "value": "checking all orders"
+              }
+            }
+          },
+          {
+            "id": "n13",
+            "type": "web.get_texts",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "css",
+                  "value": "tr.order td.number"
+                }
+              }
+            }
+          },
+          {
+            "id": "n14",
+            "type": "data.set_variable",
+            "config": {
+              "variable": "numbers"
+            }
+          },
+          {
+            "id": "n15",
+            "type": "flow.for_each",
+            "inputs": {
+              "items": {
+                "var": "numbers"
+              }
+            }
+          },
+          {
+            "id": "n16",
+            "type": "data.set_variable",
+            "config": {
+              "variable": "number"
+            }
+          },
+          {
+            "id": "n17",
+            "type": "code.python",
+            "config": {
+              "inputs": [
+                {
+                  "id": "number",
+                  "type": "string"
+                }
+              ],
+              "outputs": []
+            },
+            "inputs": {
+              "number": {
+                "var": "number"
+              }
+            }
+          },
+          {
+            "id": "n18",
+            "type": "web.assert_text",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "heading"
+                }
+              },
+              "expected": {
+                "var": "number"
+              }
+            }
+          },
+          {
+            "id": "n19",
+            "type": "web.back"
+          },
+          {
+            "id": "n20",
+            "type": "flow.for_range",
+            "inputs": {
+              "start": {
+                "value": 1
+              },
+              "end": {
+                "value": 4
+              }
+            }
+          },
+          {
+            "id": "n21",
+            "type": "data.set_variable",
+            "config": {
+              "variable": "index"
+            }
+          },
+          {
+            "id": "n22",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "button",
+                  "name": "Next page"
+                }
+              }
+            }
+          },
+          {
+            "id": "n23",
+            "type": "data.set_variable",
+            "config": {
+              "variable": "pages"
+            },
+            "inputs": {
+              "value": {
+                "value": 0
+              }
+            }
+          },
+          {
+            "id": "n24",
+            "type": "code.python",
+            "config": {
+              "inputs": [
+                {
+                  "id": "pages",
+                  "type": "integer"
+                }
+              ],
+              "outputs": [
+                {
+                  "id": "pages",
+                  "type": "integer"
+                }
+              ]
+            },
+            "inputs": {
+              "pages": {
+                "var": "pages"
+              }
+            }
+          },
+          {
+            "id": "n25",
+            "type": "data.set_variable",
+            "config": {
+              "variable": "pages"
+            }
+          },
+          {
+            "id": "n26",
+            "type": "web.get_page"
+          },
+          {
+            "id": "n27",
+            "type": "data.set_variable",
+            "config": {
+              "variable": "title"
+            }
+          },
+          {
+            "id": "n28",
+            "type": "code.python",
+            "config": {
+              "inputs": [
+                {
+                  "id": "title",
+                  "type": "string"
+                }
+              ],
+              "outputs": []
+            },
+            "inputs": {
+              "title": {
+                "var": "title"
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "kind": "exec",
+            "from": [
+              "n1",
+              "then"
+            ],
+            "to": [
+              "n2",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n2",
+              "then"
+            ],
+            "to": [
+              "n3",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n3",
+              "then"
+            ],
+            "to": [
+              "n4",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n4",
+              "then"
+            ],
+            "to": [
+              "n5",
+              "in"
+            ]
+          },
+          {
+            "kind": "data",
+            "from": [
+              "n4",
+              "count"
+            ],
+            "to": [
+              "n5",
+              "value"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n5",
+              "then"
+            ],
+            "to": [
+              "n7",
+              "in"
+            ]
+          },
+          {
+            "kind": "data",
+            "from": [
+              "n6",
+              "result"
+            ],
+            "to": [
+              "n7",
+              "condition"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n7",
+              "true"
+            ],
+            "to": [
+              "n8",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n7",
+              "false"
+            ],
+            "to": [
+              "n10",
+              "in"
+            ]
+          },
+          {
+            "kind": "data",
+            "from": [
+              "n9",
+              "result"
+            ],
+            "to": [
+              "n10",
+              "condition"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n10",
+              "true"
+            ],
+            "to": [
+              "n11",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n10",
+              "false"
+            ],
+            "to": [
+              "n12",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n8",
+              "then"
+            ],
+            "to": [
+              "n13",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n11",
+              "then"
+            ],
+            "to": [
+              "n13",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n12",
+              "then"
+            ],
+            "to": [
+              "n13",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n13",
+              "then"
+            ],
+            "to": [
+              "n14",
+              "in"
+            ]
+          },
+          {
+            "kind": "data",
+            "from": [
+              "n13",
+              "texts"
+            ],
+            "to": [
+              "n14",
+              "value"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n14",
+              "then"
+            ],
+            "to": [
+              "n15",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n15",
+              "body"
+            ],
+            "to": [
+              "n16",
+              "in"
+            ]
+          },
+          {
+            "kind": "data",
+            "from": [
+              "n15",
+              "item"
+            ],
+            "to": [
+              "n16",
+              "value"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n16",
+              "then"
+            ],
+            "to": [
+              "n17",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n17",
+              "then"
+            ],
+            "to": [
+              "n18",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n18",
+              "then"
+            ],
+            "to": [
+              "n19",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n15",
+              "completed"
+            ],
+            "to": [
+              "n20",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n20",
+              "body"
+            ],
+            "to": [
+              "n21",
+              "in"
+            ]
+          },
+          {
+            "kind": "data",
+            "from": [
+              "n20",
+              "index"
+            ],
+            "to": [
+              "n21",
+              "value"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n21",
+              "then"
+            ],
+            "to": [
+              "n22",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n20",
+              "completed"
+            ],
+            "to": [
+              "n23",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n23",
+              "then"
+            ],
+            "to": [
+              "n24",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n24",
+              "then"
+            ],
+            "to": [
+              "n25",
+              "in"
+            ]
+          },
+          {
+            "kind": "data",
+            "from": [
+              "n24",
+              "pages"
+            ],
+            "to": [
+              "n25",
+              "value"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n25",
+              "then"
+            ],
+            "to": [
+              "n26",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n26",
+              "then"
+            ],
+            "to": [
+              "n27",
+              "in"
+            ]
+          },
+          {
+            "kind": "data",
+            "from": [
+              "n26",
+              "title"
+            ],
+            "to": [
+              "n27",
+              "value"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n27",
+              "then"
+            ],
+            "to": [
+              "n28",
+              "in"
+            ]
+          }
+        ]
+      },
+      "fail": {
+        "nodes": [
+          {
+            "id": "f1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      },
+      "exit": {
+        "nodes": [
+          {
+            "id": "e1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "functions": {}
+  },
+  "code": {
+    "code/n17.py": [
+      "import os",
+      "from playwright.sync_api import sync_playwright, expect",
+      "from alyvix import node, web",
+      "",
+      "",
+      "@node",
+      "def kept_code(ctx, number: str):",
+      "    page = web.raw_page()",
+      "    page.get_by_role('link', name=number).click()",
+      ""
+    ],
+    "code/n24.py": [
+      "import os",
+      "from playwright.sync_api import sync_playwright, expect",
+      "from alyvix import node, web",
+      "",
+      "",
+      "@node",
+      "def kept_code(ctx, pages: int) -> {\"pages\": int}:",
+      "    page = web.raw_page()",
+      "    while pages < 3 and page.get_by_role('button', name='Next page').is_enabled():",
+      "        page.get_by_role('button', name='Next page').click()",
+      "        pages += 1",
+      "    return {\"pages\": pages}",
+      ""
+    ],
+    "code/n28.py": [
+      "import os",
+      "from playwright.sync_api import sync_playwright, expect",
+      "from alyvix import node",
+      "",
+      "",
+      "@node",
+      "def kept_code(ctx, title: str):",
+      "    print = lambda *values, sep=\" \", **_: ctx.log(sep.join(map(str, values)))",
+      "    if 'Orders' not in title:",
+      "        print('unexpected title: ' + title)",
+      ""
+    ]
+  },
+  "notes": [
+    {
+      "kind": "code",
+      "line": 26,
+      "message": "Line 26 of the script has no node: kept as code.",
+      "node": "n17"
+    },
+    {
+      "kind": "code",
+      "line": 32,
+      "message": "Lines 32 to 34 of the script have no node: kept as code.",
+      "node": "n24"
+    },
+    {
+      "kind": "code",
+      "line": 36,
+      "message": "Lines 36 to 37 of the script have no node: kept as code.",
+      "node": "n28"
+    }
+  ]
+}

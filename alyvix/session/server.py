@@ -8,6 +8,7 @@ The thread that calls `serve` reads and answers the commands. A run has a thread
 which sends the events; the browser of a run lives on that thread only.
 """
 
+import dataclasses
 import json
 import logging
 import shutil
@@ -25,6 +26,8 @@ from jsonschema.exceptions import best_match
 
 from alyvix import __version__, flow, report, spec, testcase, web
 from alyvix._native import Archive, Picture, Store, StoreError
+from alyvix.convert.python import ConversionError
+from alyvix.convert.script import convert_file
 from alyvix.cv.errors import VisionFailure
 from alyvix.session import protocol, vision
 from alyvix.session.live import BrowserNotReady, LiveBrowser
@@ -48,6 +51,7 @@ _WITH_BROWSER: Final = frozenset({"paused", "recording"})
 _ALLOWED: Final[Mapping[str, frozenset[str]]] = {
     "initialize": frozenset({"created"}),
     "load": frozenset({"idle"}),
+    "convert": frozenset({"idle"}),
     # The editor saves its work also while the user records.
     "save": frozenset({"idle", "paused", "recording"}),
     "validate": frozenset({"idle", "running", "paused", "recording"}),
@@ -160,6 +164,7 @@ class Server:
         self._commands: Mapping[str, Callable[[_Json], _Json]] = {
             "initialize": self._initialize,
             "load": self._load,
+            "convert": self._convert,
             "save": self._save,
             "validate": self._validate,
             "run": self._start_run,
@@ -334,6 +339,27 @@ class Server:
         result = _content("testcase", case.archive, case.logic, case.layout)
         self._case = case
         return result
+
+    def _convert(self, params: _Json) -> _Json:
+        """A script of the browser library as a new test case, to edit and save: nothing is
+        written, and the loaded test case stays the one that `save` and `run` work on."""
+        try:
+            found = convert_file(Path(params["path"]))
+        except FileNotFoundError:
+            raise _Refusal("file_not_found", "The file does not exist.") from None
+        except OSError:
+            raise _Refusal("file_not_readable", "The file could not be read.") from None
+        except ConversionError as error:
+            raise _Refusal("script_invalid", str(error)) from None
+        code = dict(found.code)
+        return {
+            "testcase": found.testcase,
+            # The converter places no node: the editor lays out the graphs.
+            "layout": {"format": found.testcase["format"], "graphs": {}, "functions": {}},
+            "code": code,
+            "problems": _problems(flow.check(found.testcase, code)),
+            "notes": [dataclasses.asdict(note) for note in found.notes],
+        }
 
     def _save(self, params: _Json) -> _Json:
         kept = self._case

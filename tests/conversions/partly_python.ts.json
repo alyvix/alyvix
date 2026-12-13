@@ -1,0 +1,683 @@
+{
+  "testcase": {
+    "format": 1,
+    "settings": {
+      "browser": {
+        "engine": "chromium",
+        "viewport": {
+          "width": 1280,
+          "height": 800
+        },
+        "device_scale_factor": 1,
+        "locale": "en-US"
+      },
+      "screenshots": {
+        "on_success": false,
+        "on_failure": true,
+        "definition": true
+      },
+      "artifacts": {
+        "video": "on_failure",
+        "network_log": "on_failure",
+        "diagnostic_trace": "off"
+      },
+      "measures": {
+        "default_detail": "basic",
+        "timing_source": "browser",
+        "declared_from_code": true
+      }
+    },
+    "parameters": [],
+    "variables": [
+      {
+        "name": "numbers",
+        "type": "list<string>"
+      },
+      {
+        "name": "open",
+        "type": "any"
+      },
+      {
+        "name": "last",
+        "type": "string"
+      },
+      {
+        "name": "response",
+        "type": "any"
+      }
+    ],
+    "graphs": {
+      "main": {
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "flow.start"
+          },
+          {
+            "id": "n2",
+            "type": "web.goto",
+            "inputs": {
+              "url": {
+                "value": "https://shop.example.com/"
+              }
+            }
+          },
+          {
+            "id": "n3",
+            "type": "code.python",
+            "config": {
+              "inputs": [],
+              "outputs": []
+            }
+          },
+          {
+            "id": "n4",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": "Orders"
+                }
+              }
+            }
+          },
+          {
+            "id": "n5",
+            "type": "web.expect_url",
+            "inputs": {
+              "url": {
+                "value": "**/orders"
+              }
+            }
+          },
+          {
+            "id": "n6",
+            "type": "web.get_texts",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "css",
+                  "value": "td.number"
+                }
+              }
+            }
+          },
+          {
+            "id": "n7",
+            "type": "data.set_variable",
+            "config": {
+              "variable": "numbers"
+            }
+          },
+          {
+            "id": "n8",
+            "type": "code.python",
+            "config": {
+              "inputs": [
+                {
+                  "id": "numbers",
+                  "type": "list<string>"
+                }
+              ],
+              "outputs": [
+                {
+                  "id": "open",
+                  "type": "any"
+                }
+              ]
+            },
+            "inputs": {
+              "numbers": {
+                "var": "numbers"
+              }
+            }
+          },
+          {
+            "id": "n9",
+            "type": "data.set_variable",
+            "config": {
+              "variable": "open"
+            }
+          },
+          {
+            "id": "n10",
+            "type": "code.python",
+            "config": {
+              "inputs": [
+                {
+                  "id": "open",
+                  "type": "any"
+                },
+                {
+                  "id": "numbers",
+                  "type": "list<string>"
+                }
+              ],
+              "outputs": []
+            },
+            "inputs": {
+              "open": {
+                "var": "open"
+              },
+              "numbers": {
+                "var": "numbers"
+              }
+            }
+          },
+          {
+            "id": "n11",
+            "type": "list.length",
+            "inputs": {
+              "list": {
+                "var": "numbers"
+              }
+            }
+          },
+          {
+            "id": "n12",
+            "type": "math.sub",
+            "inputs": {
+              "b": {
+                "value": 1
+              }
+            }
+          },
+          {
+            "id": "n13",
+            "type": "list.get",
+            "inputs": {
+              "list": {
+                "var": "numbers"
+              }
+            }
+          },
+          {
+            "id": "n14",
+            "type": "data.set_variable",
+            "config": {
+              "variable": "last"
+            }
+          },
+          {
+            "id": "n15",
+            "type": "code.python",
+            "config": {
+              "inputs": [
+                {
+                  "id": "last",
+                  "type": "string"
+                }
+              ],
+              "outputs": []
+            },
+            "inputs": {
+              "last": {
+                "var": "last"
+              }
+            }
+          },
+          {
+            "id": "n16",
+            "type": "code.python",
+            "config": {
+              "inputs": [],
+              "outputs": [
+                {
+                  "id": "response",
+                  "type": "any"
+                }
+              ]
+            }
+          },
+          {
+            "id": "n17",
+            "type": "data.set_variable",
+            "config": {
+              "variable": "response"
+            }
+          },
+          {
+            "id": "n18",
+            "type": "code.python",
+            "config": {
+              "inputs": [
+                {
+                  "id": "response",
+                  "type": "any"
+                }
+              ],
+              "outputs": []
+            },
+            "inputs": {
+              "response": {
+                "var": "response"
+              }
+            }
+          },
+          {
+            "id": "n19",
+            "type": "web.assert_text",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "status"
+                }
+              },
+              "match": {
+                "value": "equals"
+              },
+              "expected": {
+                "value": "Up to date"
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "kind": "exec",
+            "from": [
+              "n1",
+              "then"
+            ],
+            "to": [
+              "n2",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n2",
+              "then"
+            ],
+            "to": [
+              "n3",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n3",
+              "then"
+            ],
+            "to": [
+              "n4",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n4",
+              "then"
+            ],
+            "to": [
+              "n5",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n5",
+              "then"
+            ],
+            "to": [
+              "n6",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n6",
+              "then"
+            ],
+            "to": [
+              "n7",
+              "in"
+            ]
+          },
+          {
+            "kind": "data",
+            "from": [
+              "n6",
+              "texts"
+            ],
+            "to": [
+              "n7",
+              "value"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n7",
+              "then"
+            ],
+            "to": [
+              "n8",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n8",
+              "then"
+            ],
+            "to": [
+              "n9",
+              "in"
+            ]
+          },
+          {
+            "kind": "data",
+            "from": [
+              "n8",
+              "open"
+            ],
+            "to": [
+              "n9",
+              "value"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n9",
+              "then"
+            ],
+            "to": [
+              "n10",
+              "in"
+            ]
+          },
+          {
+            "kind": "data",
+            "from": [
+              "n11",
+              "length"
+            ],
+            "to": [
+              "n12",
+              "a"
+            ]
+          },
+          {
+            "kind": "data",
+            "from": [
+              "n12",
+              "result"
+            ],
+            "to": [
+              "n13",
+              "index"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n10",
+              "then"
+            ],
+            "to": [
+              "n14",
+              "in"
+            ]
+          },
+          {
+            "kind": "data",
+            "from": [
+              "n13",
+              "item"
+            ],
+            "to": [
+              "n14",
+              "value"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n14",
+              "then"
+            ],
+            "to": [
+              "n15",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n15",
+              "then"
+            ],
+            "to": [
+              "n16",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n16",
+              "then"
+            ],
+            "to": [
+              "n17",
+              "in"
+            ]
+          },
+          {
+            "kind": "data",
+            "from": [
+              "n16",
+              "response"
+            ],
+            "to": [
+              "n17",
+              "value"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n17",
+              "then"
+            ],
+            "to": [
+              "n18",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n18",
+              "then"
+            ],
+            "to": [
+              "n19",
+              "in"
+            ]
+          }
+        ],
+        "groups": [
+          {
+            "id": "g1",
+            "name": "orders of every user",
+            "nodes": [
+              "n2",
+              "n3",
+              "n4",
+              "n5",
+              "n6",
+              "n7",
+              "n8",
+              "n9",
+              "n10",
+              "n11",
+              "n12",
+              "n13",
+              "n14",
+              "n15",
+              "n16",
+              "n17",
+              "n18",
+              "n19"
+            ]
+          }
+        ]
+      },
+      "fail": {
+        "nodes": [
+          {
+            "id": "f1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      },
+      "exit": {
+        "nodes": [
+          {
+            "id": "e1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "functions": {}
+  },
+  "code": {
+    "code/n10.py": [
+      "from alyvix import node",
+      "",
+      "",
+      "@node",
+      "def kept_code(ctx, open, numbers: list[str]):",
+      "    print = lambda *values, sep=\" \", **_: ctx.log(sep.join(map(str, values)))",
+      "    print(f'{len(numbers)} orders, {open} open')",
+      ""
+    ],
+    "code/n15.py": [
+      "from alyvix import node, web",
+      "",
+      "",
+      "@node",
+      "def kept_code(ctx, last: str):",
+      "    print = lambda *values, sep=\" \", **_: ctx.log(sep.join(map(str, values)))",
+      "    page = web.raw_page()",
+      "    page.get_by_role('link', name=last).click()",
+      "    try:",
+      "        page.get_by_role('button', name='Track').click(timeout=3000)",
+      "    except Exception as error:",
+      "        print('no tracking for', last)",
+      ""
+    ],
+    "code/n16.py": [
+      "from typing import Any",
+      "from alyvix import node",
+      "",
+      "",
+      "# Lines 29 to 32 of the script, as they were:",
+      "#",
+      "#     const [response] = await Promise.all([",
+      "#       page.waitForResponse('**/api/orders'),",
+      "#       page.getByRole('button', { name: 'Refresh' }).click(),",
+      "#     ]);",
+      "@node",
+      "def kept_code(ctx) -> {\"response\": Any}:",
+      "    ctx.log('Lines 29 to 32 of the script were not converted: write them in Python in this node.')",
+      "    raise NotImplementedError",
+      ""
+    ],
+    "code/n18.py": [
+      "from alyvix import node",
+      "",
+      "",
+      "@node",
+      "def kept_code(ctx, response):",
+      "    assert response.ok()",
+      ""
+    ],
+    "code/n3.py": [
+      "from alyvix import node",
+      "",
+      "",
+      "# Line 17 of the script, as it was:",
+      "#",
+      "#     await signIn(page, users[0]);",
+      "@node",
+      "def kept_code(ctx):",
+      "    ctx.log('Line 17 of the script was not converted: write it in Python in this node.')",
+      "    raise NotImplementedError",
+      ""
+    ],
+    "code/n8.py": [
+      "from typing import Any",
+      "from alyvix import node",
+      "",
+      "",
+      "# Line 20 of the script, as it was:",
+      "#",
+      "#     const open = numbers.filter((number) => number.startsWith('A-')).length;",
+      "@node",
+      "def kept_code(ctx, numbers: list[str]) -> {\"open\": Any}:",
+      "    ctx.log('Line 20 of the script was not converted: write it in Python in this node.')",
+      "    raise NotImplementedError",
+      ""
+    ]
+  },
+  "notes": [
+    {
+      "kind": "attention",
+      "line": 8,
+      "message": "Line 8 of the script was not converted, so the code that uses users does not have it. Write it in Python in the nodes that need it.",
+      "node": null
+    },
+    {
+      "kind": "attention",
+      "line": 17,
+      "message": "Line 17 of the script was not converted: the node fails until its code is written in Python. The lines are a comment in the node.",
+      "node": "n3"
+    },
+    {
+      "kind": "attention",
+      "line": 20,
+      "message": "Line 20 of the script was not converted: the node fails until its code is written in Python. The lines are a comment in the node. The code must give the variable open.",
+      "node": "n8"
+    },
+    {
+      "kind": "code",
+      "line": 21,
+      "message": "Line 21 of the script has no node: written again in Python as code. Check that the code does the same.",
+      "node": "n10"
+    },
+    {
+      "kind": "code",
+      "line": 23,
+      "message": "Lines 23 to 28 of the script have no node: written again in Python as code. Check that the code does the same.",
+      "node": "n15"
+    },
+    {
+      "kind": "attention",
+      "line": 29,
+      "message": "Lines 29 to 32 of the script were not converted: the node fails until its code is written in Python. The lines are a comment in the node. The code must give the variable response.",
+      "node": "n16"
+    },
+    {
+      "kind": "code",
+      "line": 33,
+      "message": "Line 33 of the script has no node: written again in Python as code. Check that the code does the same.",
+      "node": "n18"
+    }
+  ]
+}

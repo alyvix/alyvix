@@ -7,28 +7,17 @@ code 0 when the test case was written, 2 when the script cannot be used or the f
 written. The script is read, never run."""
 
 import argparse
+import dataclasses
+import json
 import sys
 from pathlib import Path
 from typing import Any, Final
 
 from alyvix import testcase
 from alyvix.cli.options import add_verbose
-from alyvix.convert import python, typescript
 from alyvix.convert.python import Conversion, ConversionError
+from alyvix.convert.script import convert_file
 
-# A script a person wrote is far smaller; a larger file is something else.
-_MAX_BYTES: Final = 2 * 1024 * 1024
-# The endings of a TypeScript or JavaScript file, and whether it may have the tags of JSX.
-_SCRIPT_ENDINGS: Final = {
-    ".ts": False,
-    ".mts": False,
-    ".cts": False,
-    ".js": False,
-    ".mjs": False,
-    ".cjs": False,
-    ".tsx": True,
-    ".jsx": True,
-}
 _KINDS: Final = {
     "code": "kept as code",
     "attention": "look at this",
@@ -62,31 +51,16 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
         "next to the script.",
     )
     parser.add_argument(
+        "--report",
+        type=Path,
+        metavar="FILE",
+        help="Also write the notes of the conversion into this JSON file.",
+    )
+    parser.add_argument(
         "--force", action="store_true", help="Write over a file that is already there."
     )
     add_verbose(parser)
     parser.set_defaults(handler=_convert)
-
-
-def _source(path: Path) -> str | None:
-    """The text of the script; None, after a message for the user, when it cannot be used."""
-    try:
-        with path.open("rb") as file:
-            data = file.read(_MAX_BYTES + 1)
-    except FileNotFoundError:
-        print("The script does not exist.", file=sys.stderr)
-        return None
-    except OSError:
-        print("The script could not be read.", file=sys.stderr)
-        return None
-    if len(data) > _MAX_BYTES:
-        print("The script is larger than 2 MiB: it is not converted.", file=sys.stderr)
-        return None
-    try:
-        return data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        print("The script is not a text in UTF-8: save it as UTF-8 and try again.", file=sys.stderr)
-        return None
 
 
 def write(found: Conversion, path: Path) -> None:
@@ -97,25 +71,35 @@ def write(found: Conversion, path: Path) -> None:
     testcase.save(case, path)
 
 
+def _report(found: Conversion, script: str) -> dict[str, Any]:
+    """The notes of a conversion as one JSON object, for a program that reads them."""
+    return {
+        "script": script,
+        "counts": {kind: sum(1 for note in found.notes if note.kind == kind) for kind in _KINDS},
+        "notes": [dataclasses.asdict(note) for note in found.notes],
+    }
+
+
 def _convert(arguments: argparse.Namespace) -> int:
     script: Path = arguments.script
     output: Path = arguments.output or script.with_suffix(".alyvix")
-    if output.exists() and not arguments.force:
-        print(
-            f"The file {output.name} is already there. Give another name with --output, or "
-            "write over it with --force.",
-            file=sys.stderr,
-        )
-        return 2
-    source = _source(script)
-    if source is None:
-        return 2
+    notes: Path | None = arguments.report
+    for path, option in ((output, "--output"), (notes, "--report")):
+        if path is not None and path.exists() and not arguments.force:
+            print(
+                f"The file {path.name} is already there. Give another name with {option}, or "
+                "write over it with --force.",
+                file=sys.stderr,
+            )
+            return 2
     try:
-        tags = _SCRIPT_ENDINGS.get(script.suffix.lower())
-        if tags is None:
-            found = python.convert(source)
-        else:
-            found = typescript.convert(source, tsx=tags)
+        found = convert_file(script)
+    except FileNotFoundError:
+        print("The script does not exist.", file=sys.stderr)
+        return 2
+    except OSError:
+        print("The script could not be read.", file=sys.stderr)
+        return 2
     except ConversionError as error:
         print(str(error), file=sys.stderr)
         return 2
@@ -124,6 +108,14 @@ def _convert(arguments: argparse.Namespace) -> int:
     except OSError:
         print(f"The file {output.name} could not be written.", file=sys.stderr)
         return 2
+    if notes is not None:
+        try:
+            notes.write_text(
+                json.dumps(_report(found, script.name), indent=2) + "\n", encoding="utf-8"
+            )
+        except OSError:
+            print(f"The file {notes.name} could not be written.", file=sys.stderr)
+            return 2
     nodes = found.testcase["graphs"]["main"]["nodes"]
     kept = sum(1 for node in nodes if node["type"] == "code.python")
     print(f"Wrote {output.name}: {len(nodes) - 1} nodes, {kept} of them hold code of the script.")

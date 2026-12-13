@@ -91,6 +91,10 @@ _NODE_FUNCTION: Final = "kept_code"
 STEP: Final = "<step>"
 USE: Final = "<use>"
 EXIT: Final = "<exit>"
+TOO_DEEP: Final = (
+    "The script is nested too deeply to be read: brackets or blocks are inside each other "
+    "hundreds of times. Choose the script as it was written, not a packed one."
+)
 
 
 class ConversionError(Exception):
@@ -129,7 +133,15 @@ class _Symbol:
     """What a name of the script stands for."""
 
     kind: Literal[
-        "playwright", "browser", "context", "page", "locator", "popup", "variable", "object"
+        "playwright",
+        "browser",
+        "context",
+        "page",
+        "locator",
+        "popup",
+        "download",
+        "variable",
+        "object",
     ]
     # A locator: its page, its steps (parent first), and the expression that made it.
     page: str = ""
@@ -181,23 +193,27 @@ class _Sync(ast.NodeTransformer):
 def convert(source: str) -> Conversion:
     """Convert the text of a Python script or of a pytest file of the browser library."""
     try:
-        tree = ast.parse(source)
-    except SyntaxError as error:
-        raise ConversionError(
-            f"Line {error.lineno} of the script is not valid Python: {error.msg}. "
-            "Correct the script and convert it again."
-        ) from None
-    asynchronous = any(isinstance(node, ast.Await) for node in ast.walk(tree))
-    _Sync().visit(tree)
-    script = Script(ast.fix_missing_locations(tree))
-    if asynchronous:
-        script.note(
-            "info",
-            0,
-            "The script waited for each call with 'await'. A test case runs one step after "
-            "the other, so the code that is kept calls the same functions without it.",
-        )
-    return script.convert()
+        try:
+            tree = ast.parse(source)
+        except SyntaxError as error:
+            raise ConversionError(
+                f"Line {error.lineno} of the script is not valid Python: {error.msg}. "
+                "Correct the script and convert it again."
+            ) from None
+        asynchronous = any(isinstance(node, ast.Await) for node in ast.walk(tree))
+        _Sync().visit(tree)
+        script = Script(ast.fix_missing_locations(tree))
+        if asynchronous:
+            script.note(
+                "info",
+                0,
+                "The script waited for each call with 'await'. A test case runs one step after "
+                "the other, so the code that is kept calls the same functions without it.",
+            )
+        return script.convert()
+    except RecursionError:
+        # Thousands of operators in a row: Python may parse them, but not walk the tree.
+        raise ConversionError(TOO_DEEP) from None
 
 
 def _is_main_guard(statement: ast.stmt) -> bool:
@@ -333,6 +349,8 @@ class Script:
         tests = [f for name, f in self._functions.items() if name.startswith("test_")]
         entry = [] if tests else self._entry()
         self._module_level(entry)
+        if tests:
+            self._fixture_settings()
         self._body(entry)
         for index, test in enumerate(tests):
             self._test(test, first=index == 0)
@@ -375,25 +393,102 @@ class Script:
 
     def _module_level(self, entry: list[ast.stmt]) -> None:
         """The constants of the module become variables with a default; the rest of what the
-        module defines is given to the code nodes that use it."""
+        module defines is given to the code nodes that use it. What the module does besides
+        is not in the test case, and the notes say so."""
         for statement in self._tree.body:
-            if any(statement is driving for driving in entry):
+            if any(statement is driving for driving in entry) or self._starts(statement):
                 continue
             if isinstance(statement, (ast.FunctionDef, ast.ClassDef)):
                 self._globals[statement.name] = statement
-            elif isinstance(statement, ast.Assign) and not _starts_library(statement.value):
-                names = _stored(statement.targets)
-                target = statement.targets[0]
-                value = self._constant(statement.value)
-                kind = _literal_type(value)
-                if isinstance(target, ast.Name) and len(statement.targets) == 1 and kind != "any":
-                    self._draft.variables.append(
-                        {"name": target.id, "type": kind, "default": value}
-                    )
-                    self._symbols[target.id] = _Symbol("variable")
-                    self._constants[target.id] = statement
-                else:
-                    self._globals.update(dict.fromkeys(names, statement))
+            elif isinstance(statement, ast.Assign):
+                self._module_value(statement, statement.targets, statement.value)
+            elif isinstance(statement, ast.AnnAssign) and statement.value is not None:
+                self._module_value(statement, [statement.target], statement.value)
+            else:
+                where = "is outside the steps that drive the browser"
+                if _is_foreign(statement):
+                    where = "was not converted"
+                self.note(
+                    "attention",
+                    statement.lineno,
+                    f"Line {statement.lineno} of the script {where}: the test case does not do it.",
+                )
+
+    def _module_value(self, statement: ast.stmt, targets: list[ast.expr], value: ast.expr) -> None:
+        """`NAME = value` at the top of the module: a variable with a default when the value
+        is written in the script, else a definition for the code nodes that use it."""
+        names = _stored(targets)
+        target = targets[0]
+        single = target.id if len(targets) == 1 and isinstance(target, ast.Name) else None
+        written = self._constant(value)
+        kind = _literal_type(written)
+        if single is not None and kind != "any":
+            self._draft.variables.append({"name": single, "type": kind, "default": written})
+            self._symbols[single] = _Symbol("variable")
+            self._constants[single] = statement
+        elif (
+            single is not None
+            and "os" in {name.id for name in _loaded([value])}
+            and self._converts(statement)
+        ):
+            # `SITE = os.getenv("SITE", ...)`: a parameter, given to a variable before the steps.
+            pass
+        else:
+            self._globals.update(dict.fromkeys(names, statement))
+        if _is_foreign(statement):
+            self.note(
+                "attention",
+                statement.lineno,
+                f"Line {statement.lineno} of the script was not converted, so the code that "
+                f"uses {', '.join(names)} does not have it. Write it in Python in the nodes "
+                "that need it.",
+            )
+
+    def _fixture_settings(self) -> None:
+        """The fixture `browser_context_args` of a pytest file gives the browser context of
+        every test its options: they are settings of the browser of the test case."""
+        fixture = self._functions.get("browser_context_args")
+        if fixture is None:
+            return
+        match fixture.body:
+            case [ast.Return(value=ast.Dict(keys=keys, values=values)) as returned]:
+                pass
+            case _:
+                self._not_converted(fixture, "The fixture 'browser_context_args'")
+                return
+        own = {argument.arg for argument in fixture.args.args}
+        options: list[ast.keyword] = []
+        for key, value in zip(keys, values, strict=True):
+            if key is None and isinstance(value, ast.Name) and value.id in own:
+                # `**browser_context_args`: the options that the plug-in has by itself.
+                continue
+            name = None if key is None else ast.unparse(key)
+            if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                name = key.value
+            options.append(ast.keyword(arg=name, value=value))
+        call = ast.Call(func=ast.Name(id=USE, ctx=ast.Load()), args=[], keywords=options)
+        self._context_settings(ast.copy_location(call, returned))
+
+    def _starts(self, statement: ast.stmt) -> bool:
+        """True for a statement of the module that only brings what the script needs or
+        starts its steps: an import, a text, `with sync_playwright()`, `main()`,
+        `asyncio.run(main())`, `if __name__ == "__main__":`."""
+        match statement:
+            case ast.Import() | ast.ImportFrom() | ast.Pass() | ast.Expr(value=ast.Constant()):
+                return True
+            case ast.With(items=items):
+                return any(_starts_library(item.context_expr) for item in items)
+            case ast.Assign(value=value):
+                return _starts_library(value)
+            case ast.Expr(
+                value=ast.Call(func=ast.Name(id=name))
+                | ast.Call(
+                    func=ast.Attribute(value=ast.Name(id="asyncio"), attr="run"),
+                    args=[ast.Call(func=ast.Name(id=name))],
+                )
+            ):
+                return name in self._functions
+        return _is_main_guard(statement)
 
     @staticmethod
     def _constant(expression: ast.expr) -> object:
@@ -551,6 +646,11 @@ class Script:
                     self._symbols[name] = _Symbol("page")
                     self._open.append(name)
                     return
+                if self._kind(info) == "download":
+                    # The node that downloads keeps the file: the object of the library is not
+                    # in the test case, and code that uses it says so.
+                    self._symbols[name] = _Symbol("object")
+                    return
             case ast.Name(id=other) if self._kind(other) == "locator":
                 self._symbols[name] = self._symbols[other]
                 return
@@ -652,7 +752,7 @@ class Script:
         elif waited == "expect_download" and self._kind(owner) == "page":
             self._download(body)
             if info is not None:
-                self._symbols[info] = _Symbol("object")
+                self._symbols[info] = _Symbol("download")
         else:
             raise _Unmapped
 

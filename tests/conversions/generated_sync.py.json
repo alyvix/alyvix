@@ -1,0 +1,827 @@
+{
+  "testcase": {
+    "format": 1,
+    "settings": {
+      "browser": {
+        "engine": "chromium",
+        "viewport": {
+          "width": 1280,
+          "height": 800
+        },
+        "device_scale_factor": 1,
+        "locale": "en-US"
+      },
+      "screenshots": {
+        "on_success": false,
+        "on_failure": true,
+        "definition": true
+      },
+      "artifacts": {
+        "video": "on_failure",
+        "network_log": "on_failure",
+        "diagnostic_trace": "off"
+      },
+      "measures": {
+        "default_detail": "basic",
+        "timing_source": "browser",
+        "declared_from_code": true
+      }
+    },
+    "parameters": [],
+    "variables": [],
+    "graphs": {
+      "main": {
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "flow.start"
+          },
+          {
+            "id": "n2",
+            "type": "web.goto",
+            "inputs": {
+              "url": {
+                "value": "https://shop.example.com/"
+              }
+            }
+          },
+          {
+            "id": "n3",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": "Sign in"
+                }
+              }
+            }
+          },
+          {
+            "id": "n4",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "label",
+                  "name": "Email"
+                }
+              }
+            }
+          },
+          {
+            "id": "n5",
+            "type": "web.fill",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "label",
+                  "name": "Email"
+                }
+              },
+              "value": {
+                "value": "bob@example.com"
+              }
+            }
+          },
+          {
+            "id": "n6",
+            "type": "web.press",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "label",
+                  "name": "Email"
+                }
+              },
+              "key": {
+                "value": "Tab"
+              }
+            }
+          },
+          {
+            "id": "n7",
+            "type": "web.fill",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "label",
+                  "name": "Password"
+                }
+              },
+              "value": {
+                "value": "not-a-real-password"
+              }
+            }
+          },
+          {
+            "id": "n8",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "button",
+                  "name": "Sign in"
+                }
+              }
+            }
+          },
+          {
+            "id": "n9",
+            "type": "web.assert_visible",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "heading",
+                  "name": "Welcome, Bob"
+                }
+              }
+            }
+          },
+          {
+            "id": "n10",
+            "type": "web.fill",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "placeholder",
+                  "name": "Search"
+                }
+              },
+              "value": {
+                "value": "lamp"
+              }
+            }
+          },
+          {
+            "id": "n11",
+            "type": "web.press",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "placeholder",
+                  "name": "Search"
+                }
+              },
+              "key": {
+                "value": "Enter"
+              }
+            }
+          },
+          {
+            "id": "n12",
+            "type": "web.check",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "checkbox",
+                  "name": "In stock"
+                }
+              }
+            }
+          },
+          {
+            "id": "n13",
+            "type": "web.select",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "label",
+                  "name": "Sort by"
+                }
+              },
+              "values": {
+                "value": [
+                  "price"
+                ]
+              }
+            }
+          },
+          {
+            "id": "n14",
+            "type": "web.assert_text",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "test_id",
+                  "value": "results"
+                }
+              },
+              "expected": {
+                "value": "lamp"
+              }
+            }
+          },
+          {
+            "id": "n15",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "row",
+                  "name": "Desk lamp 24.90",
+                  "locator": {
+                    "strategy": "role",
+                    "role": "button"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "n16",
+            "type": "web.dblclick",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "css",
+                  "value": "#quantity"
+                }
+              }
+            }
+          },
+          {
+            "id": "n17",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "text",
+                  "name": "Add to cart"
+                }
+              },
+              "modifiers": {
+                "value": [
+                  "Shift"
+                ]
+              }
+            }
+          },
+          {
+            "id": "n18",
+            "type": "web.hover",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "title",
+                  "name": "Cart"
+                }
+              }
+            }
+          },
+          {
+            "id": "n19",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": "Shipping terms"
+                }
+              }
+            }
+          },
+          {
+            "id": "n20",
+            "type": "web.switch_page",
+            "inputs": {
+              "page_index": {
+                "value": 1
+              }
+            }
+          },
+          {
+            "id": "n21",
+            "type": "web.assert_text",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "css",
+                  "value": "h1"
+                }
+              },
+              "match": {
+                "value": "equals"
+              },
+              "expected": {
+                "value": "Shipping"
+              }
+            }
+          },
+          {
+            "id": "n22",
+            "type": "web.close_page"
+          },
+          {
+            "id": "n23",
+            "type": "web.download",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": "Invoice"
+                }
+              }
+            }
+          },
+          {
+            "id": "n24",
+            "type": "web.dialog",
+            "inputs": {
+              "action": {
+                "value": "dismiss"
+              }
+            }
+          },
+          {
+            "id": "n25",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "button",
+                  "name": "Empty cart"
+                }
+              }
+            }
+          },
+          {
+            "id": "n26",
+            "type": "web.uncheck",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "label",
+                  "name": "Newsletter"
+                }
+              }
+            }
+          },
+          {
+            "id": "n27",
+            "type": "web.assert_checked",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "label",
+                  "name": "Newsletter"
+                }
+              },
+              "checked": {
+                "value": false
+              }
+            }
+          },
+          {
+            "id": "n28",
+            "type": "web.upload_file",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "label",
+                  "name": "Photo"
+                }
+              },
+              "file": {
+                "value": "photo.png"
+              }
+            }
+          },
+          {
+            "id": "n29",
+            "type": "web.assert_state",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "label",
+                  "name": "Note"
+                }
+              },
+              "state": {
+                "value": "empty"
+              }
+            }
+          },
+          {
+            "id": "n30",
+            "type": "web.assert_value",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "label",
+                  "name": "Coupon"
+                }
+              },
+              "expected": {
+                "value": "SPRING"
+              }
+            }
+          },
+          {
+            "id": "n31",
+            "type": "web.assert_snapshot",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "navigation"
+                }
+              },
+              "expected": {
+                "value": "- link \"Home\""
+              }
+            }
+          },
+          {
+            "id": "n32",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": {
+                    "pattern": "^Log out",
+                    "flags": "i"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "kind": "exec",
+            "from": [
+              "n1",
+              "then"
+            ],
+            "to": [
+              "n2",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n2",
+              "then"
+            ],
+            "to": [
+              "n3",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n3",
+              "then"
+            ],
+            "to": [
+              "n4",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n4",
+              "then"
+            ],
+            "to": [
+              "n5",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n5",
+              "then"
+            ],
+            "to": [
+              "n6",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n6",
+              "then"
+            ],
+            "to": [
+              "n7",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n7",
+              "then"
+            ],
+            "to": [
+              "n8",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n8",
+              "then"
+            ],
+            "to": [
+              "n9",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n9",
+              "then"
+            ],
+            "to": [
+              "n10",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n10",
+              "then"
+            ],
+            "to": [
+              "n11",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n11",
+              "then"
+            ],
+            "to": [
+              "n12",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n12",
+              "then"
+            ],
+            "to": [
+              "n13",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n13",
+              "then"
+            ],
+            "to": [
+              "n14",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n14",
+              "then"
+            ],
+            "to": [
+              "n15",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n15",
+              "then"
+            ],
+            "to": [
+              "n16",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n16",
+              "then"
+            ],
+            "to": [
+              "n17",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n17",
+              "then"
+            ],
+            "to": [
+              "n18",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n18",
+              "then"
+            ],
+            "to": [
+              "n19",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n19",
+              "then"
+            ],
+            "to": [
+              "n20",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n20",
+              "then"
+            ],
+            "to": [
+              "n21",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n21",
+              "then"
+            ],
+            "to": [
+              "n22",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n22",
+              "then"
+            ],
+            "to": [
+              "n23",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n23",
+              "then"
+            ],
+            "to": [
+              "n24",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n24",
+              "then"
+            ],
+            "to": [
+              "n25",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n25",
+              "then"
+            ],
+            "to": [
+              "n26",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n26",
+              "then"
+            ],
+            "to": [
+              "n27",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n27",
+              "then"
+            ],
+            "to": [
+              "n28",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n28",
+              "then"
+            ],
+            "to": [
+              "n29",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n29",
+              "then"
+            ],
+            "to": [
+              "n30",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n30",
+              "then"
+            ],
+            "to": [
+              "n31",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n31",
+              "then"
+            ],
+            "to": [
+              "n32",
+              "in"
+            ]
+          }
+        ]
+      },
+      "fail": {
+        "nodes": [
+          {
+            "id": "f1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      },
+      "exit": {
+        "nodes": [
+          {
+            "id": "e1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "functions": {}
+  },
+  "code": {},
+  "notes": []
+}

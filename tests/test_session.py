@@ -24,6 +24,7 @@ from specs import FIXTURES, load_json, validator_for
 
 from alyvix import __version__, flow, report, testcase, web
 from alyvix._native import Archive, Picture
+from alyvix.convert.script import convert_file
 from alyvix.session import Run, RunOptions, Server, new_run_id, protocol
 from alyvix.session import server as session_server
 
@@ -492,6 +493,73 @@ def test_save_without_a_loaded_test_case_makes_a_new_file(host: Host, tmp_path: 
             "code": {},
         },
     ) == (-32000, "file_not_found", "The folder of the file does not exist.")
+
+
+def test_convert_gives_a_script_as_a_new_test_case_and_changes_nothing(
+    host: Host, tmp_path: Path
+) -> None:
+    script = tmp_path / "orders.py"
+    script.write_text(
+        "from playwright.sync_api import sync_playwright\n"
+        "\n"
+        "with sync_playwright() as p:\n"
+        "    browser = p.chromium.launch()\n"
+        "    page = browser.new_page()\n"
+        "    page.goto('https://example.com/')\n"
+        "    rows = [row.inner_text() for row in page.locator('tr').all()]\n",
+        encoding="utf-8",
+    )
+    host.initialize()
+    loaded = host.call("load", {"path": str(ARCHIVES / "portal_login.alyvix")})
+    result = host.call("convert", {"path": str(script)})
+    found = convert_file(script)
+    assert result == {
+        "testcase": found.testcase,
+        "layout": {"format": 1, "graphs": {}, "functions": {}},
+        "code": dict(found.code),
+        "problems": [],
+        "notes": [
+            {
+                "kind": "code",
+                "line": 7,
+                "message": "Line 7 of the script has no node: kept as code.",
+                "node": "n3",
+            }
+        ],
+    }
+    # Nothing is written, and the loaded test case is still the one that save and run use.
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["orders.py"]
+    assert host.call("validate")["problems"] == loaded["problems"]
+    # The host saves the converted test case as one it made from nothing.
+    path = tmp_path / "orders.alyvix"
+    file = {key: result[key] for key in ("testcase", "layout", "code")}
+    host.call("save", {"path": str(path), **file, "fresh": True})
+    assert testcase.load(path).code == result["code"]
+
+
+def test_convert_refuses_a_script_it_cannot_use(host: Host, tmp_path: Path) -> None:
+    host.initialize()
+    assert host.refused("convert", {"path": str(tmp_path / "missing.py")}) == (
+        -32000,
+        "file_not_found",
+        "The file does not exist.",
+    )
+    assert host.refused("convert", {"path": str(tmp_path)}) == (
+        -32000,
+        "file_not_readable",
+        "The file could not be read.",
+    )
+    # The ending of the name says the language, as on the command line.
+    script = tmp_path / "notes.mjs"
+    script.write_text("console.log('hello');\n", encoding="utf-8")
+    code, name, message = host.refused("convert", {"path": str(script)})
+    assert (code, name) == (-32000, "script_invalid")
+    assert message.startswith("The file does not look like a script of the browser library")
+    script.write_bytes(b"\xff\xfe not text")
+    assert host.refused("convert", {"path": str(script)})[1:] == (
+        "script_invalid",
+        "The script is not a text in UTF-8: save it as UTF-8 and try again.",
+    )
 
 
 def test_the_list_of_packages_goes_with_load_save_and_validate(host: Host, tmp_path: Path) -> None:

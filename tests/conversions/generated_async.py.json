@@ -1,0 +1,328 @@
+{
+  "testcase": {
+    "format": 1,
+    "settings": {
+      "browser": {
+        "engine": "firefox",
+        "viewport": {
+          "width": 1280,
+          "height": 720
+        },
+        "device_scale_factor": 1,
+        "locale": "de-DE"
+      },
+      "screenshots": {
+        "on_success": false,
+        "on_failure": true,
+        "definition": true
+      },
+      "artifacts": {
+        "video": "on_failure",
+        "network_log": "on_failure",
+        "diagnostic_trace": "off"
+      },
+      "measures": {
+        "default_detail": "basic",
+        "timing_source": "browser",
+        "declared_from_code": true
+      }
+    },
+    "parameters": [],
+    "variables": [],
+    "graphs": {
+      "main": {
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "flow.start"
+          },
+          {
+            "id": "n2",
+            "type": "web.goto",
+            "inputs": {
+              "url": {
+                "value": "https://shop.example.com/"
+              }
+            }
+          },
+          {
+            "id": "n3",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": "Help"
+                }
+              }
+            }
+          },
+          {
+            "id": "n4",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": "Chat with us"
+                }
+              }
+            }
+          },
+          {
+            "id": "n5",
+            "type": "web.switch_page",
+            "inputs": {
+              "page_index": {
+                "value": 1
+              }
+            }
+          },
+          {
+            "id": "n6",
+            "type": "web.fill",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "placeholder",
+                  "name": "Message"
+                }
+              },
+              "value": {
+                "value": "hello"
+              }
+            }
+          },
+          {
+            "id": "n7",
+            "type": "web.press",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "placeholder",
+                  "name": "Message"
+                }
+              },
+              "key": {
+                "value": "Enter"
+              }
+            }
+          },
+          {
+            "id": "n8",
+            "type": "web.assert_visible",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "text",
+                  "name": "We will answer soon"
+                }
+              }
+            }
+          },
+          {
+            "id": "n9",
+            "type": "web.close_page"
+          },
+          {
+            "id": "n10",
+            "type": "web.assert_text",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "heading"
+                }
+              },
+              "match": {
+                "value": "pattern"
+              },
+              "expected": {
+                "value": "Help"
+              }
+            }
+          },
+          {
+            "id": "n11",
+            "type": "web.download",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": "Manual (PDF)"
+                }
+              }
+            }
+          },
+          {
+            "id": "n12",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": "Home"
+                }
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "kind": "exec",
+            "from": [
+              "n1",
+              "then"
+            ],
+            "to": [
+              "n2",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n2",
+              "then"
+            ],
+            "to": [
+              "n3",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n3",
+              "then"
+            ],
+            "to": [
+              "n4",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n4",
+              "then"
+            ],
+            "to": [
+              "n5",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n5",
+              "then"
+            ],
+            "to": [
+              "n6",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n6",
+              "then"
+            ],
+            "to": [
+              "n7",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n7",
+              "then"
+            ],
+            "to": [
+              "n8",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n8",
+              "then"
+            ],
+            "to": [
+              "n9",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n9",
+              "then"
+            ],
+            "to": [
+              "n10",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n10",
+              "then"
+            ],
+            "to": [
+              "n11",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n11",
+              "then"
+            ],
+            "to": [
+              "n12",
+              "in"
+            ]
+          }
+        ]
+      },
+      "fail": {
+        "nodes": [
+          {
+            "id": "f1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      },
+      "exit": {
+        "nodes": [
+          {
+            "id": "e1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "functions": {}
+  },
+  "code": {},
+  "notes": [
+    {
+      "kind": "info",
+      "line": 0,
+      "message": "The script waited for each call with 'await'. A test case runs one step after the other, so the code that is kept calls the same functions without it.",
+      "node": null
+    }
+  ]
+}

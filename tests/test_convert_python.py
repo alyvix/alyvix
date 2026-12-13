@@ -4,6 +4,7 @@
 """The converter of Python scripts of the browser library: what becomes nodes, what stays
 code, and a converted script that runs in a browser."""
 
+import json
 import textwrap
 from pathlib import Path
 from typing import Any
@@ -395,16 +396,71 @@ def test_code_that_uses_something_the_test_case_does_not_have_asks_for_attention
                     return
         """
     )
+    # The download node keeps the file: taking the object of the library is no step.
     assert types(found) == ["web.download", "code.python"]
     messages = [note.message for note in found.notes if note.kind == "attention"]
     assert messages == [
         "The option 'storage_state' of the browser context was not converted: set it in the "
         "settings of the test case, if the test needs it.",
-        "The code kept from line 10 has a 'return': it ends this code, not the test. Look at "
+        "The code kept from line 11 has a 'return': it ends this code, not the test. Look at "
         "it before the test case is used.",
-        "The code kept from line 10 uses 'download_info', which the test case does not have "
-        "at this point. Look at it before the test case is used.",
+        "The code kept from line 11 uses 'download', which the test case does not have at "
+        "this point. Look at it before the test case is used.",
     ]
+
+
+def test_the_fixture_of_the_browser_context_gives_the_settings_of_the_browser() -> None:
+    found = converted(
+        """
+        import pytest
+        from playwright.sync_api import Page
+
+        @pytest.fixture(scope="session")
+        def browser_context_args(browser_context_args, playwright):
+            return {**browser_context_args, "locale": "en-GB", "storage_state": "state.json"}
+
+        def test_home(page: Page) -> None:
+            page.goto("https://example.com/")
+        """
+    )
+    assert found.testcase["settings"]["browser"]["locale"] == "en-GB"
+    assert [(note.kind, note.line) for note in found.notes] == [("attention", 7)]
+    assert "'storage_state'" in found.notes[0].message
+
+
+def test_what_the_module_does_around_the_steps_is_a_parameter_or_a_note() -> None:
+    found = converted(
+        """
+        import logging
+        import os
+        from playwright.sync_api import sync_playwright
+
+        logging.basicConfig(level=logging.INFO)
+        SITE = os.getenv("SITE_URL", "https://example.com")
+
+        def main():
+            with sync_playwright() as p:
+                browser = p.chromium.launch()
+                page = browser.new_page()
+                page.goto(SITE + "/orders")
+
+        if __name__ == "__main__":
+            main()
+        print("done")
+        """
+    )
+    # A value of the machine is a parameter, given to the variable before the steps.
+    assert types(found) == ["data.set_variable", "web.goto"]
+    assert found.testcase["parameters"] == [
+        {"name": "site_url", "type": "string", "default": "https://example.com"}
+    ]
+    assert values(nodes(found)[1]) == {"url": {"expr": "${SITE}/orders"}}
+    left_out = "of the script is outside the steps that drive the browser"
+    assert [(note.kind, note.line) for note in found.notes] == [
+        ("attention", 6),
+        ("attention", 17),
+    ]
+    assert all(left_out in note.message for note in found.notes)
 
 
 @pytest.mark.parametrize(
@@ -412,6 +468,7 @@ def test_code_that_uses_something_the_test_case_does_not_have_asks_for_attention
     [
         ("print('hello')\n", "does not look like a script of the browser library"),
         ("def run(:\n", "Line 1 of the script is not valid Python"),
+        (in_function("total = 1" + " + 1" * 5000 + "\n"), "nested too deeply"),
     ],
 )
 def test_a_file_that_is_not_a_script_of_the_library_is_refused(script: str, said: str) -> None:
@@ -500,3 +557,34 @@ def test_the_command_writes_a_test_case_file_and_says_what_it_kept(
     (tmp_path / "notes.py").write_text("print('hello')\n", encoding="utf-8")
     assert main(["convert", str(tmp_path / "notes.py")]) == 2
     assert not (tmp_path / "notes.alyvix").exists()
+
+
+def test_the_command_writes_the_notes_as_a_report_for_a_program(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = tmp_path / "orders.py"
+    script.write_text(script_for("http://127.0.0.1:1"), encoding="utf-8")
+    report = tmp_path / "orders.json"
+    assert main(["convert", str(script), "--report", str(report)]) == 0
+    written = json.loads(report.read_text(encoding="utf-8"))
+    code = written["notes"][0]["node"]
+    assert written == {
+        "script": "orders.py",
+        "counts": {"code": 1, "attention": 0, "info": 0},
+        "notes": [
+            {
+                "kind": "code",
+                "line": 16,
+                "message": "Lines 16 to 18 of the script have no node: kept as code.",
+                "node": code,
+            }
+        ],
+    }
+    # The printed notes stay as they are.
+    assert "line 16 (kept as code)" in capsys.readouterr().out
+    # A report that is there is not written over without being asked, and nothing is written.
+    (tmp_path / "orders.alyvix").unlink()
+    assert main(["convert", str(script), "--report", str(report)]) == 2
+    assert "orders.json is already there" in capsys.readouterr().err
+    assert not (tmp_path / "orders.alyvix").exists()
+    assert main(["convert", str(script), "--report", str(report), "--force"]) == 0

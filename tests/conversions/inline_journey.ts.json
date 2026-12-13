@@ -1,0 +1,220 @@
+{
+  "testcase": {
+    "format": 1,
+    "settings": {
+      "browser": {
+        "engine": "chromium",
+        "viewport": {
+          "width": 1280,
+          "height": 800
+        },
+        "device_scale_factor": 1,
+        "locale": "en-US"
+      },
+      "screenshots": {
+        "on_success": false,
+        "on_failure": true,
+        "definition": true
+      },
+      "artifacts": {
+        "video": "on_failure",
+        "network_log": "on_failure",
+        "diagnostic_trace": "off"
+      },
+      "measures": {
+        "default_detail": "basic",
+        "timing_source": "browser",
+        "declared_from_code": true
+      }
+    },
+    "parameters": [],
+    "variables": [],
+    "graphs": {
+      "main": {
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "flow.start"
+          },
+          {
+            "id": "n2",
+            "type": "web.goto",
+            "inputs": {
+              "url": {
+                "value": "https://shop.example.com/"
+              }
+            }
+          },
+          {
+            "id": "n3",
+            "type": "web.fill",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "placeholder",
+                  "name": "Search"
+                }
+              },
+              "value": {
+                "value": "lamp"
+              }
+            }
+          },
+          {
+            "id": "n4",
+            "type": "web.press",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "placeholder",
+                  "name": "Search"
+                }
+              },
+              "key": {
+                "value": "Enter"
+              }
+            }
+          },
+          {
+            "id": "n5",
+            "type": "web.assert_visible",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "listitem",
+                  "nth": 0
+                }
+              }
+            }
+          },
+          {
+            "id": "n6",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": "Cart"
+                }
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "kind": "exec",
+            "from": [
+              "n1",
+              "then"
+            ],
+            "to": [
+              "n2",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n2",
+              "then"
+            ],
+            "to": [
+              "n3",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n3",
+              "then"
+            ],
+            "to": [
+              "n4",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n4",
+              "then"
+            ],
+            "to": [
+              "n5",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n5",
+              "then"
+            ],
+            "to": [
+              "n6",
+              "in"
+            ]
+          }
+        ],
+        "groups": [
+          {
+            "id": "g1",
+            "name": "Go to the home page",
+            "nodes": [
+              "n2"
+            ],
+            "measure": {
+              "enabled": true
+            }
+          },
+          {
+            "id": "g2",
+            "name": "Search a lamp",
+            "nodes": [
+              "n3",
+              "n4",
+              "n5"
+            ],
+            "measure": {
+              "enabled": true
+            }
+          },
+          {
+            "id": "g3",
+            "name": "Open the cart",
+            "nodes": [
+              "n6"
+            ],
+            "measure": {
+              "enabled": true
+            }
+          }
+        ]
+      },
+      "fail": {
+        "nodes": [
+          {
+            "id": "f1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      },
+      "exit": {
+        "nodes": [
+          {
+            "id": "e1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "functions": {}
+  },
+  "code": {},
+  "notes": []
+}

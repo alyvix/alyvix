@@ -1,0 +1,276 @@
+{
+  "testcase": {
+    "format": 1,
+    "settings": {
+      "browser": {
+        "engine": "webkit",
+        "viewport": {
+          "width": 1280,
+          "height": 800
+        },
+        "device_scale_factor": 1,
+        "locale": "fr-FR",
+        "timezone": "Europe/Paris"
+      },
+      "screenshots": {
+        "on_success": false,
+        "on_failure": true,
+        "definition": true
+      },
+      "artifacts": {
+        "video": "on_failure",
+        "network_log": "on_failure",
+        "diagnostic_trace": "off"
+      },
+      "measures": {
+        "default_detail": "basic",
+        "timing_source": "browser",
+        "declared_from_code": true
+      }
+    },
+    "parameters": [],
+    "variables": [],
+    "graphs": {
+      "main": {
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "flow.start"
+          },
+          {
+            "id": "n2",
+            "type": "web.goto",
+            "inputs": {
+              "url": {
+                "value": "https://shop.example.com/fr/"
+              }
+            },
+            "timeout_ms": 10000
+          },
+          {
+            "id": "n3",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "button",
+                  "name": "Accepter"
+                }
+              }
+            },
+            "timeout_ms": 10000
+          },
+          {
+            "id": "n4",
+            "type": "web.fill",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "placeholder",
+                  "name": "Rechercher"
+                }
+              },
+              "value": {
+                "value": "lampe"
+              }
+            },
+            "timeout_ms": 10000
+          },
+          {
+            "id": "n5",
+            "type": "web.press",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "placeholder",
+                  "name": "Rechercher"
+                }
+              },
+              "key": {
+                "value": "Enter"
+              }
+            },
+            "timeout_ms": 10000
+          },
+          {
+            "id": "n6",
+            "type": "web.assert_count",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "listitem"
+                }
+              },
+              "expected": {
+                "value": 3
+              }
+            },
+            "timeout_ms": 10000
+          },
+          {
+            "id": "n7",
+            "type": "web.assert_page",
+            "inputs": {
+              "property": {
+                "value": "url"
+              },
+              "expected": {
+                "value": "recherche"
+              },
+              "match": {
+                "value": "pattern"
+              }
+            },
+            "timeout_ms": 10000
+          },
+          {
+            "id": "n8",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": "Lampe de bureau"
+                }
+              }
+            },
+            "timeout_ms": 10000
+          },
+          {
+            "id": "n9",
+            "type": "web.assert_text",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "css",
+                  "value": ".price"
+                }
+              },
+              "match": {
+                "value": "equals"
+              },
+              "expected": {
+                "value": "24,90 €"
+              }
+            },
+            "timeout_ms": 10000
+          }
+        ],
+        "edges": [
+          {
+            "kind": "exec",
+            "from": [
+              "n1",
+              "then"
+            ],
+            "to": [
+              "n2",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n2",
+              "then"
+            ],
+            "to": [
+              "n3",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n3",
+              "then"
+            ],
+            "to": [
+              "n4",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n4",
+              "then"
+            ],
+            "to": [
+              "n5",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n5",
+              "then"
+            ],
+            "to": [
+              "n6",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n6",
+              "then"
+            ],
+            "to": [
+              "n7",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n7",
+              "then"
+            ],
+            "to": [
+              "n8",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n8",
+              "then"
+            ],
+            "to": [
+              "n9",
+              "in"
+            ]
+          }
+        ]
+      },
+      "fail": {
+        "nodes": [
+          {
+            "id": "f1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      },
+      "exit": {
+        "nodes": [
+          {
+            "id": "e1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "functions": {}
+  },
+  "code": {},
+  "notes": []
+}

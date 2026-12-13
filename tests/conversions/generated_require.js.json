@@ -1,0 +1,418 @@
+{
+  "testcase": {
+    "format": 1,
+    "settings": {
+      "browser": {
+        "engine": "chromium",
+        "viewport": {
+          "height": 720,
+          "width": 1280
+        },
+        "device_scale_factor": 1,
+        "locale": "en-US",
+        "color_scheme": "dark"
+      },
+      "screenshots": {
+        "on_success": false,
+        "on_failure": true,
+        "definition": true
+      },
+      "artifacts": {
+        "video": "on_failure",
+        "network_log": "on_failure",
+        "diagnostic_trace": "off"
+      },
+      "measures": {
+        "default_detail": "basic",
+        "timing_source": "browser",
+        "declared_from_code": true
+      }
+    },
+    "parameters": [],
+    "variables": [],
+    "graphs": {
+      "main": {
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "flow.start"
+          },
+          {
+            "id": "n2",
+            "type": "web.goto",
+            "inputs": {
+              "url": {
+                "value": "https://shop.example.com/"
+              }
+            }
+          },
+          {
+            "id": "n3",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": "Sign in"
+                }
+              }
+            }
+          },
+          {
+            "id": "n4",
+            "type": "web.fill",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "label",
+                  "name": "Email"
+                }
+              },
+              "value": {
+                "value": "bob@example.com"
+              }
+            }
+          },
+          {
+            "id": "n5",
+            "type": "web.press",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "label",
+                  "name": "Email"
+                }
+              },
+              "key": {
+                "value": "Tab"
+              }
+            }
+          },
+          {
+            "id": "n6",
+            "type": "web.fill",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "label",
+                  "name": "Password"
+                }
+              },
+              "value": {
+                "value": "not-a-real-password"
+              }
+            }
+          },
+          {
+            "id": "n7",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "button",
+                  "name": "Sign in"
+                }
+              }
+            }
+          },
+          {
+            "id": "n8",
+            "type": "web.check",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "checkbox",
+                  "name": "In stock"
+                }
+              }
+            }
+          },
+          {
+            "id": "n9",
+            "type": "web.select",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "label",
+                  "name": "Sort by"
+                }
+              },
+              "values": {
+                "value": [
+                  "price"
+                ]
+              }
+            }
+          },
+          {
+            "id": "n10",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": "Shipping terms"
+                }
+              }
+            }
+          },
+          {
+            "id": "n11",
+            "type": "web.switch_page",
+            "inputs": {
+              "page_index": {
+                "value": 1
+              }
+            }
+          },
+          {
+            "id": "n12",
+            "type": "web.close_page"
+          },
+          {
+            "id": "n13",
+            "type": "web.download",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": "Invoice"
+                }
+              }
+            }
+          },
+          {
+            "id": "n14",
+            "type": "web.dialog",
+            "inputs": {
+              "action": {
+                "value": "dismiss"
+              }
+            }
+          },
+          {
+            "id": "n15",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "button",
+                  "name": "Empty cart"
+                }
+              }
+            }
+          },
+          {
+            "id": "n16",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "text",
+                  "name": "Desk lamp"
+                }
+              },
+              "button": {
+                "value": "right"
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "kind": "exec",
+            "from": [
+              "n1",
+              "then"
+            ],
+            "to": [
+              "n2",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n2",
+              "then"
+            ],
+            "to": [
+              "n3",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n3",
+              "then"
+            ],
+            "to": [
+              "n4",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n4",
+              "then"
+            ],
+            "to": [
+              "n5",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n5",
+              "then"
+            ],
+            "to": [
+              "n6",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n6",
+              "then"
+            ],
+            "to": [
+              "n7",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n7",
+              "then"
+            ],
+            "to": [
+              "n8",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n8",
+              "then"
+            ],
+            "to": [
+              "n9",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n9",
+              "then"
+            ],
+            "to": [
+              "n10",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n10",
+              "then"
+            ],
+            "to": [
+              "n11",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n11",
+              "then"
+            ],
+            "to": [
+              "n12",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n12",
+              "then"
+            ],
+            "to": [
+              "n13",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n13",
+              "then"
+            ],
+            "to": [
+              "n14",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n14",
+              "then"
+            ],
+            "to": [
+              "n15",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n15",
+              "then"
+            ],
+            "to": [
+              "n16",
+              "in"
+            ]
+          }
+        ]
+      },
+      "fail": {
+        "nodes": [
+          {
+            "id": "f1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      },
+      "exit": {
+        "nodes": [
+          {
+            "id": "e1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "functions": {}
+  },
+  "code": {},
+  "notes": []
+}

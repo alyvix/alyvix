@@ -368,6 +368,60 @@
       "additionalProperties": false
     },
 
+    "params:convert": {
+      "description": "Converts a script of the browser library into a new test case. Nothing is written and the loaded test case does not change.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The script, a path of the machine that the host chose. The ending of its name says the language: .ts, .mts, .cts, .js, .mjs, .cjs, .tsx and .jsx are TypeScript or JavaScript, any other is Python.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["path"],
+      "additionalProperties": false
+    },
+    "result:convert": {
+      "description": "The test case as load gives one, without a file: no manifest, no screenshots, no requirements.",
+      "type": "object",
+      "properties": {
+        "testcase": { "$ref": "testcase.schema.json" },
+        "layout": {
+          "description": "Without positions: the editor lays out the graphs.",
+          "$ref": "layout.schema.json"
+        },
+        "code": { "$ref": "#/$defs/codeFiles" },
+        "problems": { "type": "array", "items": { "$ref": "#/$defs/problem" } },
+        "notes": {
+          "description": "What the user should know about the conversion, in the order the converter found it.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "description": "code: lines of the script kept as code; attention: something to look at before the test case is used; info: something the test case does in another way.",
+                "enum": ["code", "attention", "info"]
+              },
+              "line": {
+                "description": "The line of the script; 0 for the script as a whole.",
+                "type": "integer",
+                "minimum": 0
+              },
+              "message": { "type": "string", "minLength": 1 },
+              "node": {
+                "description": "The node of the test case that the note is about, or null.",
+                "anyOf": [{ "$ref": "common.schema.json#/$defs/identifier" }, { "type": "null" }]
+              }
+            },
+            "required": ["kind", "line", "message", "node"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["testcase", "layout", "code", "problems", "notes"],
+      "additionalProperties": false
+    },
+
     "params:save": {
       "type": "object",
       "properties": {

@@ -1,0 +1,206 @@
+{
+  "testcase": {
+    "format": 1,
+    "settings": {
+      "browser": {
+        "engine": "chromium",
+        "viewport": {
+          "width": 1280,
+          "height": 800
+        },
+        "device_scale_factor": 1,
+        "locale": "en-US"
+      },
+      "screenshots": {
+        "on_success": false,
+        "on_failure": true,
+        "definition": true
+      },
+      "artifacts": {
+        "video": "on_failure",
+        "network_log": "on_failure",
+        "diagnostic_trace": "off"
+      },
+      "measures": {
+        "default_detail": "basic",
+        "timing_source": "browser",
+        "declared_from_code": true
+      }
+    },
+    "parameters": [],
+    "variables": [
+      {
+        "name": "prices",
+        "type": "any"
+      }
+    ],
+    "graphs": {
+      "main": {
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "flow.start"
+          },
+          {
+            "id": "n2",
+            "type": "web.goto",
+            "inputs": {
+              "url": {
+                "value": "https://shop.example.com/cart"
+              }
+            }
+          },
+          {
+            "id": "n3",
+            "type": "code.python",
+            "config": {
+              "inputs": [],
+              "outputs": [
+                {
+                  "id": "prices",
+                  "type": "any"
+                }
+              ]
+            }
+          },
+          {
+            "id": "n4",
+            "type": "data.set_variable",
+            "config": {
+              "variable": "prices"
+            }
+          },
+          {
+            "id": "n5",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "button",
+                  "name": "Checkout"
+                }
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "kind": "exec",
+            "from": [
+              "n1",
+              "then"
+            ],
+            "to": [
+              "n2",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n2",
+              "then"
+            ],
+            "to": [
+              "n3",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n3",
+              "then"
+            ],
+            "to": [
+              "n4",
+              "in"
+            ]
+          },
+          {
+            "kind": "data",
+            "from": [
+              "n3",
+              "prices"
+            ],
+            "to": [
+              "n4",
+              "value"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n4",
+              "then"
+            ],
+            "to": [
+              "n5",
+              "in"
+            ]
+          }
+        ]
+      },
+      "fail": {
+        "nodes": [
+          {
+            "id": "f1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      },
+      "exit": {
+        "nodes": [
+          {
+            "id": "e1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "functions": {}
+  },
+  "code": {
+    "code/n3.py": [
+      "import json",
+      "from datetime import date",
+      "from playwright.sync_api import TimeoutError as PlaywrightTimeoutError",
+      "from playwright.sync_api import sync_playwright",
+      "from typing import Any",
+      "from alyvix import node, web",
+      "",
+      "",
+      "def total_of(prices):",
+      "    \"\"\"The sum of prices written as '12.50 EUR'.\"\"\"",
+      "    return sum((float(price.split()[0]) for price in prices))",
+      "",
+      "",
+      "@node",
+      "def kept_code(ctx) -> {\"prices\": Any}:",
+      "    print = lambda *values, sep=\" \", **_: ctx.log(sep.join(map(str, values)))",
+      "    page = web.raw_page()",
+      "    try:",
+      "        page.get_by_role('button', name='Accept cookies').click(timeout=2000)",
+      "    except PlaywrightTimeoutError:",
+      "        print('no cookie banner')",
+      "    prices = [cell.inner_text() for cell in page.locator('td.price').all()]",
+      "    total = total_of(prices)",
+      "    print(f'total {total:.2f}')",
+      "    with open(f'cart-{date.today()}.json', 'w') as file:",
+      "        json.dump({'prices': prices, 'total': total}, file)",
+      "    return {\"prices\": prices}",
+      ""
+    ]
+  },
+  "notes": [
+    {
+      "kind": "code",
+      "line": 20,
+      "message": "Lines 20 to 28 of the script have no node: kept as code.",
+      "node": "n3"
+    }
+  ]
+}

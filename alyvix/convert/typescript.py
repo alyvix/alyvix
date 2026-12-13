@@ -30,14 +30,22 @@ from typing import TYPE_CHECKING, Final, Literal
 from playwright import sync_api
 
 from alyvix._native import parse_script
-from alyvix.convert.python import EXIT, STEP, USE, Conversion, ConversionError, Script
+from alyvix.convert.python import (
+    EXIT,
+    STEP,
+    TOO_DEEP,
+    USE,
+    Conversion,
+    ConversionError,
+    Script,
+)
 
 if TYPE_CHECKING:
     # Only the type stub of the native module has this name.
     from alyvix._native import SyntaxNode
 
 _LIBRARIES: Final = frozenset(
-    {"playwright", "playwright-core", "@playwright/test", "@elastic/synthetics"}
+    {"playwright", "playwright-core", "playwright/test", "@playwright/test", "@elastic/synthetics"}
 )
 _ENGINES: Final = ("chromium", "firefox", "webkit")
 # What the test runners give a script, by the name the script imports it with.
@@ -1032,7 +1040,9 @@ class _Reader:
                 return ast.List(elts=items, ctx=ast.Load())
             case "object":
                 keys, values = self._members(node)
-                constants: list[ast.expr | None] = [ast.Constant(value=key) for key in keys]
+                constants: list[ast.expr | None] = [
+                    None if key is None else ast.Constant(value=key) for key in keys
+                ]
                 return ast.Dict(keys=constants, values=values)
             case "unary_expression":
                 operand = self._expression(node.need("argument"))
@@ -1135,14 +1145,19 @@ class _Reader:
         function = ast.Attribute(value=module, attr="compile", ctx=ast.Load())
         return ast.Call(func=function, args=arguments, keywords=[])
 
-    def _members(self, node: _Syntax) -> tuple[list[str], list[ast.expr]]:
-        """The names and the values of an object written in the script."""
-        keys: list[str] = []
+    def _members(self, node: _Syntax) -> tuple[list[str | None], list[ast.expr]]:
+        """The names and the values of an object written in the script. `...other` has no
+        name: Python writes it `**other`."""
+        keys: list[str | None] = []
         values: list[ast.expr] = []
         for member in node.parts:
             if member.kind == "shorthand_property_identifier":
                 keys.append(self._text(member))
                 values.append(self._expression(member))
+                continue
+            if member.kind == "spread_element" and len(member.parts) == 1:
+                keys.append(None)
+                values.append(self._expression(member.parts[0]))
                 continue
             key = member.get("key")
             if member.kind != "pair" or key is None:
@@ -1289,7 +1304,7 @@ class _Reader:
         if nodes and nodes[-1].kind == "object" and method not in _OBJECT_ARGUMENT:
             keys, values = self._members(nodes[-1])
             options = [
-                ast.keyword(arg=snake(key), value=value)
+                ast.keyword(arg=None if key is None else snake(key), value=value)
                 for key, value in zip(keys, values, strict=True)
             ]
             nodes = nodes[:-1]
@@ -1384,10 +1399,7 @@ class _Reader:
 def convert(source: str, *, tsx: bool = False) -> Conversion:
     """Convert the text of a TypeScript or JavaScript script of the browser library, of a file
     of its test runner, or of a journey of Elastic Synthetics. `tsx` reads the tags of JSX."""
-    deep = ConversionError(
-        "The script is nested too deeply to be read: brackets or blocks are inside each other "
-        "hundreds of times. Choose the script as it was written, not a packed one."
-    )
+    deep = ConversionError(TOO_DEEP)
     try:
         root = _syntax(parse_script(source, tsx))
     except (ValueError, RecursionError):

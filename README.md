@@ -630,12 +630,14 @@ flowchart LR
     RECORDER["perf.SpanRecorder"]
     WEB["web.WebSession"]
     REPORT["report: write, read"]
+    CONVERT["convert.script: convert_file"]
     HOST -->|"commands, on the standard input"| PROTOCOL
     PROTOCOL -->|"the body of each message"| SERVER
     SERVER -->|"answers and events"| PROTOCOL
     PROTOCOL -->|"messages, on the standard output"| HOST
     SERVER -->|"load, save"| TESTCASE
     SERVER -->|"validate"| CHECK
+    SERVER -->|"convert: a script as a new test case, nothing written"| CONVERT
     SERVER -->|"run: a thread calls Run.execute; stop, break: requests"| RUNNER
     RUNNER -->|"a test case with problems does not run"| CHECK
     RUNNER -->|"run, request_stop, request_break"| INTERPRETER
@@ -662,7 +664,9 @@ artifacts of that report come as new files of the session folder (`report.pictur
 takes a picture of the open page (`capture.screenshot`) or of a step of a report file
 (`capture.report`), proposes boxes on a picture
 (`vision.suggest`) and tries the components once before they are saved (`vision.test`,
-`alyvix/session/vision.py`).*
+`alyvix/session/vision.py`). `convert` gives a script of the browser library as a new test
+case with the notes of the conversion, as `alyvix convert` makes it; it writes no file and the
+test case that the session keeps stays the same.*
 
 ```mermaid
 stateDiagram-v2
@@ -1324,6 +1328,7 @@ sync_playwright() as playwright: ...`, also with `async` and `await`), or a pyte
 ```sh
 alyvix convert login.py                   # writes login.alyvix next to the script
 alyvix convert login.py -o portal.alyvix  # another name; --force writes over a file
+alyvix convert login.py --report notes.json   # also writes the notes for a program
 ```
 
 ```text
@@ -1375,6 +1380,8 @@ code, so a converted script is always a test case that can run.*
 | `print(...)` | `util.log` |
 | `page.wait_for_timeout(500)` | `flow.delay` |
 | Each `def test_...(page)` of a pytest file | A group with the name of the test; the browser is closed between two tests, as each test of the plug-in has a context of its own |
+| The fixture `browser_context_args` of a pytest file, returning `{"locale": ..., "viewport": ...}` | The settings of the browser of the test case |
+| `NAME = os.getenv(...)` at the top of the script | A parameter, given to the variable `NAME` before the first step |
 | Anything else: a helper function, `try`, a comprehension, an unusual call | A `code.python` node with the statements as they are |
 
 A code node that is kept gets the variables it reads as inputs and gives back the ones that
@@ -1382,10 +1389,37 @@ the script reads later; its page is `web.raw_page()`, the page of the run; the i
 the functions of the script that it uses are copied into its file; what it prints goes to the
 run log. The command lists each of these nodes with the lines of the script, and says when
 one needs a look: it uses something a test case does not have (a fixture, a download object),
-or has a `return`.
+or has a `return`. A line at the top of the script that is neither a definition nor a value
+(`print(...)`, `logging.basicConfig(...)` before or after the steps) is not in the test case,
+and the command says so.
+
+With `--report FILE` the command also writes the notes as one JSON object, for a program that
+reads them; the printed lines stay the same. A report file that is already there is refused,
+as for `--output`, and nothing is written; `--force` writes over it.
+
+```json
+{
+  "script": "login.py",
+  "counts": {"code": 1, "attention": 0, "info": 0},
+  "notes": [
+    {"kind": "code", "line": 16, "message": "Lines 16 to 18 of the script have no node: kept as code.", "node": "n9"}
+  ]
+}
+```
+
+`line` is 0 for a note about the script as a whole; `node` is the node of the test case that the
+note is about, or null.
 
 `alyvix.convert.python.convert(source)` gives the same result to a program: the document of
-the test case, the code files and the notes.
+the test case, the code files and the notes. `alyvix.convert.script.convert_file(path)` reads
+the file first, with the limits of the command (at most 2 MiB, text in UTF-8) and the language
+that the ending of its name says. A host of the session protocol gets the same result with the
+command `convert`, which writes no file (see `alyvix/spec/session-protocol.md`).
+
+The folder `tests/conversions/` holds scripts as people and the code generator of the library
+write them, each with the whole result that the converter must give; the docstring of
+`tests/test_convert_fixtures.py` says how to write the expected results again after a wanted
+change of the converter.
 
 ### Converting a TypeScript or JavaScript script
 
@@ -1434,7 +1468,7 @@ script.*
 | `page.evaluate(() => document.title)` | `web.evaluate` with the text of the function, which the page runs |
 | `test('name', async ({ page }) => {...})` | A group with the name of the test, after the names of its `describe`; the browser is closed between two tests |
 | `test.step('name', ...)`, `step('name', ...)` of a journey | A group with that name and its measure enabled |
-| `test.use({ viewport, locale })` | The settings of the browser of the test case |
+| `test.use({ viewport, locale })` | The settings of the browser of the test case; `...devices['iPhone 13']` is named in a note, to be set by hand |
 | `test.beforeEach`, `test.beforeAll`, `before` | At the start of each test, or of the first one |
 | `test.afterAll`, `after`, and `test.afterEach` of a file with one test | The Exit graph, which runs whatever happened |
 | `test.afterEach` of a file with several tests | At the end of each test; the command says that it does not run when the test fails |
@@ -1668,7 +1702,8 @@ alyvix/                    Python package
   packages.py              the extra Python packages of the code: their folder, install
   convert/                 python.py: a Python script of the browser library as a test case;
                            typescript.py: a TypeScript or JavaScript script, written again
-                           as the Python one;
+                           as the Python one; script.py: reading a script file and
+                           choosing its language;
                            mapping.py: which node does what a call of the library does;
                            draft.py: the test case while it is written
   testcase/                load and save test case files; migrations.py: older formats and nodes;
@@ -1723,6 +1758,7 @@ docs/                      browser-library-coverage.md: what of the browser libr
                            debugging.md: Python, Rust and C++ in one debugging session
 .vscode/launch.json        the debugging configurations of docs/debugging.md
 tests/                     Python tests
+  conversions/             scripts of the browser library with the result of their conversion
   installation/            the installation test: run.py, and the test case it runs (testcase.json,
                            logo.png, page.html)
 tools/golden/              the golden corpus of the vision: pages, screenshots, definitions and

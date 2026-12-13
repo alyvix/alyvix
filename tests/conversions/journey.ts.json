@@ -1,0 +1,414 @@
+{
+  "testcase": {
+    "format": 1,
+    "settings": {
+      "browser": {
+        "engine": "chromium",
+        "viewport": {
+          "width": 1280,
+          "height": 800
+        },
+        "device_scale_factor": 1,
+        "locale": "en-US"
+      },
+      "screenshots": {
+        "on_success": false,
+        "on_failure": true,
+        "definition": true
+      },
+      "artifacts": {
+        "video": "on_failure",
+        "network_log": "on_failure",
+        "diagnostic_trace": "off"
+      },
+      "measures": {
+        "default_detail": "basic",
+        "timing_source": "browser",
+        "declared_from_code": true
+      }
+    },
+    "parameters": [
+      {
+        "name": "url",
+        "type": "string"
+      },
+      {
+        "name": "user",
+        "type": "string"
+      },
+      {
+        "name": "password",
+        "type": "secret"
+      }
+    ],
+    "variables": [
+      {
+        "name": "rows",
+        "type": "integer"
+      }
+    ],
+    "graphs": {
+      "main": {
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "flow.start"
+          },
+          {
+            "id": "n2",
+            "type": "util.log",
+            "inputs": {
+              "message": {
+                "expr": "checking ${url}"
+              }
+            }
+          },
+          {
+            "id": "n3",
+            "type": "web.goto",
+            "inputs": {
+              "url": {
+                "param": "url"
+              }
+            }
+          },
+          {
+            "id": "n4",
+            "type": "web.assert_page",
+            "inputs": {
+              "expected": {
+                "value": "Shop"
+              },
+              "match": {
+                "value": "pattern"
+              }
+            }
+          },
+          {
+            "id": "n5",
+            "type": "web.fill",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "label",
+                  "name": "Email"
+                }
+              },
+              "value": {
+                "param": "user"
+              }
+            }
+          },
+          {
+            "id": "n6",
+            "type": "web.fill",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "label",
+                  "name": "Password"
+                }
+              },
+              "value": {
+                "param": "password"
+              }
+            }
+          },
+          {
+            "id": "n7",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "button",
+                  "name": "Sign in"
+                }
+              }
+            }
+          },
+          {
+            "id": "n8",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": "Cart"
+                }
+              }
+            }
+          },
+          {
+            "id": "n9",
+            "type": "web.count",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "css",
+                  "value": "tr.item"
+                }
+              }
+            }
+          },
+          {
+            "id": "n10",
+            "type": "data.set_variable",
+            "config": {
+              "variable": "rows"
+            }
+          },
+          {
+            "id": "n11",
+            "type": "code.python",
+            "config": {
+              "inputs": [
+                {
+                  "id": "rows",
+                  "type": "integer"
+                }
+              ],
+              "outputs": []
+            },
+            "inputs": {
+              "rows": {
+                "var": "rows"
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "kind": "exec",
+            "from": [
+              "n1",
+              "then"
+            ],
+            "to": [
+              "n2",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n2",
+              "then"
+            ],
+            "to": [
+              "n3",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n3",
+              "then"
+            ],
+            "to": [
+              "n4",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n4",
+              "then"
+            ],
+            "to": [
+              "n5",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n5",
+              "then"
+            ],
+            "to": [
+              "n6",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n6",
+              "then"
+            ],
+            "to": [
+              "n7",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n7",
+              "then"
+            ],
+            "to": [
+              "n8",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n8",
+              "then"
+            ],
+            "to": [
+              "n9",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n9",
+              "then"
+            ],
+            "to": [
+              "n10",
+              "in"
+            ]
+          },
+          {
+            "kind": "data",
+            "from": [
+              "n9",
+              "count"
+            ],
+            "to": [
+              "n10",
+              "value"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n10",
+              "then"
+            ],
+            "to": [
+              "n11",
+              "in"
+            ]
+          }
+        ],
+        "groups": [
+          {
+            "id": "g1",
+            "name": "open the shop",
+            "nodes": [
+              "n3",
+              "n4"
+            ],
+            "measure": {
+              "enabled": true
+            }
+          },
+          {
+            "id": "g2",
+            "name": "sign in",
+            "nodes": [
+              "n5",
+              "n6",
+              "n7"
+            ],
+            "measure": {
+              "enabled": true
+            }
+          },
+          {
+            "id": "g3",
+            "name": "check the cart",
+            "nodes": [
+              "n8",
+              "n9",
+              "n10",
+              "n11"
+            ],
+            "measure": {
+              "enabled": true
+            }
+          }
+        ]
+      },
+      "fail": {
+        "nodes": [
+          {
+            "id": "f1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      },
+      "exit": {
+        "nodes": [
+          {
+            "id": "e1",
+            "type": "flow.start"
+          },
+          {
+            "id": "n12",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": "Log out"
+                }
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "kind": "exec",
+            "from": [
+              "e1",
+              "then"
+            ],
+            "to": [
+              "n12",
+              "in"
+            ]
+          }
+        ]
+      }
+    },
+    "functions": {}
+  },
+  "code": {
+    "code/n11.py": [
+      "from alyvix import node",
+      "",
+      "",
+      "@node",
+      "def kept_code(ctx, rows: int):",
+      "    assert rows > 0",
+      ""
+    ]
+  },
+  "notes": [
+    {
+      "kind": "info",
+      "line": 7,
+      "message": "The settings of the monitor (its schedule, its locations) are not part of a test case: the server that runs the test case has them.",
+      "node": null
+    },
+    {
+      "kind": "code",
+      "line": 31,
+      "message": "Line 31 of the script has no node: written again in Python as code. Check that the code does the same.",
+      "node": "n11"
+    }
+  ]
+}

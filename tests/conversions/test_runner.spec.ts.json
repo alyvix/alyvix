@@ -1,0 +1,427 @@
+{
+  "testcase": {
+    "format": 1,
+    "settings": {
+      "browser": {
+        "engine": "chromium",
+        "viewport": {
+          "width": 1366,
+          "height": 768
+        },
+        "device_scale_factor": 1,
+        "locale": "en-US"
+      },
+      "screenshots": {
+        "on_success": false,
+        "on_failure": true,
+        "definition": true
+      },
+      "artifacts": {
+        "video": "on_failure",
+        "network_log": "on_failure",
+        "diagnostic_trace": "off"
+      },
+      "measures": {
+        "default_detail": "basic",
+        "timing_source": "browser",
+        "declared_from_code": true
+      }
+    },
+    "parameters": [],
+    "variables": [],
+    "graphs": {
+      "main": {
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "flow.start"
+          },
+          {
+            "id": "n2",
+            "type": "web.goto",
+            "inputs": {
+              "url": {
+                "value": "https://shop.example.com/"
+              }
+            }
+          },
+          {
+            "id": "n3",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "button",
+                  "name": "Accept cookies"
+                }
+              }
+            }
+          },
+          {
+            "id": "n4",
+            "type": "web.fill",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "placeholder",
+                  "name": "Search"
+                }
+              },
+              "value": {
+                "value": "lamp"
+              }
+            }
+          },
+          {
+            "id": "n5",
+            "type": "web.press",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "placeholder",
+                  "name": "Search"
+                }
+              },
+              "key": {
+                "value": "Enter"
+              }
+            }
+          },
+          {
+            "id": "n6",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "listitem",
+                  "nth": 0
+                }
+              }
+            }
+          },
+          {
+            "id": "n7",
+            "type": "web.assert_text",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "heading",
+                  "level": 1
+                }
+              },
+              "expected": {
+                "value": "lamp"
+              }
+            }
+          },
+          {
+            "id": "n8",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": "Log out"
+                }
+              }
+            }
+          },
+          {
+            "id": "n9",
+            "type": "web.close_browser"
+          },
+          {
+            "id": "n10",
+            "type": "web.goto",
+            "inputs": {
+              "url": {
+                "value": "https://shop.example.com/"
+              }
+            }
+          },
+          {
+            "id": "n11",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "button",
+                  "name": "Accept cookies"
+                }
+              }
+            }
+          },
+          {
+            "id": "n12",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "button",
+                  "name": "Add to cart"
+                }
+              }
+            }
+          },
+          {
+            "id": "n13",
+            "type": "web.assert_text",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "test_id",
+                  "value": "cart-count"
+                }
+              },
+              "match": {
+                "value": "equals"
+              },
+              "expected": {
+                "value": "1"
+              }
+            }
+          },
+          {
+            "id": "n14",
+            "type": "web.click",
+            "inputs": {
+              "locator": {
+                "value": {
+                  "strategy": "role",
+                  "role": "link",
+                  "name": "Log out"
+                }
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "kind": "exec",
+            "from": [
+              "n1",
+              "then"
+            ],
+            "to": [
+              "n2",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n2",
+              "then"
+            ],
+            "to": [
+              "n3",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n3",
+              "then"
+            ],
+            "to": [
+              "n4",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n4",
+              "then"
+            ],
+            "to": [
+              "n5",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n5",
+              "then"
+            ],
+            "to": [
+              "n6",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n6",
+              "then"
+            ],
+            "to": [
+              "n7",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n7",
+              "then"
+            ],
+            "to": [
+              "n8",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n8",
+              "then"
+            ],
+            "to": [
+              "n9",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n9",
+              "then"
+            ],
+            "to": [
+              "n10",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n10",
+              "then"
+            ],
+            "to": [
+              "n11",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n11",
+              "then"
+            ],
+            "to": [
+              "n12",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n12",
+              "then"
+            ],
+            "to": [
+              "n13",
+              "in"
+            ]
+          },
+          {
+            "kind": "exec",
+            "from": [
+              "n13",
+              "then"
+            ],
+            "to": [
+              "n14",
+              "in"
+            ]
+          }
+        ],
+        "groups": [
+          {
+            "id": "g1",
+            "name": "search",
+            "nodes": [
+              "n4",
+              "n5"
+            ],
+            "measure": {
+              "enabled": true
+            }
+          },
+          {
+            "id": "g2",
+            "name": "open the first result",
+            "nodes": [
+              "n6",
+              "n7"
+            ],
+            "measure": {
+              "enabled": true
+            }
+          },
+          {
+            "id": "g3",
+            "name": "shop > fills the cart",
+            "nodes": [
+              "n10",
+              "n11",
+              "n12",
+              "n13",
+              "n14"
+            ]
+          }
+        ]
+      },
+      "fail": {
+        "nodes": [
+          {
+            "id": "f1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      },
+      "exit": {
+        "nodes": [
+          {
+            "id": "e1",
+            "type": "flow.start"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "functions": {}
+  },
+  "code": {},
+  "notes": [
+    {
+      "kind": "info",
+      "line": 37,
+      "message": "The script skips the test 'pays with a card': it is left out.",
+      "node": null
+    },
+    {
+      "kind": "info",
+      "line": 21,
+      "message": "What the script does after each test is at the end of 'searches a lamp': it does not run when the test fails. Put what must always run in the Exit graph.",
+      "node": null
+    },
+    {
+      "kind": "info",
+      "line": 32,
+      "message": "What the script does after each test is at the end of 'fills the cart': it does not run when the test fails. Put what must always run in the Exit graph.",
+      "node": null
+    }
+  ]
+}

@@ -173,6 +173,59 @@ def test_a_script_with_require_is_read_as_one_with_import() -> None:
     assert values(nodes(found)[1])["button"] == "right"
 
 
+def test_a_script_that_waits_at_its_top_level_with_the_test_runner_of_the_library() -> None:
+    found = converted(
+        """
+        import { chromium, expect } from 'playwright/test';
+
+        const browser = await chromium.launch();
+        const page = await browser.newPage();
+        await page.goto('https://example.com/');
+        await expect(page).toHaveURL(/example/);
+        await browser.close();
+        """
+    )
+    assert types(found) == ["web.goto", "web.assert_page"]
+
+
+def test_the_options_of_a_device_are_named_and_the_others_are_settings() -> None:
+    found = converted(
+        """
+        const { chromium, devices } = require('playwright');
+
+        (async () => {
+          const browser = await chromium.launch();
+          const context = await browser.newContext({ ...devices['iPhone 11'], locale: 'de-DE' });
+          const page = await context.newPage();
+          await page.goto('https://example.com/');
+          await browser.close();
+        })();
+        """
+    )
+    assert types(found) == ["web.goto"]
+    assert found.testcase["settings"]["browser"]["locale"] == "de-DE"
+    assert [(note.kind, note.line) for note in found.notes] == [("attention", 6)]
+    assert "'devices['iPhone 11']'" in found.notes[0].message
+
+
+def test_a_line_of_the_module_without_a_python_form_is_named_to_the_user() -> None:
+    found = converted(
+        """
+        import { test } from '@playwright/test';
+        import { readFileSync } from 'fs';
+
+        const users = JSON.parse(readFileSync('users.json', 'utf-8'));
+
+        test('one', async ({ page }) => {
+          await page.goto('https://example.com/');
+        });
+        """
+    )
+    assert types(found) == ["web.goto"]
+    assert [(note.kind, note.line) for note in found.notes] == [("attention", 5)]
+    assert "the code that uses users does not have it" in found.notes[0].message
+
+
 def test_a_file_of_the_test_runner_becomes_tests_steps_and_settings() -> None:
     found = converted(
         """
