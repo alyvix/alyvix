@@ -36,10 +36,12 @@ function tick() {
 tick();
 </script>
 """
-# A page that stands still until its button is pressed.
+# A page that stands still until its button is pressed, and notes when that was.
 _STILL = """
 <style>body { margin: 0; background: #fff; } button { margin: 150px 250px; }</style>
-<button onclick="document.body.style.background = '#f00'">Press</button>
+<button onclick="document.body.style.background = '#f00'; window.pressed = Date.now()">
+  Press
+</button>
 """
 PAGES = {"/clock": _CLOCK, "/still": _STILL, "/reader": "<video muted></video>"}
 
@@ -164,8 +166,9 @@ def test_a_video_has_the_picture_of_a_page_that_stands_still_before_its_first_pr
     try:
         session.page.goto(site + "/still")
         session.page.wait_for_timeout(1000)
-        pressed = datetime.now(UTC)
         session.page.click("button")
+        # The clock of the page is the clock of the machine: a press takes a while to arrive.
+        pressed = datetime.fromtimestamp(session.page.evaluate("window.pressed") / 1000, UTC)
         session.page.wait_for_timeout(1000)
         closing = datetime.now(UTC)
     finally:

@@ -164,12 +164,45 @@ class Frames:
             _LOG.info("the frames of a page could not be waited for: %s", error.message)
 
 
-# The recorder of the browser library repeats the last picture of a video one second after
-# it was taken, when pictures came until the end.
+# How a video ends. The recorder of the browser library gives the last picture once more, one
+# second after it was taken, when the page closes within that second. The program that writes
+# the file then keeps that picture for as long as the middle one of the last three pauses
+# between pictures, counted in pictures of the video (25 a second).
 _TAIL: Final = timedelta(seconds=1)
-_FLOWING: Final = timedelta(seconds=0.9)
-_SAME_PICTURE: Final = timedelta(seconds=0.08)
-_MAX_EARLY: Final = timedelta(seconds=10)
+_TAIL_LIMIT: Final = timedelta(seconds=0.9)
+_PICTURE_S: Final = 0.04
+# The pictures taken to mark the end of a video, and how long each may take to come.
+_END_MARKS: Final = 3
+_END_MARK_WAIT_MS: Final = 400
+# The start that the first picture gave is kept when the end of the video says the same within
+# this much, and when it says something too far to be true.
+_SAME_START: Final = timedelta(seconds=0.1)
+_OTHER_VIDEO: Final = timedelta(seconds=10)
+# How long a page may take to draw the picture that marks the end of its video.
+_END_MARK_MS: Final = 500
+# Waits for the pictures that the page has already drawn.
+_DRAWN: Final = """() => new Promise(done => {
+  setTimeout(() => done(true), 100);
+  requestAnimationFrame(() => requestAnimationFrame(() => done(true)));
+})"""
+# Draws something new that cannot be seen, so that the browser takes a picture: one point, at one
+# or two hundredths of black. The run is over, nothing of the test case looks at the page any more.
+_END_MARK: Final = """() => {
+  let mark = document.getElementById("alyvix-end-of-video");
+  if (mark === null) {
+    mark = document.createElement("div");
+    mark.id = "alyvix-end-of-video";
+    mark.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;" +
+      "pointer-events:none;z-index:2147483647";
+    document.documentElement.append(mark);
+  }
+  mark.style.background = mark.dataset.dark === "1" ? "rgba(0,0,0,0.01)" : "rgba(0,0,0,0.02)";
+  mark.dataset.dark = mark.dataset.dark === "1" ? "0" : "1";
+  return new Promise(done => {
+    setTimeout(() => done(true), 100);
+    requestAnimationFrame(() => requestAnimationFrame(() => done(true)));
+  });
+}"""
 
 
 def _video_length(video: Path) -> timedelta | None:
@@ -201,25 +234,31 @@ class _OpenedPage:
     began: datetime
     # True while the first picture of the page is waited for.
     watched: bool = False
-    # When the page was asked to close, and the newest picture taken while it closed: the end
-    # of a video says when it began, for a browser that takes pictures before they are watched.
+    # True once the pictures that come are new ones, taken while the page is about to close.
+    marked: bool = False
+    # How many of those pictures came, when the last three came, and when the page was asked
+    # to close.
+    marks: int = 0
+    last: deque[datetime] = field(default_factory=lambda: deque(maxlen=_END_MARKS))
     closing: datetime | None = None
-    last: datetime | None = None
 
     def film_began(self, video: Path) -> datetime:
-        """When the video of the page began. A browser that takes pictures all the time
-        (Firefox) takes some before the first one that is seen here; its video ends one second
-        after its last picture, so the length of the video says when the first one was."""
-        if self.closing is None or self.last is None or self.last < self.closing - _FLOWING:
+        """When the video of the page began. The time of its first picture is not always
+        right: Firefox takes pictures before they can be watched, and a browser can stamp its
+        pictures some tenths of a second off. The end of the video is surer: the file ends a
+        known time after the last picture, so its length says when the first one was."""
+        if self.closing is None or len(self.last) < _END_MARKS:
+            return self.began
+        first, second, third = self.last
+        if self.closing - third > _TAIL_LIMIT:
             return self.began
         length = _video_length(video)
         if length is None:
             return self.began
-        began = self.last + _TAIL - length
-        early = self.began - began
-        # Less than two pictures apart is the same picture; far apart, the file is not what
-        # is expected, and the picture that was seen is the safer answer.
-        return began if _SAME_PICTURE < early < _MAX_EARLY else self.began
+        pauses = sorted([_TAIL, third - second, second - first])
+        kept = max(round(pauses[1].total_seconds() / _PICTURE_S), 1) * _PICTURE_S
+        began = third + _TAIL + timedelta(seconds=kept) - length
+        return began if _SAME_START < abs(began - self.began) < _OTHER_VIDEO else self.began
 
 
 @dataclass(frozen=True)
@@ -679,9 +718,7 @@ class WebSession:
             current = self._active
             page = current if current is not None and not current.is_closed() else live[-1]
             self._active = None
-            for opened in self._opened_pages:
-                if opened.page is page:
-                    self._watch_last_picture(opened)
+            self._mark_end([opened for opened in self._opened_pages if opened.page is page])
             page.close()
         except Error as error:
             raise _failure(error) from None
@@ -736,25 +773,44 @@ class WebSession:
         except Error as error:
             _LOG.info("the screencast of a page could not stop: %s", error.message)
 
-    def _watch_last_picture(self, opened: _OpenedPage) -> None:
-        """Note the pictures of a page that is about to close: see `film_began`. Only for
-        Firefox: the other browsers give the first picture of a page to who watches it."""
+    def _mark_end(self, pages: Sequence[_OpenedPage]) -> None:
+        """Make each of the pages, which are about to close, take a last picture, and note
+        when it comes: see `film_began`."""
         recording = self._recording
-        if recording is None or not recording.video or opened.page.is_closed():
+        if recording is None or not recording.video:
             return
-        if self._settings.engine != "firefox":
-            return
+        for opened in pages:
+            if not opened.page.is_closed():
+                self._mark_end_of(opened)
+        closing = datetime.now(UTC)
+        for opened in pages:
+            opened.closing = closing
+
+    def _mark_end_of(self, opened: _OpenedPage) -> None:
         self._end_watch(opened)
 
         def last(frame: ScreencastFrame) -> None:
-            opened.last = datetime.fromtimestamp(frame["timestamp"] / 1000, UTC)
+            if opened.marked:
+                opened.marks += 1
+                opened.last.append(datetime.now(UTC))
 
-        opened.closing = datetime.now(UTC)
+        page = opened.page
         try:
-            # The screencast ends with its page.
-            opened.page.screencast.start(on_frame=last)
+            # The watch goes on until the page closes: a page that moves takes more pictures.
+            page.screencast.start(on_frame=last)
+            # The first picture that comes is an old one, given again to who begins to watch.
+            page.wait_for_function(_DRAWN, timeout=_END_MARK_MS)
+            opened.marked = True
+            for _ in range(_END_MARKS):
+                before = opened.marks
+                page.wait_for_function(_END_MARK, timeout=_END_MARK_MS)
+                waited = 0
+                while opened.marks == before and waited < _END_MARK_WAIT_MS:
+                    page.wait_for_timeout(20)
+                    waited += 20
         except Error as error:
-            _LOG.info("the last picture of a page could not be watched: %s", error.message)
+            # A page that cannot answer: its video begins with the first picture seen.
+            _LOG.info("the end of the video of a page could not be marked: %s", error.message)
 
     def _current(self, context: BrowserContext) -> Page | None:
         """The current page as `page` chooses it, without opening one."""
@@ -1174,8 +1230,7 @@ class WebSession:
             if recording.video:
                 videos = [(opened.page.video, opened) for opened in self._opened_pages]
                 self._filmed = tuple((Path(video.path()), of) for video, of in videos if video)
-                for opened in self._opened_pages:
-                    self._watch_last_picture(opened)
+                self._mark_end(self._opened_pages)
         except Error as error:
             # The file is missing then, and the run says that it could not be read.
             _LOG.warning("the recording of the run could not be ended: %s", error.message)
