@@ -164,8 +164,10 @@ class Frames:
             _LOG.info("the frames of a page could not be waited for: %s", error.message)
 
 
-# How long a run waits for the first picture of the video of a page that just opened.
+# How long a run waits for the first picture of the video of a page that just opened, and how
+# often it asks Chromium to draw the page again meanwhile.
 _FIRST_PICTURE_MS: Final = 1500
+_REDRAW_EVERY_MS: Final = 300
 
 # How a video ends. The recorder of the browser library gives the last picture once more, one
 # second after it was taken, when the page closes within that second. The program that writes
@@ -781,10 +783,11 @@ class WebSession:
 
     def await_first_pictures(self) -> None:
         """Wait, for a short time, until the video of every open page has its first picture.
-        A browser takes it some tenths of a second after the page opened; what happens on the
-        page before that is in no picture of the video. Nothing is waited for when no video
-        is recorded. A page is waited for once: one that takes no picture, as a page behind
-        another can, does not hold the run again."""
+        What happens on a page before that is in no picture of its video. Chromium takes no
+        picture of a page that stands still until something on it changes, so it is asked to
+        draw the page again, which changes nothing in the page. Nothing is waited for when no
+        video is recorded. A page is waited for once: one that takes no picture, as a page
+        behind another can, does not hold the run again."""
         for opened in self._opened_pages:
             if opened.awaited:
                 continue
@@ -792,12 +795,25 @@ class WebSession:
             waited = 0
             while opened.watched and waited < _FIRST_PICTURE_MS and not opened.page.is_closed():
                 try:
+                    if waited % _REDRAW_EVERY_MS == 0 and self._settings.engine == "chromium":
+                        self._redraw(opened.page)
                     # The pictures arrive while the page is waited for.
                     opened.page.wait_for_timeout(20)
                 except Error as error:
                     _LOG.info("the first picture of a page was not waited for: %s", error.message)
                     break
                 waited += 20
+
+    @staticmethod
+    def _redraw(page: Page) -> None:
+        """Make Chromium draw the page once more, as it does for a screenshot: the recorder of
+        the video then gets a picture of the page as it is. The picture asked for here is
+        thrown away."""
+        protocol = page.context.new_cdp_session(page)
+        try:
+            protocol.send("Page.captureScreenshot", {"format": "jpeg", "quality": 1})
+        finally:
+            protocol.detach()
 
     def _end_watch(self, opened: _OpenedPage) -> None:
         """Stop waiting for the first picture of the page: only one screencast of a page can
