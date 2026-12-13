@@ -6,6 +6,7 @@ every answer of the upload route, the checks made before anything is sent, and t
 never shows in any output."""
 
 import base64
+import contextlib
 import json
 import logging
 import socket
@@ -60,8 +61,11 @@ def _serve(fake: Fake, tls: ssl.SSLContext | None = None) -> Iterator[Fake]:
             self.send_header("Content-Length", str(len(content)))
             for name, value in fake.headers.items():
                 self.send_header(name, value)
-            self.end_headers()
-            self.wfile.write(content)
+            # A caller that gave up waiting has closed the connection: the answer goes
+            # nowhere, and the error would be printed into the output of a later test.
+            with contextlib.suppress(OSError):
+                self.end_headers()
+                self.wfile.write(content)
 
         def log_message(self, format: str, *args: Any) -> None:
             """The requests are not written to the output of the tests."""
@@ -363,13 +367,14 @@ def test_a_private_authority_is_trusted_with_ca_file(
 
 
 def _relay(source: socket.socket, sink: socket.socket) -> None:
-    try:
+    """Carry what `source` sends to `sink`, then tell `sink` that no more comes. The socket
+    stays open: the other direction may still carry an answer, and a socket that is closed
+    while it is read can lose what was on its way."""
+    with contextlib.suppress(OSError):
         while block := source.recv(65536):
             sink.sendall(block)
-    except OSError:
-        pass
-    finally:
-        sink.close()
+    with contextlib.suppress(OSError):
+        sink.shutdown(socket.SHUT_WR)
 
 
 def _proxy_to(port: int, asked: list[bytes], status: bytes) -> socket.socket:
@@ -387,9 +392,12 @@ def _proxy_to(port: int, asked: list[bytes], status: bytes) -> socket.socket:
         if not status.startswith(b"200"):
             client.close()
             return
-        server = socket.create_connection(("127.0.0.1", port))
-        threading.Thread(target=_relay, args=(client, server), daemon=True).start()
-        _relay(server, client)
+        with client, socket.create_connection(("127.0.0.1", port)) as server:
+            there = threading.Thread(target=_relay, args=(client, server), daemon=True)
+            there.start()
+            _relay(server, client)
+            # The caller closes its side once it has the answer.
+            there.join(10)
 
     threading.Thread(target=carry, daemon=True).start()
     return listener

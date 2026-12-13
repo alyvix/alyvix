@@ -9,6 +9,7 @@ the pictures of the video: the time a picture says must be the time the report g
 from __future__ import annotations
 
 import itertools
+import math
 import statistics
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -170,7 +171,7 @@ def test_each_picture_of_a_video_is_shown_at_the_moment_it_was_taken(
             end = (opened - began).total_seconds() if number == 1 else length - 1.2
             moments = [0.1 + 0.2 * index for index in range(int((end - 0.2) / 0.2))]
             assert len(moments) >= 5, (engine, number, began, opened, length)
-            codes = [(at, int(reader.at(at)["code"])) for at in moments]
+            codes = [(at, int(reader.at(_place(at))["code"])) for at in moments]
         finally:
             reader.close()
         # Without the pictures of the empty page that a browser shows before the address.
@@ -305,6 +306,13 @@ def test_a_video_does_not_begin_before_its_recorder_was_made(tmp_path: Path) -> 
     assert older.film_began(video) == made - timedelta(milliseconds=80)
 
 
+def _place(moment: float) -> float:
+    """Where a reader puts a video to show a moment, in seconds from its start: the middle
+    of the last picture that was surely taken by the moment (`archive.md`, the videos of a
+    run)."""
+    return (max(math.floor(moment * 25 - 0.5), 0) + 0.5) / 25
+
+
 def test_the_video_of_a_run_shows_each_step_as_the_page_was_when_it_began(
     site: str, tmp_path: Path
 ) -> None:
@@ -349,7 +357,7 @@ def test_the_video_of_a_run_shows_each_step_as_the_page_was_when_it_began(
             for colour in ("red", "green")
         }
         shown = {
-            step: reader.at(min(max(began[step] + after, 0.0), length))
+            step: reader.at(min(_place(began[step] + after), length))
             for step, after in (("first", 0.0), ("second", 0.0), ("second_wait", 0.5))
         }
     finally:
