@@ -2,16 +2,23 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """`alyvix report show FILE`: the summary of a report file. Exit code 0 when the summary was
-printed, 2 when the file cannot be used."""
+printed, 2 when the file cannot be used.
+
+`alyvix report push FILE --server URL --tenant NAME`: sends a report file to an Alyvix Server.
+Exit code 0 when the server has the run, 3 when it does not."""
 
 import argparse
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
+from alyvix.cli import upload
 from alyvix.cli.options import add_verbose
 from alyvix.perf import Record
 from alyvix.report import ArchiveError, read
+
+# The exit code of a report that the server does not have: "unknown" for a monitoring check.
+_NOT_SENT: Final = 3
 
 
 def register(commands: "argparse._SubParsersAction[Any]") -> None:
@@ -21,6 +28,21 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
     show.add_argument("file", type=Path, metavar="FILE", help="A .report.alyvix file.")
     add_verbose(show)
     show.set_defaults(handler=_show)
+    push = actions.add_parser("push", help="Send a report file to an Alyvix Server.")
+    push.add_argument("file", type=Path, metavar="FILE", help="A .report.alyvix file.")
+    upload.add_options(push, required=True)
+    add_verbose(push)
+    push.set_defaults(handler=_push)
+
+
+def _push(arguments: argparse.Namespace) -> int:
+    try:
+        target = upload.server(arguments.server, arguments.tenant, arguments.ca_file)
+        print(upload.push(arguments.file, target))
+    except upload.UploadFailed as failed:
+        print(str(failed), file=sys.stderr)
+        return _NOT_SENT
+    return 0
 
 
 def _show(arguments: argparse.Namespace) -> int:

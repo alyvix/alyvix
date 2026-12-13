@@ -7,6 +7,9 @@ that cannot run at all also ends with 3.
 
 A secret parameter never gets its value on the command line, where other users of the machine
 could read it: it comes from the parameters file, or it is asked at the terminal.
+
+With `--server` and `--tenant` the report file is sent to an Alyvix Server after the run. The
+exit code is then the state of the run when the server has it, and 3 when it does not.
 """
 
 import argparse
@@ -19,6 +22,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from alyvix import flow
+from alyvix.cli import upload
 from alyvix.cli.options import add_verbose
 from alyvix.cli.validate import load, show
 from alyvix.session import Outcome, Run, RunOptions, RunRefused, new_run_id
@@ -60,12 +64,25 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
         help="Where the report file is written. Without it: next to the test case.",
     )
     parser.add_argument("--headed", action="store_true", help="Show the browser window.")
+    upload.add_options(parser, required=False)
     add_verbose(parser)
-    parser.set_defaults(handler=_run)
+    parser.set_defaults(handler=lambda arguments: _run(parser, arguments))
 
 
-def _run(arguments: argparse.Namespace) -> int:
+def _run(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> int:
     file: Path = arguments.file
+    if (arguments.server is None) != (arguments.tenant is None):
+        parser.error("--server and --tenant go together: give both, or neither")
+    if arguments.ca_file is not None and arguments.server is None:
+        parser.error("--ca-file goes with --server and --tenant")
+    target: upload.Server | None = None
+    if arguments.server is not None:
+        # Checked before the run, so that a wrong address or a missing token costs no run.
+        try:
+            target = upload.server(arguments.server, arguments.tenant, arguments.ca_file)
+        except upload.UploadFailed as failed:
+            print(str(failed), file=sys.stderr)
+            return _CANNOT_RUN
     case = load(file)
     if case is None:
         return _CANNOT_RUN
@@ -99,6 +116,25 @@ def _run(arguments: argparse.Namespace) -> int:
     print(f"{options.testcase_name}: {outcome.exit}{failure}")
     if outcome.report_path is not None:
         print(f"Report: {outcome.report_path}")
+    if target is None:
+        return outcome.state
+    if outcome.report_path is None:
+        print(
+            "The report file was not written, so the run was not sent to the server.",
+            file=sys.stderr,
+        )
+        return _CANNOT_RUN
+    try:
+        print(upload.push(outcome.report_path, target))
+    except upload.UploadFailed as failed:
+        ca_file = f' --ca-file "{arguments.ca_file}"' if arguments.ca_file is not None else ""
+        print(
+            f"{failed}\nThe report file is kept. To send it later: alyvix report push "
+            f'"{outcome.report_path}" --server {target.address} --tenant "{target.tenant}"'
+            f"{ca_file}",
+            file=sys.stderr,
+        )
+        return _CANNOT_RUN
     return outcome.state
 
 
