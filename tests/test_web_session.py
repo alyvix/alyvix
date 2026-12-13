@@ -229,9 +229,14 @@ def test_a_page_that_the_page_opens_becomes_the_current_page(
     first = session.page
     first.goto(site + "/popup")
     first.click("#open")
-    first.wait_for_timeout(300)
+    opened = [site + "/popup", site + "/"]
+    # The browser tells of the new page some time after the click, more on a busy machine.
+    for _ in range(50):
+        if [page.url for page in session.pages()] == opened:
+            break
+        first.wait_for_timeout(100)
     assert session.page is not first
-    assert [page.url for page in session.pages()] == [site + "/popup", site + "/"]
+    assert [page.url for page in session.pages()] == opened
     # When the current page closes, the last open page is the current one.
     session.page.close()
     assert session.page is first

@@ -75,8 +75,9 @@ PAGES = {
 _ENGINES = ("chromium", "firefox", "webkit")
 # The code of bars turns once in 655.36 seconds.
 _TURN_MS = 655_360
-# Every bar white: a page without the clock.
-_BLANK = 0xFFFF
+# Every bar white, or every bar black: a picture without the clock. A browser shows an
+# empty page before the address, and WebKit can begin a video with a black picture.
+_BLANK = (0xFFFF, 0)
 
 # Shows the picture of the video at `seconds` and reads it: the code of the bars of the top
 # band, and whether the middle of the left edge is red.
@@ -174,14 +175,16 @@ def test_each_picture_of_a_video_is_shown_at_the_moment_it_was_taken(
             codes = [(at, int(reader.at(_place(at))["code"])) for at in moments]
         finally:
             reader.close()
-        # Without the pictures of the empty page that a browser shows before the address.
+        # Without the pictures that a browser takes before the page of the address is drawn.
         ages = [
-            _apart_ms(code, began + timedelta(seconds=at)) for at, code in codes if code != _BLANK
+            _apart_ms(code, began + timedelta(seconds=at))
+            for at, code in codes
+            if code not in _BLANK
         ]
         said = (
             f"{engine}, page {number}: ages in ms {[round(age) for age in ages]}; the video is "
             f"{length:.2f} s long and began {(closing - began).total_seconds():.2f} s before "
-            "the browser was asked to close"
+            f"the browser was asked to close; the codes read were {[code for _, code in codes]}"
         )
         assert len(ages) >= 5, said
         # A picture is some hundredths of a second old when the next one comes, more with a
