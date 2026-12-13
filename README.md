@@ -987,8 +987,10 @@ and the first with it.*
   goes from 0 to 1 and is the best of the look that counts: the one that found, the last one
   before the time ran out, or the one in which the object appeared for `disappear` and
   `appear_disappear`. It is there also when nothing was found, and so says how far a template
-  is from its threshold on another machine. A rectangle, a text and `vision.read_text` have
-  no score: they are found or not, without a degree.
+  is from its threshold on another machine. The score is taken before the check of the
+  colours (`colors`): a template with a score at or over its threshold is still not found
+  when its colours are different. A rectangle, a text and `vision.read_text` have no score: they are
+  found or not, without a degree.
 - **Without a usable frame** the time is the one of Alyvix 4 for pictures taken one after
   the other: the middle between the last picture without the change and the first with it,
   more or less half of the time between them. This happens when no frame shows the change
