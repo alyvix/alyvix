@@ -521,6 +521,8 @@ def _code_report(
         testcase_name="artifacts", report_dir=folder, secrets={"password": HIDDEN}
     )
     outcome = Run(case, run_options, new_run_id()).execute()
+    if exit == "ok" and outcome.error_code == "browser_not_installed":
+        pytest.skip("the browser of the code is not installed")
     assert outcome.exit == exit
     assert outcome.report_path is not None
     found = report.read(outcome.report_path)
@@ -631,6 +633,18 @@ def test_the_browser_of_a_script_is_in_the_video_the_trace_and_the_picture_of_th
     assert _span(found, "code")["screenshots"] == {"on_success": 0}
     assert len(store) == 1
     assert not [line for line in _log(found) if "not stored" in line or "not recorded" in line]
+
+
+def test_a_script_that_starts_a_browser_that_is_not_installed_says_how_to_install_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path / "none"))
+    source = SCRIPT.format(site="http://127.0.0.1:9", engine="firefox")
+    found = _code_report(source, tmp_path / "report")
+    assert (found.run["error_code"], found.run["error_message"]) == (
+        "browser_not_installed",
+        "The browser firefox is not installed. Install it with: alyvix browsers install firefox",
+    )
 
 
 OWN_TRACE = """

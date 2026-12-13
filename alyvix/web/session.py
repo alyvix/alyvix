@@ -77,6 +77,8 @@ _SETTLE_PAUSE_MS: Final = 50.0
 _REQUESTS_KEPT: Final = 1000
 # What the browser library says when the binaries are not on the machine.
 _NOT_INSTALLED: Final = "Executable doesn't exist"
+# The folder of a browser in the path of the missing file, which that error names.
+_ENGINE_FOLDER: Final = re.compile(r"[\\/](chromium|firefox|webkit)(?:_[a-z_]+)?-\d+[\\/]")
 _NETWORK_ERROR: Final = re.compile(r"net::(ERR_[A-Z0-9_]+)")
 # Makes an element show dots in place of its text, as a password field does.
 DOTS: Final = "element => element.style.setProperty('-webkit-text-security', 'disc', 'important')"
@@ -1451,11 +1453,21 @@ def _not_allowed() -> NodeFailure:
     )
 
 
+def missing_browser(error: BaseException) -> WebFailure | None:
+    """The failure for a browser that is not installed, with the command that installs it;
+    None when `error` says something else."""
+    if not isinstance(error, Error) or _NOT_INSTALLED not in error.message:
+        return None
+    named = _ENGINE_FOLDER.search(error.message)
+    engine = "" if named is None else f" {named[1]}"
+    return WebFailure(
+        "browser_not_installed",
+        f"The browser{engine} is not installed. Install it with: alyvix browsers install{engine}",
+    )
+
+
 def _start_failure(error: Error) -> NodeFailure:
     _LOG.error("the browser did not start: %s", error.message)
-    if _NOT_INSTALLED in error.message:
-        return WebFailure(
-            "browser_not_installed",
-            "The browser is not installed. Install it with: alyvix browsers install",
-        )
-    return WebFailure("browser_start_failed", "The browser could not be started.")
+    return missing_browser(error) or WebFailure(
+        "browser_start_failed", "The browser could not be started."
+    )

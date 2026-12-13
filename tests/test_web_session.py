@@ -108,7 +108,7 @@ def test_a_browser_that_is_not_installed_is_a_failure_with_the_way_out(
         session.start()
     assert raised.value.code == "browser_not_installed"
     assert raised.value.message == (
-        "The browser is not installed. Install it with: alyvix browsers install"
+        "The browser chromium is not installed. Install it with: alyvix browsers install chromium"
     )
     assert not session.started
     # The session can be closed, and closed again.
@@ -207,8 +207,8 @@ def test_the_check_of_a_browser_that_is_not_installed_says_how_to_install_it(
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path))
     assert main(["browsers", "check"]) == 1
     assert capfd.readouterr().err.endswith(
-        "The browser does not start: The browser is not installed. Install it with: "
-        "alyvix browsers install\n"
+        "The browser does not start: The browser chromium is not installed. Install it "
+        "with: alyvix browsers install chromium\n"
     )
 
 

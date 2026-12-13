@@ -44,6 +44,7 @@ from alyvix.flow.code import (
 )
 from alyvix.nodes.registry import Registry
 from alyvix.perf import SpanRecorder
+from alyvix.web.session import missing_browser
 
 _LOG: Final = logging.getLogger(__name__)
 _LIB: Final = "code/lib/"
@@ -295,7 +296,7 @@ def _run(ctx: NodeContext, loaded: _Loaded, arguments: Mapping[str, object]) -> 
                 raise
             except (Exception, SystemExit) as error:
                 _LOG.warning("the code of the node %s stopped", ctx.node_id, exc_info=error)
-                raise NodeFailure(
+                raise missing_browser(error) or NodeFailure(
                     "code_error",
                     f"The code stopped with {type(error).__name__}{_place(files, error)}.",
                 ) from None

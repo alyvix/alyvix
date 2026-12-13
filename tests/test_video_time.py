@@ -449,7 +449,7 @@ def _script_video(source: str, folder: Path) -> tuple[report.Report, Path]:
     case.archive.insert("code/code.py", source.encode())
     options = RunOptions(testcase_name="script", report_dir=folder)
     outcome = Run(case, options, new_run_id()).execute()
-    if "Executable doesn't exist" in (outcome.error_message or ""):
+    if outcome.error_code == "browser_not_installed":
         pytest.skip("the browser of the script is not installed")
     assert outcome.exit == "ok", outcome.error_message
     assert outcome.report_path is not None
