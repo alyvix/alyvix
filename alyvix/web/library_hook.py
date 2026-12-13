@@ -12,6 +12,11 @@ becomes a detail span under the code node, named like the node that does the sam
 in the page like a step of `alyvix.web`. The other calls (reading a text, counting elements)
 are part of the time of what is around them.
 
+A call that gives an element a private text of the run (a secret) is treated as a step of
+`alyvix.web` treats it: the element is covered in the pictures of its page and, while the
+browser of the run records a video or a trace, shows dots in place of its text. When the
+dots cannot be set, the video and the trace of the run are not stored.
+
 Code that starts the library itself works with a browser of its own, which is gone when
 the code ends. When a call of such code fails, the hook takes the picture of its page at
 that moment, with the private texts of the run covered, and the run uses it as the
@@ -26,7 +31,6 @@ import logging
 import os
 import re
 import types
-import weakref
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from importlib import resources
@@ -49,7 +53,7 @@ from alyvix.perf.recorder import SpanRecorder
 from alyvix.web import details
 from alyvix.web.browsers import use_browsers_dir
 from alyvix.web.errors import WebTimeout
-from alyvix.web.session import WebSession
+from alyvix.web.session import DOTS, WebSession
 
 _LOG: Final = logging.getLogger(__name__)
 
@@ -84,10 +88,6 @@ _PACKAGE: Final = str(Path(__file__).parents[1]) + os.sep
 # The code nodes that have a call with a span open now. Two calls of one node that run at
 # the same time (`asyncio.gather`) cannot both be the innermost span: the second has none.
 _OPEN: Final[set[tuple[object, str]]] = set()
-
-# The elements of a page of the code that got a private text of the run: a picture of the
-# page covers them, as it covers the fields that a step of `alyvix.web` filled.
-_COVERED: Final[weakref.WeakKeyDictionary[Any, set[str]]] = weakref.WeakKeyDictionary()
 
 _Wrap = Callable[[Any, Callable[..., Awaitable[Any]], ApiCallOptions | None], Awaitable[Any]]
 _original: _Wrap | None = None
@@ -175,6 +175,11 @@ class _Call:
     page: Any
     until: str
     level: str
+    # The frame and the selector of the element that the call gives a private text of the
+    # run; `private` alone: the text goes to the page without an element (the keyboard).
+    private: bool = False
+    frame: Any = None
+    selector: str | None = None
     origin: object = None
     begun: bool = False
 
@@ -192,13 +197,39 @@ class _Call:
         position = self.ctx.position
         return (position.call_stack, position.node)
 
+    async def _hide(self, session: WebSession) -> None:
+        """Before a private text goes to the page: cover its element in the pictures and, on
+        a browser that is filmed, make it show dots."""
+        if self.page is not None and self.selector is not None:
+            session.raw_covered.setdefault(self.page, set()).add(self.selector)
+        if apart() or not session.films:
+            # The browser that the code started itself is not recorded.
+            return
+        frame, selector = self.frame, self.selector
+        dotted = False
+        if frame is not None and selector is not None and _original is not None:
+            asked = _original(
+                frame,
+                lambda _zone: frame.eval_on_selector(selector, DOTS, None, None),
+                ApiCallOptions(internal=True),
+            )
+            try:
+                await asyncio.wait_for(asked, _ASK_S)
+                dotted = True
+            except (Error, TimeoutError):
+                _LOG.info("an element that gets a private text could not be made to show dots")
+        if not dotted:
+            session.reveal()
+
     async def before(self) -> None:
+        session = self._session
+        if self.private and session is not None:
+            await self._hide(session)
         if self._key in _OPEN:
             _LOG.debug("%s runs while another call is measured: it has no span", self.name)
             return
         # Taken before the page is asked: the other call can begin while this one waits.
         _OPEN.add(self._key)
-        session = self._session
         if session is not None and apart():
             # The code went on after a call that failed: its picture is of no failure.
             session.code_picture = None
@@ -238,7 +269,7 @@ class _Call:
         session = self._session
         if error is not None and self.page is not None and session is not None and apart():
             # After the span has ended: the picture is in no measure.
-            session.code_picture = await _picture(self.page, session.private_texts)
+            session.code_picture = await _picture(self.page, session)
 
 
 async def _ask(page: Any, expression: str, argument: object) -> object:
@@ -256,17 +287,18 @@ async def _ask(page: Any, expression: str, argument: object) -> object:
         return None
 
 
-async def _picture(page: Any, private: frozenset[str]) -> bytes | None:
+async def _picture(page: Any, session: WebSession) -> bytes | None:
     """A PNG picture of a page of the code, with what must not be seen covered; None when the
     page cannot give one."""
     if _original is None:
         return None
     covered = [
-        page.locator(selector, None, None, None, None) for selector in _COVERED.get(page, ())
+        page.locator(selector, None, None, None, None)
+        for selector in sorted(session.raw_covered.get(page, ()))
     ]
     covered += [
         page.get_by_text(text, None)
-        for text in sorted(private)
+        for text in sorted(session.private_texts)
         if len(text) >= MIN_MASKED_CHARACTERS
     ]
     options: dict[str, Any] = dict.fromkeys(
@@ -296,7 +328,7 @@ async def _picture(page: Any, private: frozenset[str]) -> bytes | None:
     return found
 
 
-def picture(page: object, private: frozenset[str]) -> bytes | None:
+def picture(page: object, session: WebSession) -> bytes | None:
     """A PNG picture of a page that code holds as an object of the synchronous interface of
     the library, with what must not be seen covered; None when it cannot be taken."""
     inner = getattr(page, "_impl_obj", None)
@@ -304,7 +336,7 @@ def picture(page: object, private: frozenset[str]) -> bytes | None:
     if type(inner).__name__ != "Page" or not callable(wait):
         return None
     try:
-        found = wait(_picture(inner, private))
+        found = wait(_picture(inner, session))
     except Error:
         return None
     return found if isinstance(found, bytes) else None
@@ -332,26 +364,20 @@ def _begin(owner: object, trace: Mapping[str, Any], function: object) -> _Call |
     kept = _cells(function)
     verb = known.node.partition(".")[2].replace("_", " ")
     params = kept.get("params")
-    page = _page_of(owner)
-    _cover(ctx, page, params)
-    wait = params.get("waitUntil") if isinstance(params, Mapping) else None
+    given = params if isinstance(params, Mapping) else {}
+    wait = given.get("waitUntil")
     until = (wait if isinstance(wait, str) else "load") if method in _NAVIGATIONS else ""
-    return _Call(ctx, f"{verb}{_target(kept)}", page, until, detail_level())
-
-
-def _cover(ctx: NodeContext, page: Any, params: object) -> None:
-    """Remember the element of a call that gives it a private text of the run."""
-    if page is None or not isinstance(params, Mapping):
-        return
-    selector = params.get("selector")
+    call = _Call(ctx, f"{verb}{_target(kept)}", _page_of(owner), until, detail_level())
     try:
         private = ctx.service(WebSession).private_texts
     except NodeFailure:
-        return
-    if isinstance(selector, str) and any(
-        isinstance(value, str) and value in private for value in params.values()
-    ):
-        _COVERED.setdefault(page, set()).add(selector)
+        return call
+    if any(isinstance(value, str) and value in private for value in given.values()):
+        selector = given.get("selector")
+        call.private = True
+        call.frame = owner if type(owner).__name__ == "Frame" else None
+        call.selector = selector if isinstance(selector, str) else None
+    return call
 
 
 class _Contexts:

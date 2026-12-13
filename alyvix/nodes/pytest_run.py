@@ -133,7 +133,7 @@ class _Tests:
         kept = self._session.code_picture
         page = getattr(item, "funcargs", {}).get("page")
         if kept is None and page is not None:
-            kept = library_hook.picture(page, self._session.private_texts)
+            kept = library_hook.picture(page, self._session)
         self.picture = kept
 
     def not_run(self) -> list[Declared]:

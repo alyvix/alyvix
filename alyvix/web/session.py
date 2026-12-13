@@ -20,6 +20,7 @@ import shutil
 import struct
 import tempfile
 import time
+import weakref
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -78,7 +79,7 @@ _REQUESTS_KEPT: Final = 1000
 _NOT_INSTALLED: Final = "Executable doesn't exist"
 _NETWORK_ERROR: Final = re.compile(r"net::(ERR_[A-Z0-9_]+)")
 # Makes an element show dots in place of its text, as a password field does.
-_DOTS: Final = "element => element.style.setProperty('-webkit-text-security', 'disc', 'important')"
+DOTS: Final = "element => element.style.setProperty('-webkit-text-security', 'disc', 'important')"
 # How many places of a document show one of `texts` in clear: a field that holds it, or a text
 # of the page, that does not show dots in its place. What a document does not draw as a text
 # (a script, a style) is not counted.
@@ -471,6 +472,10 @@ class WebSession:
         self._idle_since = -math.inf
         # The elements that received a secret or a sensitive value, by page and by locator.
         self._covered: dict[Page, dict[str, Locator]] = {}
+        # The same for the elements that code gave a private text through the library
+        # itself: their selectors, by the page object inside the library. Filled by
+        # `library_hook`, also for the pages of a browser that the code started.
+        self.raw_covered: weakref.WeakKeyDictionary[object, set[str]] = weakref.WeakKeyDictionary()
         self._recording: Recording | None = None
         # Every page of the context, in the order they opened: each has a video of its own.
         self._opened_pages: list[_OpenedPage] = []
@@ -965,6 +970,12 @@ class WebSession:
         if sensitive_text:
             self._private.add(sensitive_text)
 
+    def reveal(self) -> None:
+        """A private text went to a page in a way that cannot be hidden there: a video or a
+        trace that is being recorded is not safe to store."""
+        if self.films:
+            self._revealed = True
+
     def keep_private(self, text: str) -> None:
         """A secret that a step gives to the browser, but not to a field: from now on it is a
         private text, masked in the trace and the network log, and a page that shows it in
@@ -1107,7 +1118,7 @@ class WebSession:
 
         Raises the errors of the browser library."""
         if self.films:
-            element.evaluate(_DOTS, timeout=timeout_ms)
+            element.evaluate(DOTS, timeout=timeout_ms)
 
     def _check_hidden(self, page: Page) -> None:
         """While a video or a trace is recorded, note when a document of `page` shows a
@@ -1141,6 +1152,9 @@ class WebSession:
 
         Raises the errors of the browser library."""
         covered = [*mask, *self._covered.get(page, {}).values()]
+        covered.extend(
+            page.locator(selector) for selector in sorted(self.raw_covered.get(page._impl_obj, ()))
+        )
         # shortcut: a private text inside a frame of the page, or shorter than the texts that
         # are masked, is not covered here; walk the frames when such a page is tested.
         covered.extend(

@@ -498,3 +498,89 @@ def test_a_secret_for_a_field_that_is_not_there_keeps_the_video_of_the_failure(
     # Nothing received the secret, so nothing can show it.
     assert "artifacts/video.webm" in found.archive.paths()
     assert not [line for line in _log(found) if "is not stored" in line]
+
+
+def _code_report(source: str, folder: Path, **options: Any) -> report.Report:
+    """Run a test case of one code node, `code.script` unless the file has a `@node`
+    function, with the secret parameter `password`, and read its report."""
+    step = node("code", "code.script")
+    if "@node" in source:
+        step = node("code", "code.python", config={"inputs": [], "outputs": []})
+    logic = _logic([step], parameters=({"name": "password", "type": "secret"},))
+    case = testcase.new(logic)
+    case.archive.insert("code/code.py", source.encode())
+    run_options = RunOptions(
+        testcase_name="artifacts", report_dir=folder, secrets={"password": HIDDEN}, **options
+    )
+    outcome = Run(case, run_options, new_run_id()).execute()
+    assert outcome.exit == "failed"
+    assert outcome.report_path is not None
+    return report.read(outcome.report_path)
+
+
+def _failure_picture(found: report.Report) -> bytes:
+    store = Store(found.archive.get("screenshots/run.axs") or b"")
+    return store.rebuild(_span(found, "code")["screenshots"]["on_failure"]).pixels
+
+
+RAW_PAGE = """
+from alyvix import node, web
+
+@node
+def run(ctx) -> None:
+    web.goto("{site}/repeat")
+    page = web.raw_page()
+    {typing}
+    page.locator("#missing").click(timeout=300)
+"""
+
+
+def test_a_secret_that_code_fills_through_the_raw_page_is_covered_and_shows_dots(
+    site: str, tmp_path: Path
+) -> None:
+    typing = 'page.locator("#plain").fill(ctx.params["password"].reveal())'
+    found = _code_report(RAW_PAGE.format(site=site, typing=typing), tmp_path)
+    assert _colours(_failure_picture(found), REPEATED["plain"]) == {COVER}
+    # The field showed dots while the browser filmed it: the video is safe to store.
+    assert "artifacts/video.webm" in found.archive.paths()
+    assert not [line for line in _log(found) if "is not stored" in line]
+
+
+def test_a_secret_that_code_types_with_the_keyboard_of_the_raw_page_drops_the_video(
+    site: str, tmp_path: Path
+) -> None:
+    typing = 'page.locator("#plain").click(); page.keyboard.type(ctx.params["password"].reveal())'
+    found = _code_report(RAW_PAGE.format(site=site, typing=typing), tmp_path)
+    assert "artifacts/video.webm" not in found.archive.paths()
+    assert [line for line in _log(found) if "is not stored" in line] == [
+        "The video of the run is not stored: a page showed a secret or sensitive value in clear."
+    ]
+
+
+OWN_BROWSER = """
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as library:
+    browser = library.chromium.launch()
+    page = browser.new_page(viewport={{"width": {width}, "height": {height}}})
+    page.goto("{site}/repeat")
+    page.locator("#plain").fill("{secret}")
+    page.locator("#show").click()
+    page.locator("#missing").click(timeout=300)
+"""
+
+
+def test_a_script_with_its_own_browser_gets_the_picture_of_its_failure_without_the_secret(
+    site: str, tmp_path: Path
+) -> None:
+    source = OWN_BROWSER.format(site=site, secret=HIDDEN, width=WIDTH, height=HEIGHT)
+    found = _code_report(source, tmp_path)
+    picture = _failure_picture(found)
+    # The field that got the secret, and the text of the page that repeats it.
+    for box in REPEATED.values():
+        assert _colours(picture, box) == {COVER}
+    assert "artifacts/video.webm" not in found.archive.paths()
+    assert (
+        "The video and the diagnostic trace of the run record the browser of the run. "
+        "The browser that the code started itself is not recorded."
+    ) in _log(found)
