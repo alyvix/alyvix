@@ -83,6 +83,28 @@ def test_the_page_has_the_size_of_the_fixture(page) -> None:
 """
 
 
+MARKED = """
+import pytest
+
+
+@pytest.mark.slow
+def test_slow(page) -> None:
+    page.goto("{site}/form")
+
+
+def test_quick(page) -> None:
+    page.goto("{site}/form")
+"""
+
+# The marker is declared, the slow tests are left out, and options that the run owns are
+# asked for in vain.
+SETTINGS = """[pytest]
+markers =
+    slow: tests that take long
+addopts = -m "not slow" --strict-markers --browser webkit --video on --capture=no
+"""
+
+
 def file_run(source: str, site: str, **files: str) -> CodeRun:
     code = {"code/n1.py": source.format(site=site), **files}
     return run_code(code_case([node("n1", "code.script")], code))
@@ -145,6 +167,40 @@ def test_the_conftest_of_the_test_case_changes_the_fixtures_of_the_library(site:
         },
     )
     assert done.outcome.exit == "ok", done.outcome.error_message
+
+
+def test_the_settings_of_pytest_of_the_test_case_select_the_tests(site: str) -> None:
+    done = file_run(MARKED, site, **{"code/pytest.ini": SETTINGS})
+    assert done.outcome.exit == "ok", done.outcome.error_message
+    # The engine of the run, once; the deselected test is not in the report.
+    tests = [name for name, _, parent in done.details() if parent == "Script"]
+    assert tests == ["test_quick[chromium]"]
+    assert (
+        "The test test_slow[chromium] did not run: it is deselected by -m or -k in "
+        "code/pytest.ini, or by the conftest."
+    ) in done.logs()
+
+
+def test_settings_of_pytest_that_it_does_not_accept_fail_the_node(site: str) -> None:
+    for settings, named in (
+        ("[pytest]\naddopts = -n 2\n", "unrecognized arguments: -n"),
+        ("[pytest]\naddopts = --import-mode=nothing\n", "argument --import-mode: invalid choice"),
+        ("[pytest\nx\n", ": code/pytest.ini:1: "),
+    ):
+        done = file_run(GENERATED, site, **{"code/pytest.ini": settings})
+        assert done.outcome.error_code == "tests_invalid"
+        message = done.outcome.error_message or ""
+        assert message.startswith("pytest does not accept the settings of code/pytest.ini: ")
+        assert named in message
+        assert message.endswith(". Take that option out of the file, or correct it.")
+        # No folder of this machine.
+        assert ":\\" not in message
+        assert "alyvix-tests-" not in message
+    done = file_run(GENERATED, site, **{"code/pytest.ini": "[pytest]\naddopts = -k other\n"})
+    assert (done.outcome.error_code, done.outcome.error_message) == (
+        "tests_missing",
+        "Every test of the file is deselected: look at -m and -k in code/pytest.ini.",
+    )
 
 
 def test_a_file_that_pytest_cannot_read_says_why(site: str) -> None:

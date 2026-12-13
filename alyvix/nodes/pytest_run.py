@@ -11,10 +11,17 @@ the spans of its actions inside; a failed test is a failed span with its message
 a mark skips is not executed. A failed test does not stop the next ones, and the node fails
 when a test failed.
 
-The file is written into a folder of its own for the time of the tests, with `conftest.py`
-next to it; the other modules of `code/lib/` are imported from memory, as for every code
-node. This module needs pytest: it is imported only when the extra `alyvix-alpha[pytest]` is
-installed.
+The settings of pytest are those of `code/pytest.ini` (markers, `addopts` with `-m` or `-k`,
+...), except what the run owns: its arguments come after `addopts`, so they win. A test that
+the settings deselect is not in the report, and the log of the run says why it did not run.
+
+The file is written into a folder of its own for the time of the tests, as `code/<node>.py`
+with `code/pytest.ini` beside it and `conftest.py` one folder above; the other modules of
+`code/lib/` are imported from memory, as for every code node. A debug run uses the files
+that it wrote into the workspace instead, so that the lines that the IDE marks are those of
+the file that runs; there only `conftest.py` is written, for the time of the tests, outside
+of `code/`, where the host looks for changes of the code. This module needs pytest: it is
+imported only when the extra `alyvix-alpha[pytest]` is installed.
 """
 
 import contextlib
@@ -22,20 +29,23 @@ import io
 import logging
 import sys
 import tempfile
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from pathlib import Path
 from typing import Final
 
 import pytest
 
 from alyvix.flow import NodeContext, NodeFailure
-from alyvix.flow.code import Declared
+from alyvix.flow.code import Declared, path_of
+from alyvix.nodes.code import CodeFiles
 from alyvix.perf import SpanRecorder
+from alyvix.testcase import PYTEST_SETTINGS_ENTRY
 from alyvix.web import WebSession, library_hook
 
 _LOG: Final = logging.getLogger(__name__)
 # The longest message of a failed test in its span: the first lines say what was expected.
 _MESSAGE_CHARACTERS: Final = 500
+_CONFTEST: Final = "code/lib/conftest.py"
 
 
 def _name(item: pytest.Item) -> str:
@@ -48,6 +58,17 @@ def _short(text: str) -> str:
     return text if len(text) <= _MESSAGE_CHARACTERS else text[: _MESSAGE_CHARACTERS - 3] + "..."
 
 
+def _refusal(said: str, settings: Path) -> str:
+    """Why pytest refused its settings, as it said it, with the file named as the test case
+    names it. The parser of the options says `usage: ...` first and the error on the next
+    line; the other errors are one line that begins with `ERROR:`."""
+    lines = [line.strip() for line in said.splitlines()]
+    reason = next((line.partition(" error: ")[2] for line in lines if " error: " in line), "")
+    if not reason:
+        reason = next((line[len("ERROR:") :] for line in lines if line.startswith("ERROR:")), "")
+    return _short(reason.replace(str(settings), PYTEST_SETTINGS_ENTRY)).rstrip(".")
+
+
 class _Tests:
     """The plug-in that connects the tests of one pytest session to the run."""
 
@@ -56,6 +77,7 @@ class _Tests:
         self._session = session
         self._recorder = ctx.service(SpanRecorder)
         self.collected: list[str] = []
+        self.deselected = 0
         self.failed: list[str] = []
         # Why pytest could not read the file; None when it could.
         self.unreadable: str | None = None
@@ -66,6 +88,20 @@ class _Tests:
         self._begun = False
         self._message: str | None = None
         self._skipped: str | None = None
+
+    def pytest_configure(self, config: pytest.Config) -> None:
+        # The run settings own the browser. `--browser` adds one each time it is given, so
+        # one more in the settings of the tests would run every test twice.
+        config.option.browser = [self._session.settings.engine]
+
+    def pytest_deselected(self, items: Sequence[pytest.Item]) -> None:
+        self.deselected += len(items)
+        for item in items:
+            self._ctx.log(
+                "info",
+                f"The test {_name(item)} did not run: it is deselected by -m or -k in "
+                f"{PYTEST_SETTINGS_ENTRY}, or by the conftest.",
+            )
 
     def pytest_collectreport(self, report: pytest.CollectReport) -> None:
         if report.failed and self.unreadable is None:
@@ -141,27 +177,43 @@ class _Tests:
         return [Declared(name, None) for name in self.collected if name not in self._ended]
 
 
-def run_tests(ctx: NodeContext, source: str, conftest: str | None) -> None:
-    """Run the tests of a test file with pytest; `conftest` is the text of the module
-    `conftest` of the test case, when it has one. Raises `NodeFailure` when a test failed or
-    pytest could not run the tests."""
+def run_tests(ctx: NodeContext, files: CodeFiles) -> None:
+    """Run the tests of the test file of the node with pytest. Raises `NodeFailure` when a
+    test failed or pytest could not run the tests."""
     session = ctx.service(WebSession)
     tests = _Tests(ctx, session)
     said = io.StringIO()
     known = set(sys.modules)
+    configured = files.text(PYTEST_SETTINGS_ENTRY)
     with tempfile.TemporaryDirectory(prefix="alyvix-tests-") as folder:
-        root = Path(folder)
+        temporary = Path(folder)
+        base = files.folder or temporary
+        root = base / "code"
         file = root / f"{ctx.node_id}.py"
-        file.write_text(source, encoding="utf-8", newline="\n")
-        if conftest is not None:
-            (root / "conftest.py").write_text(conftest, encoding="utf-8", newline="\n")
-        # An empty file of settings: pytest then looks for no other one above the folder.
-        settings = root / "pytest.ini"
-        settings.write_text("[pytest]\n", encoding="utf-8")
+        settings = base / PYTEST_SETTINGS_ENTRY
+        if files.folder is None:
+            root.mkdir()
+            file.write_text(files.text(path_of(ctx.node_id)) or "", encoding="utf-8", newline="\n")
+            if configured is not None:
+                settings.write_text(configured, encoding="utf-8", newline="\n")
+        if configured is None:
+            # An empty file of settings: pytest then looks for no other one above the folder.
+            settings = temporary / "pytest.ini"
+            settings.write_text("[pytest]\n", encoding="utf-8")
+        # pytest finds a conftest in the folder of the test file or above it.
+        shared = base / "conftest.py"
+        conftest = files.text(_CONFTEST)
+        if conftest is None:
+            # One that an interrupted debug run left in the workspace.
+            shared.unlink(missing_ok=True)
+        else:
+            shared.write_text(conftest, encoding="utf-8", newline="\n")
         arguments = [
             str(file),
             f"--rootdir={root}",
             f"--config-file={settings}",
+            # No conftest above the folder of the test case.
+            f"--confcutdir={base}",
             # No module of the tests stays under a short name that the next run would find.
             "--import-mode=importlib",
             # Only the two text streams of Python: the events of the run go on to its host.
@@ -173,23 +225,31 @@ def run_tests(ctx: NodeContext, source: str, conftest: str | None) -> None:
             # The spans of a run need one clock and one parent: the tests run in this process.
             "-p",
             "no:xdist",
-            # What the run settings own.
-            f"--browser={session.settings.engine}",
+            # What the run settings own; the browser is set when pytest starts (`_Tests`).
             "--video=off",
             "--tracing=off",
             "--screenshot=off",
-            f"--output={root / 'results'}",
+            f"--output={temporary / 'results'}",
         ]
         try:
             with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
                 code = pytest.main(arguments, plugins=[tests])
         finally:
+            if files.folder is not None:
+                shared.unlink(missing_ok=True)
             for name in set(sys.modules) - known:
-                if str(getattr(sys.modules[name], "__file__", None) or "").startswith(folder):
+                if str(getattr(sys.modules[name], "__file__", None) or "").startswith(str(base)):
                     del sys.modules[name]
     _LOG.debug("pytest ended with %s and said:\n%s", code, said.getvalue())
     ctx.service(SpanRecorder).not_reached(ctx.position, tests.not_run())
     session.code_picture = tests.picture
+    if code == pytest.ExitCode.USAGE_ERROR and configured is not None:
+        raise NodeFailure(
+            "tests_invalid",
+            f"pytest does not accept the settings of {PYTEST_SETTINGS_ENTRY}: "
+            f"{_refusal(said.getvalue(), settings)}. Take that option out of the file, or "
+            "correct it.",
+        )
     if tests.unreadable is not None:
         raise NodeFailure(
             "tests_invalid", f"pytest could not read the test file: {tests.unreadable}"
@@ -199,6 +259,11 @@ def run_tests(ctx: NodeContext, source: str, conftest: str | None) -> None:
             "tests_failed",
             f"{len(tests.failed)} of {len(tests.collected)} tests failed: "
             f"{', '.join(tests.failed)}.",
+        )
+    if code == pytest.ExitCode.NO_TESTS_COLLECTED and tests.deselected:
+        raise NodeFailure(
+            "tests_missing",
+            f"Every test of the file is deselected: look at -m and -k in {PYTEST_SETTINGS_ENTRY}.",
         )
     if code == pytest.ExitCode.NO_TESTS_COLLECTED:
         raise NodeFailure("tests_missing", "pytest found no test in the file.")

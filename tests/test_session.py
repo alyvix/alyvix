@@ -373,7 +373,8 @@ def test_save_writes_the_test_case_the_host_sends(host: Host, tmp_path: Path) ->
     logic = loaded["testcase"]
     logic["variables"].append({"name": "retries", "type": "integer", "default": 2})
     path = tmp_path / "copy.alyvix"
-    code = {"code/n7.py": "def run(ctx):\n    return 1\n"}
+    # The settings of pytest are a file of the code too.
+    code = {"code/n7.py": "def run(ctx):\n    return 1\n", "code/pytest.ini": "[pytest]\n"}
     result = host.call(
         "save", {"path": str(path), "testcase": logic, "layout": loaded["layout"], "code": code}
     )
@@ -382,6 +383,7 @@ def test_save_writes_the_test_case_the_host_sends(host: Host, tmp_path: Path) ->
     assert written.logic == logic
     assert written.layout == loaded["layout"]
     assert written.archive.get("code/n7.py") == code["code/n7.py"].encode()
+    assert host.call("load", {"path": str(path)})["code"] == code
     # The other entries of the loaded file are kept, and so is its identifier.
     assert "assets/screenshots/definition.axs" in written.archive.paths()
     assert result["manifest"]["testcase_id"] == loaded["manifest"]["testcase_id"]

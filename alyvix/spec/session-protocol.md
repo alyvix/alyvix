@@ -457,9 +457,12 @@ _A debug run. Every wait of a run is announced by `paused` and ended by `resumed
   them.
 - **Breakpoints in code files** stop a `debug` run that got a `workspace`: a folder of the
   host for the code of this test case. The runtime writes the code files there before the run
-  starts (`code/<node id>.py`, `code/lib/<name>.py`; a file that is the same is not touched, a
-  code file that the test case does not have is removed) and runs the code under those file
-  names. No debugger is loaded until a marked line is reached. Then:
+  starts (`code/<node id>.py`, `code/lib/<name>.py`, `code/pytest.ini`; a file that is the
+  same is not touched, a code file that the test case does not have is removed) and runs the
+  code under those file names: pytest runs a test file from there, with those settings. For
+  the time of the tests of a test file it also writes the module `conftest` of `code/lib/` as
+  `conftest.py` at the top of the folder, outside of `code/`, and removes it after them. No
+  debugger is loaded until a marked line is reached. Then:
 
   1. the runtime starts a debug server on a loopback port that the operating system chooses,
      once for the life of the process;

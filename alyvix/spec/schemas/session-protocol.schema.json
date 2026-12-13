@@ -96,9 +96,9 @@
       "additionalProperties": false
     },
     "codeFiles": {
-      "description": "Source files of the code folder of the archive, by path inside it, for example code/n7.py.",
+      "description": "Source files of the code folder of the archive, by path inside it, for example code/n7.py, and the settings of pytest for the test files, code/pytest.ini.",
       "type": "object",
-      "propertyNames": { "pattern": "^code/(lib/)?[A-Za-z0-9_]+\\.py$" },
+      "propertyNames": { "pattern": "^code/((lib/)?[A-Za-z0-9_]+\\.py|pytest\\.ini)$" },
       "additionalProperties": { "type": "string" }
     },
     "variable": {

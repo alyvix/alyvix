@@ -40,8 +40,11 @@ MANIFEST_ENTRY = "manifest.json"
 TESTCASE_ENTRY = "testcase.json"
 LAYOUT_ENTRY = "layout.json"
 CODE_FOLDER = "code/"
-# The code files of a test case: one for a node, and the modules of `code/lib/`.
-CODE_FILE = re.compile(r"code/(lib/)?[A-Za-z0-9_]+\.py")
+# The settings of pytest for the test files of the code nodes.
+PYTEST_SETTINGS_ENTRY = "code/pytest.ini"
+# The code files of a test case: one for a node, the modules of `code/lib/`, and the settings
+# of pytest.
+CODE_FILE = re.compile(r"code/(?:(?:lib/)?[A-Za-z0-9_]+\.py|pytest\.ini)")
 # The extra Python packages of the code nodes.
 REQUIREMENTS_ENTRY = "requirements.txt"
 # One line of it: a package of the index with one exact version. Nothing else can be
@@ -87,8 +90,8 @@ class Testcase:
 
     @property
     def code(self) -> dict[str, str]:
-        """The code files (`code/n7.py`, `code/lib/helpers.py`) as texts, by their path. A
-        byte that is not UTF-8 becomes the replacement character."""
+        """The code files (`code/n7.py`, `code/lib/helpers.py`, `code/pytest.ini`) as texts,
+        by their path. A byte that is not UTF-8 becomes the replacement character."""
         files: dict[str, str] = {}
         for path in self.archive.paths():
             data = self.archive.get(path)

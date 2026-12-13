@@ -26,6 +26,7 @@ from flows import node
 
 from alyvix import testcase
 from alyvix.session import protocol
+from alyvix.session.runner import _check_out
 
 PATIENCE_S = 30.0
 RUN = {"trigger": "manual", "testcase_name": "example"}
@@ -269,6 +270,72 @@ def test_a_marked_line_stops_a_script_that_runs_on_a_thread_of_its_own(
     finally:
         ide.close()
     assert session.call("shutdown") == {}
+
+
+# A test file for pytest, with a fixture of the conftest of the test case.
+TESTS = """import pytest
+
+
+@pytest.fixture
+def doubled(start: int) -> int:
+    return start * 2
+
+
+def test_total(doubled: int) -> None:
+    total = doubled
+    total = total + 3
+    assert total == 33
+"""
+CONFTEST = """import pytest
+
+
+@pytest.fixture
+def start() -> int:
+    return 15
+"""
+
+
+def test_a_marked_line_stops_a_test_of_a_test_file(session: Session, tmp_path: Path) -> None:
+    path = tmp_path / "example.alyvix"
+    code = {"code/n1.py": TESTS, "code/lib/conftest.py": CONFTEST}
+    testcase.save(code_case([node("n1", "code.script")], code), path)
+    session.call("initialize", {"protocol_version": 1, "host": {"name": "test", "version": "1"}})
+    assert session.call("load", {"path": str(path)})["problems"] == []
+    session.call("set_breakpoints", {"nodes": [], "code": [{"file": "code/n1.py", "line": 11}]})
+    workspace = tmp_path / "workspace"
+    session.call("debug", {"options": RUN, "workspace": str(workspace)})
+    attach = session.event("debug.attach")
+    # pytest runs the test file of the workspace, the one that the IDE has open.
+    file = workspace / "code" / "n1.py"
+    assert (attach["file"], attach["line"]) == (str(file), 11)
+    # The conftest is beside the tests for their time, outside of the code that the host
+    # watches.
+    assert (workspace / "conftest.py").read_text(encoding="utf-8") == CONFTEST
+    ide = Ide(attach["port"])
+    try:
+        thread, frame = ide.stopped()
+        assert Path(frame["source"]["path"]) == file
+        assert (frame["name"], frame["line"]) == ("test_total", 11)
+        assert ide.variables(frame)["total"] == "30"
+        ide.done(ide.send("continue", {"threadId": thread}))
+        statuses: dict[str, str] = {}
+        while (span := session.event("span.finished"))["kind"] != "run":
+            statuses[span["name"]] = span["status"]
+        assert statuses["test_total"] == "ok"
+        assert session.event("run.finished")["exit"] == "ok"
+    finally:
+        ide.close()
+    assert not (workspace / "conftest.py").exists()
+    assert session.call("shutdown") == {}
+
+
+def test_the_workspace_has_the_settings_of_pytest_of_the_test_case(tmp_path: Path) -> None:
+    _check_out({"code/n1.py": TESTS, "code/pytest.ini": "[pytest]\n"}, tmp_path)
+    assert (tmp_path / "code" / "pytest.ini").read_text(encoding="utf-8") == "[pytest]\n"
+    # Settings that the test case does not have any more are removed, as a code file is.
+    _check_out({"code/n1.py": TESTS}, tmp_path)
+    assert not (tmp_path / "code" / "pytest.ini").exists()
+    assert (tmp_path / "code" / "n1.py").is_file()
 
 
 def test_a_stop_ends_the_wait_for_the_ide(session: Session, tmp_path: Path) -> None:

@@ -1624,6 +1624,18 @@ python -m pip install "alyvix-alpha[pytest]"   # pytest and the pytest plug-in o
   those of the plug-in (`browser_context_args`). The tests run one after the other in this
   process; the video, the trace and the screenshots of the plug-in are off, because the run
   settings own them. Without the extra the node fails with `pytest_missing` and names it.
+- **The settings of pytest** are the file `code/pytest.ini` of the test case, one for all its
+  test files: markers (`markers =`), `addopts` with `-m` or `-k`, and the other settings of
+  pytest. A test that they deselect does not run and is not in the report, as pytest leaves
+  it out of its own reports; the log of the run names it and says why. What the run owns
+  stays with the run, whatever the file says: the browser engine, the window, the video, the
+  trace and the screenshots of the plug-in, the folder of its output, the capture of the
+  output, the import mode, and no cache and no spreading of the tests over processes. The
+  options of the run come after `addopts`, so they win; when pytest does not accept the
+  file (an option of a plug-in that is not there, such as `-n`, a value that pytest does not
+  know, a line it cannot read), the node fails with `tests_invalid` and a message that names
+  the option and says to take it out of the file. A `pyproject.toml` is not read: its
+  section `[tool.pytest.ini_options]` goes into `code/pytest.ini` as the section `[pytest]`.
 - **Secrets.** A call that gives an element a text equal to a secret of the run is treated
   as `web.fill` treats it: the element is covered in the pictures of its page, and shows dots
   while the run records a video or a trace, in the browser of the run and in one that the
@@ -1649,8 +1661,11 @@ python -m pip install "alyvix-alpha[pytest]"   # pytest and the pytest plug-in o
   log of the run says so). What the run does for the recordings (the video of a page that
   waits for its first picture, the end of a trace) is part of the time of the script node,
   not of the spans of its actions.
-- **A breakpoint of an IDE** does not stop inside a test file, which pytest runs from a
-  copy.
+- **A breakpoint of an IDE** stops inside a test file as in any code file. A debug run gives
+  pytest the files that it wrote into the workspace (`code/<node>.py`, `code/pytest.ini`),
+  so the lines that the IDE marks are those of the file that runs. The conftest is written
+  for the time of the tests as `conftest.py` at the top of the workspace, outside of `code/`:
+  a line marked in `code/lib/conftest.py` does not stop the run.
 - **The version of the library** is the one inside the Alyvix environment, not one of the
   script.
 
@@ -1688,6 +1703,7 @@ flowchart LR
     SAME["exec on the thread of the run"]
     APART["flow/code.py run_apart: a thread of its own"]
     PYTEST["nodes/pytest_run.py: pytest.main with the plug-in of ours"]
+    SETTINGS["code/pytest.ini of the test case"]
     SCRIPT["exec of the script: sync_playwright or asyncio.run"]
     HOOK["web/library_hook.py"]
     RECORDER["perf.SpanRecorder"]
@@ -1695,6 +1711,7 @@ flowchart LR
     FILES -->|"neither tests nor a start of the library"| SAME
     FILES -->|"uses sync_playwright or async_playwright, or has tests"| APART
     APART -->|"a test file"| PYTEST
+    SETTINGS -->|"markers, addopts: before the options of the run, which win"| PYTEST
     APART -->|"a plain script"| SCRIPT
     PYTEST -->|"one span for each test: begin_detail, end_detail, not_reached"| RECORDER
     PYTEST -->|"the calls of the tests and of the fixtures"| HOOK
@@ -1851,7 +1868,9 @@ are in no measure, no budget and no timeout (`Run._off_the_clocks`); what the us
 IDE after the first step is time of the node. `alyvix run` and a server never start a debug
 server: only the `debug` command of a session with a workspace folder does. A marked line
 stops on the thread of the run and on the thread of a script that starts the browser library
-itself (`alyvix.flow.code.run_apart`); other threads that the code starts are not stopped.*
+itself (`alyvix.flow.code.run_apart`), which is also the thread of the tests of a test file:
+pytest runs the test file of the workspace, so a marked line of a test stops there. Other
+threads that the code starts are not stopped.*
 
 The public call of the debugger for "break here" stops one line late and in the calling
 function, so `code_debug._suspend` uses two functions of the debugger that are not public.

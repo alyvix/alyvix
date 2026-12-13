@@ -110,6 +110,11 @@ class CodeFiles:
         self._folder = folder
         self._loaded: dict[str, _Loaded] = {}
 
+    @property
+    def folder(self) -> Path | None:
+        """Where a debug run wrote the files; None when they are only in memory."""
+        return self._folder
+
     def file_name(self, entry: str) -> str:
         """The file name that the compiled code of an entry carries."""
         return entry if self._folder is None else str(self._folder / entry)
@@ -316,7 +321,7 @@ def _tests(ctx: NodeContext, files: CodeFiles) -> None:
     # It needs pytest, which is not installed with the package itself.
     from alyvix.nodes.pytest_run import run_tests
 
-    run_tests(ctx, files.text(path_of(ctx.node_id)) or "", files.text(f"{_LIB}conftest.py"))
+    run_tests(ctx, files)
 
 
 def _place(files: CodeFiles, error: BaseException) -> str:

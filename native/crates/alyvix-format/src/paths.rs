@@ -73,6 +73,7 @@ fn is_testcase_path(path: &str) -> bool {
             | "testcase.json"
             | "layout.json"
             | "requirements.txt"
+            | "code/pytest.ini"
             | "assets/screenshots/index.json"
     ) {
         return true;
@@ -127,6 +128,7 @@ mod tests {
             "requirements.txt",
             "code/n7.py",
             "code/lib/helpers.py",
+            "code/pytest.ini",
             "assets/screenshots/index.json",
             "assets/screenshots/definition.axs",
             "assets/templates/logo.png",
@@ -169,6 +171,9 @@ mod tests {
             "code/.py",
             "code/n1.txt",
             "code/lib/pkg/module.py",
+            "code/lib/pytest.ini",
+            "code/pyproject.toml",
+            "code/setup.cfg",
             "code\\n1.py",
             "C:/testcase.json",
             "assets/files/a:b",

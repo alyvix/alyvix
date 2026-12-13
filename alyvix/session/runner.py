@@ -50,7 +50,13 @@ from alyvix.nodes.code import CodeFiles
 from alyvix.report import new_run_id
 from alyvix.session.code_debug import CodeBreakpoints, Moment
 from alyvix.session.live import LiveBrowser
-from alyvix.testcase import CODE_FILE, TEMPLATE_FOLDER, Testcase, pinned
+from alyvix.testcase import (
+    CODE_FILE,
+    PYTEST_SETTINGS_ENTRY,
+    TEMPLATE_FOLDER,
+    Testcase,
+    pinned,
+)
 
 __all__ = [
     "CAPABILITIES",
@@ -772,7 +778,7 @@ def _check_out(code: Mapping[str, str], folder: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.is_file() or path.read_bytes() != data:
             path.write_bytes(data)
-    for pattern in ("code/*.py", "code/lib/*.py"):
+    for pattern in ("code/*.py", "code/lib/*.py", PYTEST_SETTINGS_ENTRY):
         for path in folder.glob(pattern):
             if path.relative_to(folder).as_posix() not in wanted:
                 path.unlink()

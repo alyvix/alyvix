@@ -41,6 +41,7 @@ folder an archive is unpacked into.
 | `requirements.txt` | no | Python packages of the code nodes |
 | `code/<name>.py` | no | Source of a code node |
 | `code/lib/<name>.py` | no | Modules shared by the code nodes |
+| `code/pytest.ini` | no | Settings of pytest for the test files of the code nodes: markers, `addopts`. A text in UTF-8, like every entry under `code/` |
 | `assets/screenshots/index.json` | no | Which screenshot belongs to which node |
 | `assets/screenshots/<name>.axs` | no | Screenshot stores, see `imgstore.md` |
 | `assets/templates/<name>.png` | no | Templates of the vision nodes: the box of an image component, cut without loss from the definition screenshot of its node when the test case is saved through a session (`session-protocol.md`, "Templates") |
