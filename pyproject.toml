@@ -41,6 +41,11 @@ classifiers = [
     "Topic :: System :: Monitoring",
 ]
 
+[project.optional-dependencies]
+# Runs a test file for pytest as a script node (alyvix/nodes/pytest_run.py). The plug-in of
+# the browser library has an exact version, as the library has.
+pytest = ["pytest>=9.2,<10", "pytest-playwright==0.10.0"]
+
 [project.scripts]
 alyvix = "alyvix.cli:main"
 
@@ -49,6 +54,8 @@ dev = [
     "mypy==2.4.1",
     "pip-audit==2.10.1",
     "pytest==9.2.0",
+    # For the tests of the script nodes that are test files (the extra `pytest`).
+    "pytest-playwright==0.10.0",
     "ruff==0.17.6",
     # A certificate authority for the tests of sites with a certificate nobody trusts.
     "trustme==1.2.1",
@@ -89,4 +96,6 @@ files = ["alyvix", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+# The plug-in of the browser library is for the test files that a script node runs, not
+# for the tests of this project.
+addopts = "-ra -p no:playwright"

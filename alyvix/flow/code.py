@@ -257,15 +257,28 @@ def running() -> NodeContext:
 
 
 def starts_library(tree: ast.AST) -> bool:
-    """True when the code names a function that starts the browser library."""
+    """True when the code uses a function that starts the browser library. An import of it
+    alone is not a use: the code that the converter keeps from a script has the imports of
+    the script."""
+    names = set(_LIBRARY_STARTS)
     for item in ast.walk(tree):
-        if isinstance(item, ast.Name) and item.id in _LIBRARY_STARTS:
-            return True
-        if isinstance(item, ast.Attribute) and item.attr in _LIBRARY_STARTS:
-            return True
-        if isinstance(item, ast.alias) and item.name in _LIBRARY_STARTS:
-            return True
-    return False
+        if isinstance(item, ast.alias) and item.name in _LIBRARY_STARTS and item.asname:
+            names.add(item.asname)
+    return any(
+        (isinstance(item, ast.Name) and item.id in names)
+        or (isinstance(item, ast.Attribute) and item.attr in _LIBRARY_STARTS)
+        for item in ast.walk(tree)
+    )
+
+
+def has_tests(tree: ast.Module) -> bool:
+    """True when the file is a test file for pytest: a test function or a test class is at
+    its top."""
+    return any(
+        (isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef) and item.name.startswith("test_"))
+        or (isinstance(item, ast.ClassDef) and item.name.startswith("Test"))
+        for item in tree.body
+    )
 
 
 def imported(tree: ast.AST) -> set[str]:

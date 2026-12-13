@@ -448,6 +448,9 @@ class WebSession:
         # True from `warm_up` until a step takes a page: nothing happened in the context yet.
         self._warm = False
         self._sandbox = True
+        # The picture that code with a browser of its own took when a call of it
+        # failed: the next screenshot of the run. Set by `library_hook`.
+        self.code_picture: bytes | None = None
         # What a device preset adds to the settings: user agent, mobile, touch.
         self._device: dict[str, Any] = {}
         self._requests: APIRequestContext | None = None
@@ -519,7 +522,7 @@ class WebSession:
         return tuple((video, opened.film_began(video)) for video, opened in self._filmed)
 
     @property
-    def _films(self) -> bool:
+    def films(self) -> bool:
         """True when the browser records pictures of the pages: a video, or a trace."""
         recording = self._recording
         return recording is not None and (recording.video or recording.trace)
@@ -1103,14 +1106,14 @@ class WebSession:
         page.
 
         Raises the errors of the browser library."""
-        if self._films:
+        if self.films:
             element.evaluate(_DOTS, timeout=timeout_ms)
 
     def _check_hidden(self, page: Page) -> None:
         """While a video or a trace is recorded, note when a document of `page` shows a
         private text in clear: a field that lost its dots, or a text that repeats the value.
         """
-        if not self._films or self._revealed or not self._private:
+        if not self.films or self._revealed or not self._private:
             return
         texts = sorted(self._private)
         try:
@@ -1150,9 +1153,13 @@ class WebSession:
         return page.screenshot(full_page=full_page, mask=covered, timeout=timeout_ms, style=style)
 
     def run_screenshot(self, *, timeout_ms: float) -> bytes | None:
-        """A PNG picture of the viewport of the current page, for the screenshots of a run. It
+        """A PNG picture of the viewport of the current page, for the screenshots of a run;
+        after a failure of code with a browser of its own, the picture of that failure. It
         never starts the browser or opens a page: None when there is no page. None too when
         the picture could not be taken, and the log of the run says so."""
+        kept, self.code_picture = self.code_picture, None
+        if kept is not None:
+            return kept
         context = self._context
         page = None if context is None else self._current(context)
         if page is None:

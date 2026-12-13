@@ -239,7 +239,7 @@ class Run:
             secrets=options.secrets.values(),
             camera=self._screenshot if pictures else None,
             prepare=self._warm_up if self._needs_browser else None,
-            settle=self._first_pictures if self._needs_browser else None,
+            settle=self._after_node,
         )
         folder = options.workspace if options.debug and emit is not None else None
         if folder is not None:
@@ -387,10 +387,13 @@ class Run:
             # The first step in the browser starts it again and reports why it cannot.
             _LOG.info("the browser did not start ahead of the flow")
 
-    def _first_pictures(self) -> None:
+    def _after_node(self) -> None:
         """After a node: let the video of a page that just opened take its first picture, so
-        that the video shows the page as it was before the next node does something to it."""
-        self._session.await_first_pictures()
+        that the video shows the page as it was before the next node does something to it.
+        The picture that failed code left belongs to its node only."""
+        self._session.code_picture = None
+        if self._needs_browser:
+            self._session.await_first_pictures()
 
     def _recording(self, folder: Path) -> web.Recording | None:
         """What the browser records, by the policies of the test case: nothing that cannot be

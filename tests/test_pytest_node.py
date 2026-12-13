@@ -1,0 +1,155 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""A test file for pytest as the script of a node: pytest runs it with the plug-in of the
+browser library, and each test is a span with the spans of its actions inside."""
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+from code_cases import CodeRun, code_case, run_code
+from flows import node
+
+PAGES: dict[str, str | bytes] = {
+    "/form": """<title>Form</title>
+        <label>User <input id="user"></label>
+        <button onclick="out.textContent = 'hello ' + user.value">Go</button>
+        <p id="out"></p>""",
+}
+
+# As the code generator of the library writes a test for pytest.
+GENERATED = """
+import re
+from playwright.sync_api import Page, expect
+
+
+def test_example(page: Page) -> None:
+    page.goto("{site}/form")
+    page.get_by_label("User").fill("anna")
+    page.get_by_role("button", name="Go").click()
+    expect(page.locator("#out")).to_have_text("hello anna")
+"""
+
+SEVERAL = """
+import pytest
+from playwright.sync_api import Page, expect
+
+
+@pytest.fixture
+def form(page: Page) -> Page:
+    page.goto("{site}/form")
+    return page
+
+
+@pytest.mark.parametrize("name", ["anna", "bob"])
+def test_greets(form: Page, name: str) -> None:
+    form.get_by_label("User").fill(name)
+    form.get_by_role("button", name="Go").click()
+    expect(form.locator("#out")).to_have_text("hello " + name)
+
+
+def test_fails(form: Page) -> None:
+    expect(form.locator("#out")).to_have_text("never", timeout=300)
+
+
+@pytest.mark.skip(reason="not ready")
+def test_skipped(form: Page) -> None:
+    form.get_by_label("User").fill("nobody")
+
+
+def test_after_the_failure(form: Page) -> None:
+    assert form.title() == "Form"
+"""
+
+CONFTEST = """
+import pytest
+
+
+@pytest.fixture(scope="session")
+def browser_context_args(browser_context_args):
+    return {**browser_context_args, "viewport": {"width": 500, "height": 400}}
+"""
+
+SIZED = """
+import sizes
+
+
+def test_the_page_has_the_size_of_the_fixture(page) -> None:
+    assert page.viewport_size == sizes.EXPECTED
+"""
+
+
+def file_run(source: str, site: str, **files: str) -> CodeRun:
+    code = {"code/n1.py": source.format(site=site), **files}
+    return run_code(code_case([node("n1", "code.script")], code))
+
+
+def test_a_generated_test_file_gives_one_span_per_test_and_per_action(site: str) -> None:
+    done = file_run(GENERATED, site)
+    assert done.outcome.exit == "ok", done.outcome.error_message
+    test = "test_example[chromium]"
+    assert done.details() == [
+        (test, "ok", "Script"),
+        (f"goto {site.partition('://')[2]}/form", "ok", test),
+        ('fill "User"', "ok", test),
+        ('click "Go"', "ok", test),
+        ('assert text "#out"', "ok", test),
+    ]
+
+
+def test_each_test_has_its_status_and_a_failed_one_does_not_stop_the_next(
+    site: str, tmp_path: Path
+) -> None:
+    code = {"code/n1.py": SEVERAL.format(site=site)}
+    done = run_code(code_case([node("n1", "code.script")], code), report_dir=tmp_path)
+    assert done.outcome.error_code == "tests_failed"
+    assert done.outcome.error_message == "1 of 5 tests failed: test_fails[chromium]."
+    statuses = {name: status for name, status, parent in done.details() if parent == "Script"}
+    assert statuses == {
+        "test_greets[chromium-anna]": "ok",
+        "test_greets[chromium-bob]": "ok",
+        "test_fails[chromium]": "failed",
+        "test_skipped[chromium]": "not_executed",
+        "test_after_the_failure[chromium]": "ok",
+    }
+    failed = done.span("test_fails[chromium]")
+    assert failed["error_code"] == "test_failed"
+    assert "never" in failed["error_message"]
+    # What the fixture of the file does is inside the test that asked for it.
+    inside = [name for name, _, parent in done.details() if parent == "test_greets[chromium-bob]"]
+    assert inside[0].startswith("goto ")
+    assert inside[1:] == ['fill "User"', 'click "Go"', 'assert text "#out"']
+    assert "The test test_skipped[chromium] was skipped: not ready" in done.logs()
+    # The picture of the page of the failed test, taken before pytest closed the page.
+    assert "on_failure" in done.span("Script")["screenshots"]
+
+
+def test_the_conftest_of_the_test_case_changes_the_fixtures_of_the_library(site: str) -> None:
+    done = file_run(
+        SIZED,
+        site,
+        **{
+            "code/lib/conftest.py": CONFTEST,
+            "code/lib/sizes.py": "EXPECTED = {'width': 500, 'height': 400}\n",
+        },
+    )
+    assert done.outcome.exit == "ok", done.outcome.error_message
+
+
+def test_a_file_that_pytest_cannot_read_says_why(site: str) -> None:
+    done = file_run("import nothing_like_this\n\ndef test_one() -> None:\n    pass\n", site)
+    assert done.outcome.error_code == "tests_invalid"
+    assert "nothing_like_this" in (done.outcome.error_message or "")
+
+
+def test_without_the_extra_the_node_names_it(site: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    find_spec = importlib.util.find_spec
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name, *rest: None if name == "pytest_playwright" else find_spec(name, *rest),
+    )
+    done = file_run(GENERATED, site)
+    assert done.outcome.error_code == "pytest_missing"
+    assert "alyvix-alpha[pytest]" in (done.outcome.error_message or "")

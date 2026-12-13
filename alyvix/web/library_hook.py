@@ -12,6 +12,11 @@ becomes a detail span under the code node, named like the node that does the sam
 in the page like a step of `alyvix.web`. The other calls (reading a text, counting elements)
 are part of the time of what is around them.
 
+Code that starts the library itself works with a browser of its own, which is gone when
+the code ends. When a call of such code fails, the hook takes the picture of its page at
+that moment, with the private texts of the run covered, and the run uses it as the
+picture of the failed node.
+
 This uses names inside the library, so it is right only for the version of the library that
 the package pins; `tests/test_library_hook.py` fails when an upgrade moves them.
 """
@@ -21,6 +26,7 @@ import logging
 import os
 import re
 import types
+import weakref
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from importlib import resources
@@ -37,8 +43,8 @@ from playwright.sync_api import Error
 from playwright.sync_api import TimeoutError as LibraryTimeout
 
 from alyvix.convert import mapping
-from alyvix.flow import NodeContext, NodeFailure
-from alyvix.flow.code import code_context, detail_level
+from alyvix.flow import MIN_MASKED_CHARACTERS, NodeContext, NodeFailure
+from alyvix.flow.code import apart, code_context, detail_level
 from alyvix.perf.recorder import SpanRecorder
 from alyvix.web import details
 from alyvix.web.browsers import use_browsers_dir
@@ -52,6 +58,8 @@ _END: Final = "([origin, until, level]) => window.__alyvix_timing.end(origin, un
 # How long the page may take to answer a question of the timing: a page that shows a dialog
 # does not answer, and the call is then measured on the clock of the program.
 _ASK_S: Final = 2.0
+# How long the picture of a page at a failure may take.
+_PICTURE_MS: Final = 5000
 
 # The tables of the converter, by the class of the library that a call belongs to. A page
 # has the calls of an element too, with a selector (`page.click("#go")`).
@@ -76,6 +84,10 @@ _PACKAGE: Final = str(Path(__file__).parents[1]) + os.sep
 # The code nodes that have a call with a span open now. Two calls of one node that run at
 # the same time (`asyncio.gather`) cannot both be the innermost span: the second has none.
 _OPEN: Final[set[tuple[object, str]]] = set()
+
+# The elements of a page of the code that got a private text of the run: a picture of the
+# page covers them, as it covers the fields that a step of `alyvix.web` filled.
+_COVERED: Final[weakref.WeakKeyDictionary[Any, set[str]]] = weakref.WeakKeyDictionary()
 
 _Wrap = Callable[[Any, Callable[..., Awaitable[Any]], ApiCallOptions | None], Awaitable[Any]]
 _original: _Wrap | None = None
@@ -167,6 +179,15 @@ class _Call:
     begun: bool = False
 
     @property
+    def _session(self) -> WebSession | None:
+        """The browser of the run, which knows the private texts and keeps the picture of a
+        failure; None in a run without one."""
+        try:
+            return self.ctx.service(WebSession)
+        except NodeFailure:
+            return None
+
+    @property
     def _key(self) -> tuple[object, str]:
         position = self.ctx.position
         return (position.call_stack, position.node)
@@ -177,6 +198,10 @@ class _Call:
             return
         # Taken before the page is asked: the other call can begin while this one waits.
         _OPEN.add(self._key)
+        session = self._session
+        if session is not None and apart():
+            # The code went on after a call that failed: its picture is of no failure.
+            session.code_picture = None
         try:
             if self.page is not None:
                 self.origin = await _ask(self.page, _START, None)
@@ -210,6 +235,10 @@ class _Call:
             recorder.end_detail(position, browser_ms=duration, attributes=found)
         else:
             recorder.end_detail(position)
+        session = self._session
+        if error is not None and self.page is not None and session is not None and apart():
+            # After the span has ended: the picture is in no measure.
+            session.code_picture = await _picture(self.page, session.private_texts)
 
 
 async def _ask(page: Any, expression: str, argument: object) -> object:
@@ -225,6 +254,60 @@ async def _ask(page: Any, expression: str, argument: object) -> object:
         return await asyncio.wait_for(asked, _ASK_S)
     except (Error, TimeoutError):
         return None
+
+
+async def _picture(page: Any, private: frozenset[str]) -> bytes | None:
+    """A PNG picture of a page of the code, with what must not be seen covered; None when the
+    page cannot give one."""
+    if _original is None:
+        return None
+    covered = [
+        page.locator(selector, None, None, None, None) for selector in _COVERED.get(page, ())
+    ]
+    covered += [
+        page.get_by_text(text, None)
+        for text in sorted(private)
+        if len(text) >= MIN_MASKED_CHARACTERS
+    ]
+    options: dict[str, Any] = dict.fromkeys(
+        (
+            "type",
+            "path",
+            "quality",
+            "omit_background",
+            "full_page",
+            "clip",
+            "animations",
+            "caret",
+            "scale",
+            "mask_color",
+            "style",
+        )
+    )
+    asked = _original(
+        page,
+        lambda _zone: page.screenshot(timeout=_PICTURE_MS, mask=covered, **options),
+        ApiCallOptions(internal=True),
+    )
+    try:
+        found: bytes = await asyncio.wait_for(asked, _PICTURE_MS / 1000 + _ASK_S)
+    except (Error, TimeoutError):
+        return None
+    return found
+
+
+def picture(page: object, private: frozenset[str]) -> bytes | None:
+    """A PNG picture of a page that code holds as an object of the synchronous interface of
+    the library, with what must not be seen covered; None when it cannot be taken."""
+    inner = getattr(page, "_impl_obj", None)
+    wait = getattr(page, "_sync", None)
+    if type(inner).__name__ != "Page" or not callable(wait):
+        return None
+    try:
+        found = wait(_picture(inner, private))
+    except Error:
+        return None
+    return found if isinstance(found, bytes) else None
 
 
 def _begin(owner: object, trace: Mapping[str, Any], function: object) -> _Call | None:
@@ -249,9 +332,26 @@ def _begin(owner: object, trace: Mapping[str, Any], function: object) -> _Call |
     kept = _cells(function)
     verb = known.node.partition(".")[2].replace("_", " ")
     params = kept.get("params")
+    page = _page_of(owner)
+    _cover(ctx, page, params)
     wait = params.get("waitUntil") if isinstance(params, Mapping) else None
     until = (wait if isinstance(wait, str) else "load") if method in _NAVIGATIONS else ""
-    return _Call(ctx, f"{verb}{_target(kept)}", _page_of(owner), until, detail_level())
+    return _Call(ctx, f"{verb}{_target(kept)}", page, until, detail_level())
+
+
+def _cover(ctx: NodeContext, page: Any, params: object) -> None:
+    """Remember the element of a call that gives it a private text of the run."""
+    if page is None or not isinstance(params, Mapping):
+        return
+    selector = params.get("selector")
+    try:
+        private = ctx.service(WebSession).private_texts
+    except NodeFailure:
+        return
+    if isinstance(selector, str) and any(
+        isinstance(value, str) and value in private for value in params.values()
+    ):
+        _COVERED.setdefault(page, set()).add(selector)
 
 
 class _Contexts:
@@ -269,6 +369,17 @@ class _Contexts:
             )
         except Error as error:
             _LOG.info("a browser of the code is measured on the clock of the program: %s", error)
+        ctx = code_context()
+        try:
+            session = None if ctx is None else ctx.service(WebSession)
+        except NodeFailure:
+            return
+        if session is not None and session.films:
+            session.tell(
+                "info",
+                "The video and the diagnostic trace of the run record the browser of the run. "
+                "The browser that the code started itself is not recorded.",
+            )
 
 
 def install() -> None:

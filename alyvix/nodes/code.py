@@ -3,7 +3,8 @@
 
 """Code nodes. `code.python` calls the function that `@node` marks in `code/<node id>.py`,
 with the inputs of the node as its arguments, and gives what it returns as the outputs;
-`code.script` runs a whole file.
+`code.script` runs a whole file; a file with tests for pytest is run by pytest
+(`pytest_run`).
 
 The code runs in this process, on the thread of the run. Code that starts the browser
 library itself (`sync_playwright`, `async_playwright`) has a browser of its own and runs on a
@@ -16,6 +17,7 @@ the user gets the kind of the error and its line, the technical log the whole tr
 import ast
 import importlib.abc
 import importlib.machinery
+import importlib.util
 import logging
 import sys
 import traceback
@@ -30,6 +32,7 @@ from alyvix.flow import NodeContext, NodeFailure, TypeMismatch, convert
 from alyvix.flow.code import (
     CodeInvalid,
     Declared,
+    has_tests,
     imported,
     measures_in,
     parse,
@@ -80,6 +83,8 @@ class _Loaded:
     declared: list[Declared]
     # The code starts the browser library itself: it runs on a thread of its own.
     apart: bool
+    # A script that is a test file: pytest runs it.
+    tests: bool
 
 
 class CodeFiles:
@@ -133,7 +138,10 @@ class CodeFiles:
                 declared = measures_in(tree, script=script) if self._declared_from_code else []
             except CodeInvalid as error:
                 raise NodeFailure("code_invalid", error.message) from None
-            self._loaded[path] = _Loaded(program, function, declared, self._starts_library(tree))
+            tests = script and has_tests(tree)
+            # The plug-in of pytest for the browser library starts the library.
+            apart = tests or self._starts_library(tree)
+            self._loaded[path] = _Loaded(program, function, declared, apart, tests)
         return self._loaded[path]
 
     def _starts_library(self, tree: ast.Module) -> bool:
@@ -156,6 +164,10 @@ class CodeFiles:
                     # The import of the module says it when the code runs.
                     continue
         return False
+
+    def text(self, entry: str) -> str | None:
+        """The text of an entry under `code/`; None when the test case does not have it."""
+        return self._files.get(entry)
 
     def apart(self, node_id: str) -> bool:
         """True when the script of this node starts the browser library itself. A file that
@@ -266,6 +278,9 @@ def _run(ctx: NodeContext, loaded: _Loaded, arguments: Mapping[str, object]) -> 
     files = ctx.service(CodeFiles)
 
     def act() -> object:
+        if loaded.tests:
+            _tests(ctx, files)
+            return None
         # Running the code of the test case is what a code node is for.
         exec(loaded.program, module.__dict__)  # noqa: S102
         if loaded.function is None:
@@ -287,6 +302,20 @@ def _run(ctx: NodeContext, loaded: _Loaded, arguments: Mapping[str, object]) -> 
     except BaseException:
         recorder.not_reached(ctx.position, loaded.declared)
         raise
+
+
+def _tests(ctx: NodeContext, files: CodeFiles) -> None:
+    """Run the file of the node, a test file, with pytest."""
+    if any(importlib.util.find_spec(name) is None for name in ("pytest", "pytest_playwright")):
+        raise NodeFailure(
+            "pytest_missing",
+            "This script is a test file for pytest. Install what runs it: "
+            "pip install alyvix-alpha[pytest]",
+        )
+    # It needs pytest, which is not installed with the package itself.
+    from alyvix.nodes.pytest_run import run_tests
+
+    run_tests(ctx, files.text(path_of(ctx.node_id)) or "", files.text(f"{_LIB}conftest.py"))
 
 
 def _place(files: CodeFiles, error: BaseException) -> str:
