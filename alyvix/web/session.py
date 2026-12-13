@@ -17,13 +17,14 @@ import math
 import mimetypes
 import re
 import shutil
+import struct
 import tempfile
 import time
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from importlib import resources
 from pathlib import Path
 from typing import Any, Final, Literal, Protocol
@@ -163,6 +164,33 @@ class Frames:
             _LOG.info("the frames of a page could not be waited for: %s", error.message)
 
 
+# The recorder of the browser library repeats the last picture of a video one second after
+# it was taken, when pictures came until the end.
+_TAIL: Final = timedelta(seconds=1)
+_FLOWING: Final = timedelta(seconds=0.9)
+_SAME_PICTURE: Final = timedelta(seconds=0.08)
+_MAX_EARLY: Final = timedelta(seconds=10)
+
+
+def _video_length(video: Path) -> timedelta | None:
+    """The length written in the head of a WebM file; None when it is not there."""
+    try:
+        with video.open("rb") as file:
+            head = file.read(4096)
+    except OSError:
+        return None
+    # The Duration element: its id, the size of a 64 bit number, the number.
+    # shortcut: read as milliseconds, the scale the recorder always writes; read the
+    # TimecodeScale element too if a recorder ever writes another one.
+    at = head.find(b"\x44\x89\x88")
+    if at < 0 or at + 11 > len(head):
+        return None
+    (milliseconds,) = struct.unpack(">d", head[at + 3 : at + 11])
+    if not 0 < milliseconds < 86_400_000:
+        return None
+    return timedelta(milliseconds=milliseconds)
+
+
 @dataclass
 class _OpenedPage:
     """A page of the context and when its video began."""
@@ -173,6 +201,25 @@ class _OpenedPage:
     began: datetime
     # True while the first picture of the page is waited for.
     watched: bool = False
+    # When the page was asked to close, and the newest picture taken while it closed: the end
+    # of a video says when it began, for a browser that takes pictures before they are watched.
+    closing: datetime | None = None
+    last: datetime | None = None
+
+    def film_began(self, video: Path) -> datetime:
+        """When the video of the page began. A browser that takes pictures all the time
+        (Firefox) takes some before the first one that is seen here; its video ends one second
+        after its last picture, so the length of the video says when the first one was."""
+        if self.closing is None or self.last is None or self.last < self.closing - _FLOWING:
+            return self.began
+        length = _video_length(video)
+        if length is None:
+            return self.began
+        began = self.last + _TAIL - length
+        early = self.began - began
+        # Less than two pictures apart is the same picture; far apart, the file is not what
+        # is expected, and the picture that was seen is the safer answer.
+        return began if _SAME_PICTURE < early < _MAX_EARLY else self.began
 
 
 @dataclass(frozen=True)
@@ -353,7 +400,7 @@ class WebSession:
             self._private.update(_private_of_credentials(*settings.http_credentials))
         # What a recording must know; kept after the browser closes.
         self._revealed = False
-        self._videos: tuple[tuple[Path, datetime], ...] = ()
+        self._filmed: tuple[tuple[Path, _OpenedPage], ...] = ()
         # Requests, answers and messages of the pages, and when the step that runs now and the
         # step before it started (on the clock of the program).
         self._seen: deque[Seen] = deque(maxlen=_REQUESTS_KEPT)
@@ -392,7 +439,7 @@ class WebSession:
         """The file of each recorded video and when it began, one for each page in the order
         the pages opened. The files are complete once the browser is closed; empty when no
         video was recorded."""
-        return self._videos
+        return tuple((video, opened.film_began(video)) for video, opened in self._filmed)
 
     @property
     def _films(self) -> bool:
@@ -632,6 +679,9 @@ class WebSession:
             current = self._active
             page = current if current is not None and not current.is_closed() else live[-1]
             self._active = None
+            for opened in self._opened_pages:
+                if opened.page is page:
+                    self._watch_last_picture(opened)
             page.close()
         except Error as error:
             raise _failure(error) from None
@@ -685,6 +735,23 @@ class WebSession:
             opened.page.screencast.stop()
         except Error as error:
             _LOG.info("the screencast of a page could not stop: %s", error.message)
+
+    def _watch_last_picture(self, opened: _OpenedPage) -> None:
+        """Note the pictures of a page that is about to close: see `film_began`."""
+        recording = self._recording
+        if recording is None or not recording.video or opened.page.is_closed():
+            return
+        self._end_watch(opened)
+
+        def last(frame: ScreencastFrame) -> None:
+            opened.last = datetime.fromtimestamp(frame["timestamp"] / 1000, UTC)
+
+        opened.closing = datetime.now(UTC)
+        try:
+            # The screencast ends with its page.
+            opened.page.screencast.start(on_frame=last)
+        except Error as error:
+            _LOG.info("the last picture of a page could not be watched: %s", error.message)
 
     def _current(self, context: BrowserContext) -> Page | None:
         """The current page as `page` chooses it, without opening one."""
@@ -1102,8 +1169,10 @@ class WebSession:
             if recording.trace:
                 context.tracing.stop(path=recording.trace_file)
             if recording.video:
-                videos = [(opened.page.video, opened.began) for opened in self._opened_pages]
-                self._videos = tuple((Path(video.path()), at) for video, at in videos if video)
+                videos = [(opened.page.video, opened) for opened in self._opened_pages]
+                self._filmed = tuple((Path(video.path()), of) for video, of in videos if video)
+                for opened in self._opened_pages:
+                    self._watch_last_picture(opened)
         except Error as error:
             # The file is missing then, and the run says that it could not be read.
             _LOG.warning("the recording of the run could not be ended: %s", error.message)

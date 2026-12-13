@@ -97,8 +97,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install --group dev -e .
-      - name: Install the browser of the web tests
-        run: alyvix browsers install ${{ runner.os == 'Linux' && '--with-deps' || '' }}
+      # One Python on each system also checks the video of Firefox and of WebKit.
+      - name: Install the browsers of the web tests
+        run: alyvix browsers install ${{ matrix.python == '3.12' && 'chromium firefox webkit' || '' }} ${{ runner.os == 'Linux' && '--with-deps' || '' }}
       - name: Format
         run: ruff format --check .
       - name: Lint
