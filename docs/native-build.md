@@ -305,3 +305,18 @@ and reading releases the GIL while it runs, so other Python threads go on meanwh
 text sub, and an exception of that function stops the search and reaches the caller as it is.
 The text of a `VisionError` is for the technical log: `alyvix.cv` turns it into a plain message
 for the user.
+
+## The parser of TypeScript and JavaScript
+
+`native/crates/alyvix-py/src/syntax.rs` gives Python the syntax tree of a script:
+`parse_script(source, tsx)` in `alyvix._native`. It uses the crates `tree-sitter` and
+`tree-sitter-typescript` (MIT), whose C sources the `cc` crate compiles with the C compiler
+that the build of the kernels needs anyway: there is nothing more to install. Only
+`alyvix.convert.typescript` uses it.
+
+A node of the tree is a tuple `(kind, field, named, start, end, line, children)`: the kind
+of the grammar, the name the parent gives the node, whether the grammar names it (a bracket
+is not named), its bytes in the UTF-8 text, its line from 1, and its children. A piece that
+the parser could not read has the kind `ERROR`, a piece it had to add `MISSING`. The parser
+runs without the GIL. The tree is walked with a cursor, not by recursion, and a script
+nested more than 400 levels deep is refused with a `ValueError`.

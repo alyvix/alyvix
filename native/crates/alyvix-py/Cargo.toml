@@ -22,6 +22,9 @@ alyvix-format = { path = "../alyvix-format" }
 alyvix-imgstore = { path = "../alyvix-imgstore" }
 alyvix-vision = { path = "../alyvix-vision" }
 pyo3.workspace = true
+# Parses the TypeScript and JavaScript scripts that the converter reads.
+tree-sitter = "0.27.2"
+tree-sitter-typescript = "0.23.2"
 # v7: the identifier of a new test case or run is a UUID version 7.
 uuid = { version = "1.29.3", features = ["v7"] }
 # Decodes the frames of the browser screencast, which are JPEG.

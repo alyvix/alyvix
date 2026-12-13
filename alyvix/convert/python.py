@@ -85,6 +85,12 @@ _NUMBERS: Final = ("integer", "float")
 _PRINT: Final = 'print = lambda *values, sep=" ", **_: ctx.log(sep.join(map(str, values)))'
 # The function of a code node; a script is unlikely to have one with this name.
 _NODE_FUNCTION: Final = "kept_code"
+# Names that a script cannot have, for what a reader of another language found in it:
+# `with <step>("name"):` is a named step, `<use>(option=...)` gives options of the
+# browser context to every test, and the function `<exit>` is what runs after the tests.
+STEP: Final = "<step>"
+USE: Final = "<use>"
+EXIT: Final = "<exit>"
 
 
 class ConversionError(Exception):
@@ -183,7 +189,7 @@ def convert(source: str) -> Conversion:
         ) from None
     asynchronous = any(isinstance(node, ast.Await) for node in ast.walk(tree))
     _Sync().visit(tree)
-    script = _Script(ast.fix_missing_locations(tree))
+    script = Script(ast.fix_missing_locations(tree))
     if asynchronous:
         script.note(
             "info",
@@ -277,9 +283,23 @@ def _annotation(kind: str, *, output: bool) -> str:
     return repr(kind)
 
 
-class _Script:
-    def __init__(self, tree: ast.Module) -> None:
+class Script:
+    """A script as a syntax tree of Python, on its way to a test case. `titles` are the
+    names of the groups of its test functions, for a script that names its tests with a
+    sentence. `source` are the lines of a script in another language: what has no node
+    cannot be kept as Python code then, and is kept as a comment in a node that fails
+    until somebody writes its code."""
+
+    def __init__(
+        self,
+        tree: ast.Module,
+        *,
+        titles: Mapping[str, str] | None = None,
+        source: Sequence[str] | None = None,
+    ) -> None:
         self._tree = tree
+        self._titles = titles or {}
+        self._source = source
         self._draft = Draft()
         self._symbols: dict[str, _Symbol] = {}
         # The names of the open pages, in the order the pages opened, and the current one.
@@ -316,6 +336,10 @@ class _Script:
         self._body(entry)
         for index, test in enumerate(tests):
             self._test(test, first=index == 0)
+        if (after := self._functions.get(EXIT)) is not None:
+            self._draft.switch()
+            self._body(after.body)
+            self._draft.switch()
         document = self._draft.document()
         for issue in validation.check(document, code=self._draft.code):
             self._notes.append(Note("attention", 0, issue.message, issue.node))
@@ -407,12 +431,22 @@ class _Script:
                 f"The test '{test.name}' has a decorator (a parameter table, a skip, a mark): "
                 "the test case runs it once, as it is written.",
             )
-        before = len(self._draft.nodes)
+        before, groups = len(self._draft.nodes), len(self._draft.groups)
         self._body(test.body)
+        # Groups are not nested: a test with named steps has their groups only.
+        if len(self._draft.groups) == groups:
+            name = self._titles.get(test.name, test.name)
+            self._group(name, before, measured=False)
+
+    def _group(self, name: str, before: int, *, measured: bool) -> None:
+        """A group of the nodes that the main graph got since it had `before` of them."""
         made = [node["id"] for node in self._draft.nodes[before:]]
-        if made:
-            number = len(self._draft.groups) + 1
-            self._draft.groups.append({"id": f"g{number}", "name": test.name[:200], "nodes": made})
+        if not made or self._draft.in_exit:
+            return
+        group: Json = {"id": f"g{len(self._draft.groups) + 1}", "name": name[:200], "nodes": made}
+        if measured:
+            group["measure"] = {"enabled": True}
+        self._draft.groups.append(group)
 
     # Statements ------------------------------------------------------------------------------
 
@@ -479,6 +513,8 @@ class _Script:
         match statement:
             case ast.Pass() | ast.Expr(value=ast.Constant()) | ast.Import() | ast.ImportFrom():
                 pass
+            case ast.Expr(value=ast.Call(func=ast.Name(id=name)) as call) if name == USE:
+                self._context_settings(call)
             case ast.Expr(value=ast.Call() as call):
                 self._call(call, None)
             case ast.Assign(targets=[ast.Name(id=name)], value=value):
@@ -594,6 +630,14 @@ class _Script:
 
     def _with(self, item: ast.withitem, body: list[ast.stmt]) -> None:
         match item.context_expr:
+            case ast.Call(func=ast.Name(id=name), args=[ast.Constant(value=str() as title)]) if (
+                name == STEP
+            ):
+                # A named step of the script: a group with a measure of its own.
+                before = len(self._draft.nodes)
+                self._body(body)
+                self._group(title or "step", before, measured=True)
+                return
             case ast.Call(func=ast.Attribute(value=ast.Name(id=owner), attr=waited), args=[]):
                 pass
             case _:
@@ -1291,10 +1335,19 @@ class _Script:
     def _code_node(self, statements: list[ast.stmt]) -> None:
         """Keep statements as the code of one node. The node reads the variables they use
         and gives back the ones they set; a page of the script is the page of the run."""
+        runs = [list(run) for _, run in itertools.groupby(statements, key=_is_foreign)]
+        if len(runs) > 1:
+            # What could be written in Python stays code that runs.
+            for run in runs:
+                self._code_node(run)
+            return
         first, last = statements[0].lineno, statements[-1].end_lineno or statements[-1].lineno
         loaded = list(dict.fromkeys(name.id for name in _loaded(statements)))
         needed = self._needed(loaded)
-        setup, lost = self._bindings(loaded)
+        foreign = any(_is_foreign(statement) for statement in (*statements, *needed))
+        if foreign:
+            needed = []
+        setup, lost = ([], []) if foreign else self._bindings(loaded)
         if "print" in loaded:
             # What the script printed is a line of the run log, as it is for a Log node.
             setup.insert(0, _PRINT)
@@ -1326,10 +1379,16 @@ class _Script:
         for name in outputs:
             setter = self._draft.step("data.set_variable", {"variable": name})
             self._draft.feed(setter, "value", Value(kinds[name], pin=(node["id"], name)))
+        if foreign:
+            self._stub(node, first, last, outputs)
+            return
         lines = f"Line {first}" if first == last else f"Lines {first} to {last}"
         verb = "has" if first == last else "have"
+        kept = "kept as code."
+        if self._source is not None:
+            kept = "written again in Python as code. Check that the code does the same."
         self._notes.append(
-            Note("code", first, f"{lines} of the script {verb} no node: kept as code.", node["id"])
+            Note("code", first, f"{lines} of the script {verb} no node: {kept}", node["id"])
         )
         if _has(statements, (ast.Return,)):
             self._attention(first, node, "has a 'return': it ends this code, not the test")
@@ -1337,6 +1396,41 @@ class _Script:
             self._attention(
                 first, node, f"uses '{name}', which the test case does not have at this point"
             )
+
+    def _stub(self, node: Json, first: int, last: int, outputs: list[str]) -> None:
+        """What a script in another language has no node for: its lines as a comment, in a
+        node that says so and fails until somebody writes the code."""
+        assert self._source is not None  # noqa: S101 - the caller checked it
+        lines = f"Line {first}" if first == last else f"Lines {first} to {last}"
+        verb = "was" if first == last else "were"
+        path = f"code/{node['id']}.py"
+        kept = textwrap.dedent("\n".join(self._source[first - 1 : last])).splitlines()
+        one = first == last
+        comment = [f"# {lines} of the script, as {'it was' if one else 'they were'}:", "#"]
+        comment += [f"#     {line}".rstrip() for line in kept]
+        message = (
+            f"{lines} of the script {verb} not converted: write {'it' if one else 'them'} in "
+            "Python in this node."
+        )
+        head, _, function = self._draft.code[path].rpartition("@node\n")
+        signature = function.split("\n", 1)[0]
+        body = [f"ctx.log({message!r})", "raise NotImplementedError"]
+        self._draft.code[path] = (
+            f"{head}{chr(10).join(comment)}\n@node\n{signature}\n"
+            + textwrap.indent("\n".join(body), "    ")
+            + "\n"
+        )
+        what = "the variable " if len(outputs) == 1 else "the variables "
+        gives = f" The code must give {what}{', '.join(outputs)}." if outputs else ""
+        self._notes.append(
+            Note(
+                "attention",
+                first,
+                f"{lines} of the script {verb} not converted: the node fails until its code "
+                f"is written in Python. The lines are a comment in the node.{gives}",
+                node["id"],
+            )
+        )
 
     def _attention(self, line: int, node: Json, what: str) -> None:
         message = f"The code kept from line {line} {what}. Look at it before the test case is used."
@@ -1423,7 +1517,21 @@ class _Script:
         if outputs:
             body.append("return {" + ", ".join(f'"{name}": {name}' for name in outputs) + "}")
         uses_web = any("web.raw_page()" in line for line in setup)
-        head = [ast.unparse(statement) for statement in self._imports]
+        imports = self._imports
+        if self._source is not None:
+            # The imports are not of the script: only what these lines use.
+            used = {
+                inner.id
+                for statement in (*statements, *needed)
+                for inner in ast.walk(statement)
+                if isinstance(inner, ast.Name)
+            }
+            imports = [
+                statement
+                for statement in imports
+                if any((alias.asname or alias.name) in used for alias in statement.names)
+            ]
+        head = [ast.unparse(statement) for statement in imports]
         if any(kinds[name] == "any" for name in outputs):
             head.append("from typing import Any")
         head.append("from alyvix import node, web" if uses_web else "from alyvix import node")
@@ -1433,6 +1541,14 @@ class _Script:
         signature += f" -> {{{returned}}}:" if outputs else ":"
         parts.append("@node\n" + signature + "\n" + textwrap.indent("\n".join(body), "    "))
         return "\n\n\n".join(parts) + "\n"
+
+
+def _is_foreign(statement: ast.stmt) -> bool:
+    """True for what a script in another language said and Python cannot say: a name that
+    begins with "<" stands for it."""
+    return any(
+        isinstance(inner, ast.Name) and inner.id.startswith("<") for inner in ast.walk(statement)
+    )
 
 
 def replace_arguments(call: ast.Call, arguments: list[ast.expr]) -> ast.Call:

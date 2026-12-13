@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""`alyvix convert SCRIPT`: a Python script of the browser library as a test case file. Exit
+"""`alyvix convert SCRIPT`: a Python, TypeScript or JavaScript script of the browser library
+as a test case file. The ending of the file name says the language. Exit
 code 0 when the test case was written, 2 when the script cannot be used or the file cannot be
 written. The script is read, never run."""
 
@@ -12,10 +13,22 @@ from typing import Any, Final
 
 from alyvix import testcase
 from alyvix.cli.options import add_verbose
-from alyvix.convert.python import Conversion, ConversionError, convert
+from alyvix.convert import python, typescript
+from alyvix.convert.python import Conversion, ConversionError
 
 # A script a person wrote is far smaller; a larger file is something else.
 _MAX_BYTES: Final = 2 * 1024 * 1024
+# The endings of a TypeScript or JavaScript file, and whether it may have the tags of JSX.
+_SCRIPT_ENDINGS: Final = {
+    ".ts": False,
+    ".mts": False,
+    ".cts": False,
+    ".js": False,
+    ".mjs": False,
+    ".cjs": False,
+    ".tsx": True,
+    ".jsx": True,
+}
 _KINDS: Final = {
     "code": "kept as code",
     "attention": "look at this",
@@ -26,12 +39,20 @@ _KINDS: Final = {
 def register(commands: "argparse._SubParsersAction[Any]") -> None:
     parser = commands.add_parser(
         "convert",
-        help="Make a test case from a Python script of the browser library.",
-        description="Reads a Python script or a pytest file that uses the browser library and "
-        "writes a test case that does the same. The script is not run. What has no node is "
-        "kept as code inside the test case, and listed.",
+        help="Make a test case from a script of the browser library.",
+        description="Reads a script that uses the browser library and writes a test case that "
+        "does the same: a Python script or a pytest file, a TypeScript or JavaScript script, "
+        "a file of the test runner of the library, or a journey of Elastic Synthetics. The "
+        "script is not run. What has no node is kept as code inside the test case, and "
+        "listed.",
     )
-    parser.add_argument("script", type=Path, metavar="SCRIPT", help="A Python file (.py).")
+    parser.add_argument(
+        "script",
+        type=Path,
+        metavar="SCRIPT",
+        help="A Python file (.py), or a TypeScript or JavaScript file (.ts, .js, .mjs, .cjs, "
+        ".mts, .cts, .tsx, .jsx).",
+    )
     parser.add_argument(
         "-o",
         "--output",
@@ -90,7 +111,11 @@ def _convert(arguments: argparse.Namespace) -> int:
     if source is None:
         return 2
     try:
-        found = convert(source)
+        tags = _SCRIPT_ENDINGS.get(script.suffix.lower())
+        if tags is None:
+            found = python.convert(source)
+        else:
+            found = typescript.convert(source, tsx=tags)
     except ConversionError as error:
         print(str(error), file=sys.stderr)
         return 2

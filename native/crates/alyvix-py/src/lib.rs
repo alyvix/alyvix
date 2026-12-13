@@ -4,7 +4,8 @@
 //! The single extension module of the Python package: `alyvix._native`.
 //!
 //! It gives Python the archive reader and writer (`alyvix-format`), the screenshot store
-//! (`alyvix-imgstore`) and the vision (`alyvix-vision`). The long calls release the GIL. An
+//! (`alyvix-imgstore`), the vision (`alyvix-vision`) and the syntax tree of a TypeScript or
+//! JavaScript script (`syntax`). The long calls release the GIL. An
 //! error of a crate becomes `ArchiveError`, `StoreError` or `VisionError` with a `kind`: a
 //! stable name that a caller can test, while the message is written for people (for the
 //! vision: for the technical log).
@@ -13,6 +14,7 @@
 
 mod archive;
 mod store;
+mod syntax;
 mod vision;
 
 use pyo3::intern;
@@ -35,6 +37,8 @@ mod _native {
     use crate::archive::{Archive, ArchiveError};
     #[pymodule_export]
     use crate::store::{Picture, Store, StoreError, StoreWriter};
+    #[pymodule_export]
+    use crate::syntax::parse_script;
     #[pymodule_export]
     use crate::vision::{
         ImageSearch, Language, RectangleSearch, Region, Screenshot, Template, VisionError, Word,

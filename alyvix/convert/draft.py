@@ -13,6 +13,7 @@ type Json = dict[str, Any]
 type Pin = tuple[str, str]
 
 _START: Final = "n1"
+_EXIT_START: Final = "e1"
 
 
 def _settings() -> Json:
@@ -70,7 +71,23 @@ class Draft:
     # The code files by their path in the archive (`code/n7.py`).
     code: dict[str, str] = field(default_factory=dict)
     ends: list[Pin] = field(default_factory=lambda: [(_START, "then")])
+    # The Exit graph, for what a script does after its tests whatever happened: `switch`
+    # goes on there, and back.
+    exit_nodes: list[Json] = field(
+        default_factory=lambda: [{"id": _EXIT_START, "type": "flow.start"}]
+    )
+    exit_edges: list[Json] = field(default_factory=list)
+    in_exit: bool = False
+    _other_ends: list[Pin] = field(default_factory=lambda: [(_EXIT_START, "then")])
     _made: int = 1
+
+    def switch(self) -> None:
+        """Go on in the other graph: from the main one to the Exit one, or back."""
+        self.in_exit = not self.in_exit
+        self.ends, self._other_ends = self._other_ends, self.ends
+
+    def _edges(self) -> list[Json]:
+        return self.exit_edges if self.in_exit else self.edges
 
     def node(self, node_type: str, config: Json | None = None) -> Json:
         """Add a node that no execution edge reaches yet."""
@@ -78,7 +95,7 @@ class Draft:
         made: Json = {"id": f"n{self._made}", "type": node_type}
         if config is not None:
             made["config"] = config
-        self.nodes.append(made)
+        (self.exit_nodes if self.in_exit else self.nodes).append(made)
         return made
 
     def step(self, node_type: str, config: Json | None = None, *, then: str = "then") -> Json:
@@ -86,14 +103,14 @@ class Draft:
         `then`."""
         made = self.node(node_type, config)
         for end in self.ends:
-            self.edges.append({"kind": "exec", "from": list(end), "to": [made["id"], "in"]})
+            self._edges().append({"kind": "exec", "from": list(end), "to": [made["id"], "in"]})
         self.ends = [(made["id"], then)]
         return made
 
     def feed(self, node: Json, pin: str, value: Value) -> None:
         """Give an input of a node its value."""
         if value.pin is not None:
-            self.edges.append({"kind": "data", "from": list(value.pin), "to": [node["id"], pin]})
+            self._edges().append({"kind": "data", "from": list(value.pin), "to": [node["id"], pin]})
         else:
             node.setdefault("inputs", {})[pin] = value.source
 
@@ -117,7 +134,7 @@ class Draft:
             "graphs": {
                 "main": main,
                 "fail": {"nodes": [{"id": "f1", "type": "flow.start"}], "edges": []},
-                "exit": {"nodes": [{"id": "e1", "type": "flow.start"}], "edges": []},
+                "exit": {"nodes": self.exit_nodes, "edges": self.exit_edges},
             },
             "functions": {},
         }

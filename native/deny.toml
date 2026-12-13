@@ -18,6 +18,8 @@ allow = [
     "Apache-2.0 WITH LLVM-exception",
     "MIT",
     "Unicode-3.0",
+    # Permissive and compatible with the GPL; a hashing crate under the script parser has it.
+    "Zlib",
 ]
 confidence-threshold = 0.9
 

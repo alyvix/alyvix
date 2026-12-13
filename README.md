@@ -1079,6 +1079,7 @@ alyvix packages install --hashes hashes.json   # the packages that hashes.json n
 alyvix run login.alyvix -p base_url=https://example.com    # runs it and prints its measures
 alyvix validate login.alyvix    # the problems of a test case file, and what it needs to run
 alyvix convert login.py         # writes login.alyvix from a Python script of the browser library
+alyvix convert login.spec.ts    # the same from a TypeScript or JavaScript script
 alyvix report show login_20261203_092000_000_UTC+0100.report.alyvix   # summary of a report
 alyvix report push login_20261203_092000_000_UTC+0100.report.alyvix --server https://alyvix.example.com --tenant acme   # sends it to a server
 alyvix run login.alyvix --server https://alyvix.example.com --tenant acme   # runs it, then sends its report
@@ -1386,6 +1387,66 @@ or has a `return`.
 `alyvix.convert.python.convert(source)` gives the same result to a program: the document of
 the test case, the code files and the notes.
 
+### Converting a TypeScript or JavaScript script
+
+The same command reads a script in TypeScript or JavaScript; the ending of the file name says
+the language (`.ts`, `.js`, `.mjs`, `.cjs`, `.mts`, `.cts`, and `.tsx` or `.jsx` for a file with
+tags). Three shapes of script are read:
+
+- a script as the code generator of the library writes it, with `import` or `require`;
+- a file of the test runner of the library: `test`, `test.describe`, the hooks, `test.step`,
+  `test.use`;
+- a journey of Elastic Synthetics: `journey`, `step`, `before`, `after`, `params`.
+
+```sh
+alyvix convert login.spec.ts              # writes login.spec.alyvix next to the script
+alyvix convert journey.js -o portal.alyvix
+```
+
+```mermaid
+flowchart TD
+    SCRIPT["TypeScript or JavaScript script"]
+    PARSER["parse_script of the native module (tree-sitter)"]
+    READER["The reader (convert/typescript.py)"]
+    TWIN["Syntax tree of the Python script that does the same"]
+    PYTHON["The Python converter (convert/python.py)"]
+    STUB["code.python node that fails, with the lines as a comment"]
+    FILE["Test case file, with the notes for the user"]
+    SCRIPT -->|"text, never run"| PARSER
+    PARSER -->|"syntax tree"| READER
+    READER -->|"await goes, getByRole is get_by_role, options are keyword arguments"| TWIN
+    READER -->|"a line that Python cannot say"| STUB
+    TWIN -->|"same mapping table, same checks"| PYTHON
+    PYTHON -->|"nodes, and code that runs"| FILE
+    STUB -->|"listed as: look at this"| FILE
+```
+
+*How a TypeScript or JavaScript script becomes a test case. The script is written again as
+the Python script that does the same with the synchronous interface of the library, and the
+Python converter makes the nodes: the two languages give the same test case for the same
+script.*
+
+| In the script | In the test case |
+| --- | --- |
+| `await page.getByRole('button', { name: 'Buy' }).click({ timeout: 5000 })` | What `page.get_by_role("button", name="Buy").click(timeout=5000)` becomes: see the table above |
+| `/sign in/i`, `` `row ${name}` ``, `process.env.NAME`, `items.length`, `===`, `&&`, `!` | A pattern, a text template, a parameter, and the pure nodes |
+| `const popupPromise = page.waitForEvent('popup')` ... `await popupPromise` | `web.switch_page` to the new page, as for `with page.expect_popup()` |
+| `page.evaluate(() => document.title)` | `web.evaluate` with the text of the function, which the page runs |
+| `test('name', async ({ page }) => {...})` | A group with the name of the test, after the names of its `describe`; the browser is closed between two tests |
+| `test.step('name', ...)`, `step('name', ...)` of a journey | A group with that name and its measure enabled |
+| `test.use({ viewport, locale })` | The settings of the browser of the test case |
+| `test.beforeEach`, `test.beforeAll`, `before` | At the start of each test, or of the first one |
+| `test.afterAll`, `after`, and `test.afterEach` of a file with one test | The Exit graph, which runs whatever happened |
+| `test.afterEach` of a file with several tests | At the end of each test; the command says that it does not run when the test fails |
+| `params.name` of a journey | A parameter `name` |
+| `expect(value).toBe(other)`, `toEqual`, `toContain`, `toBeGreaterThan`, `toBeTruthy` | `assert` in a code node |
+| A line without a node that Python can say: `try` and `catch`, an unusual call of the library | A `code.python` node with the line written again in Python. It runs; the command lists it and asks to check that it does the same |
+| A line that Python cannot say: a helper of another module, `Promise.all`, a function with statements, `names.map(...)` | A `code.python` node that keeps the lines as a comment and fails until its code is written. The command lists it as "look at this", with the variables the code must give |
+
+A file that is not valid TypeScript or JavaScript is refused with the line of the problem, and
+so is a file that is not a script of the library. `alyvix.convert.typescript.convert(source, tsx=False)`
+gives the result to a program, in the same form as the Python converter.
+
 ### Code nodes
 
 A `code.python` node runs the function that `@node` marks in `code/<node id>.py`, inside the
@@ -1606,6 +1667,8 @@ alyvix/                    Python package
                            options.py: what every command has
   packages.py              the extra Python packages of the code: their folder, install
   convert/                 python.py: a Python script of the browser library as a test case;
+                           typescript.py: a TypeScript or JavaScript script, written again
+                           as the Python one;
                            mapping.py: which node does what a call of the library does;
                            draft.py: the test case while it is written
   testcase/                load and save test case files; migrations.py: older formats and nodes;
@@ -1646,7 +1709,7 @@ native/                    Cargo workspace
   crates/alyvix-format     test case and report archives (also used by the server)
   crates/alyvix-imgstore   screenshot store codec (also used by the server)
   crates/alyvix-py         PyO3 bindings: the alyvix._native module (archive.rs, store.rs,
-                           vision.rs)
+                           vision.rs; syntax.rs: the parser of TypeScript and JavaScript)
   crates/alyvix-vision     safe API of the vision: screenshots, searches, OCR engines (one
                            for each thread), objects of a main and its subs
   crates/alyvix-vision-sys build script (Conan, the C++ kernels, link lines) and the C

@@ -11,6 +11,14 @@ FORMAT_VERSION: int
 def version() -> str: ...
 def new_id() -> str: ...
 
+# A node of the syntax tree of a script: its kind in the grammar (or the text of a token;
+# ERROR and MISSING where the script has a mistake), the name its parent gives it, whether
+# the grammar names it, where it starts and ends in the bytes of the source as UTF-8, its
+# line from 1, and its children.
+type SyntaxNode = tuple[str, str | None, bool, int, int, int, list[SyntaxNode]]
+
+def parse_script(source: str, tsx: bool) -> SyntaxNode: ...
+
 type ArchiveErrorKind = Literal[
     "alyvix4_file",
     "not_an_archive",
