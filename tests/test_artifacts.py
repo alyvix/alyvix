@@ -624,7 +624,9 @@ def test_the_browser_of_a_script_is_in_the_video_the_trace_and_the_picture_of_th
     (line,) = [line for line in found.flow if line["ref"]["node"] == "code"]
     began = line["start_offset_us"] + line["unmeasured_us"]
     first = min(span["start_offset_us"] for span in found.spans if span["kind"] == "detail")
-    assert began < video["start_us"] <= first + line["unmeasured_us"]
+    # The video is placed with the clock of the day, which before Python 3.13 moves in steps
+    # of up to 16 ms on Windows.
+    assert began < video["start_us"] <= first + line["unmeasured_us"] + 16_000
     assert "trace.trace" in _trace(found)
     har = json.loads(found.archive.get("artifacts/network.har") or b"{}")
     assert [entry["request"]["url"] for entry in har["log"]["entries"]] == [site + "/page"]

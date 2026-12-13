@@ -126,7 +126,8 @@ class SpanRecorder(Observer):
         camera: Camera | None = None,
         prepare: Callable[[], None] | None = None,
         settle: Callable[[], None] | None = None,
-        clock: Callable[[], float] = time.monotonic,
+        # Not `time.monotonic`: before Python 3.13 it moves in steps of 16 ms on Windows.
+        clock: Callable[[], float] = time.perf_counter,
     ) -> None:
         """`name` is the name of the test case, which the run span takes. `emit` gets every
         event when it happens: `span.started`, `span.finished`, `value.changed`, `log`, and
