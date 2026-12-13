@@ -296,9 +296,8 @@ def _outcome(status: int, location: str, header_id: str, body: bytes, target: Se
         )
     if status == 401:
         reason = (
-            f"The server did not accept the token of {TOKEN_VARIABLE}: it is not valid, it has "
-            f"expired, or it does not allow uploads to the tenant '{tenant}'. Set it to "
-            f"{_CREDENTIAL_KIND} of this tenant."
+            f"The server did not accept the token of {TOKEN_VARIABLE}: it is not valid, or it "
+            f"has expired. Set it to {_CREDENTIAL_KIND} of the tenant '{tenant}'."
         )
     elif status == 403:
         reason = (

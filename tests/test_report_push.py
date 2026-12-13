@@ -166,9 +166,9 @@ def test_the_path_of_the_address_and_the_name_of_the_tenant_make_the_route(
         (
             401,
             error("unauthorized", "The token is not valid."),
-            "The server did not accept the token of ALYVIX_SERVER_TOKEN: it is not valid, it has "
-            "expired, or it does not allow uploads to the tenant 'acme'. Set it to one personal "
-            'access token of the server, with the role "uploader" or "editor" of this tenant.',
+            "The server did not accept the token of ALYVIX_SERVER_TOKEN: it is not valid, or it "
+            "has expired. Set it to one personal access token of the server, with the role "
+            '"uploader" or "editor" of the tenant \'acme\'.',
         ),
         (
             403,

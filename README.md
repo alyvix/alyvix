@@ -1142,7 +1142,8 @@ does the same with the report of the run, after the run.
 | --- | --- | --- |
 | 201 | The run is stored, with its id | 0 |
 | 200 | The server has the run already: nothing changed (the same report can be sent again) | 0 |
-| 401, 403 | The token is not valid, has expired, or does not allow uploads to the tenant | 3 |
+| 401 | The token is not valid or has expired | 3 |
+| 403 | The token does not allow uploads to the tenant | 3 |
 | 404 | The address is not the one of an Alyvix Server | 3 |
 | 409 `run_exists` | Another tenant has a run with this id | 3 |
 | 413 `too_large` | The report is over the limit: record fewer screenshots or artifacts | 3 |
