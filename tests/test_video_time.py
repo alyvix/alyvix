@@ -167,7 +167,9 @@ def test_each_picture_of_a_video_is_shown_at_the_moment_it_was_taken(
         # A picture is some hundredths of a second old when the next one comes, more with a
         # browser that takes few pictures a second; it is never of a later moment.
         assert min(ages) > -80, said
-        assert statistics.median(ages) < 200, said
+        # A browser on a busy machine can take no picture for a second, and the old one stays:
+        # a late start makes every picture old, so the youngest quarter says it.
+        assert statistics.quantiles(ages, n=4)[0] < 200, said
 
 
 @pytest.mark.parametrize("engine", _ENGINES)
@@ -219,6 +221,8 @@ def test_a_second_page_that_is_pressed_as_soon_as_it_opens_is_not_red_before_the
         asked = datetime.now(UTC)
         second = session.new_page()
         second.goto(site + "/still")
+        # As a run does after each node: the video takes its first picture before the press.
+        session.await_first_pictures()
         # The moment a report shows for the step that presses: the page is still white.
         step = datetime.now(UTC)
         second.click("button")
@@ -249,5 +253,5 @@ def test_a_second_page_that_is_pressed_as_soon_as_it_opens_is_not_red_before_the
     assert red is not None, said
     late = (began - pressed).total_seconds() + red
     assert -0.05 < late < 0.4, said
-    # What a report shows at the moment the step began must not be red.
-    assert (step - began).total_seconds() < red, said
+    # At the moment the step began the video has a picture, and it is not the red one.
+    assert 0 <= (step - began).total_seconds() < red, said

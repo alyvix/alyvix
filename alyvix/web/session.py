@@ -164,6 +164,9 @@ class Frames:
             _LOG.info("the frames of a page could not be waited for: %s", error.message)
 
 
+# How long a run waits for the first picture of the video of a page that just opened.
+_FIRST_PICTURE_MS: Final = 1500
+
 # How a video ends. The recorder of the browser library gives the last picture once more, one
 # second after it was taken, when the page closes within that second. The program that writes
 # the file then keeps that picture for as long as the middle one of the last three pauses
@@ -236,6 +239,10 @@ class _OpenedPage:
     began: datetime
     # True while the first picture of the page is waited for.
     watched: bool = False
+    # True once a run gave the page the time to take its first picture.
+    awaited: bool = False
+    # When the first picture of the page arrived, on the clock of this program.
+    seen: datetime | None = None
     # True once the pictures that come are new ones, taken while the page is about to close.
     marked: bool = False
     # How many of those pictures came, when the last three came, and when the page was
@@ -247,7 +254,12 @@ class _OpenedPage:
     def film_began(self, video: Path) -> datetime:
         """When the video of the page began. For a page whose end was marked (`_mark_end`)
         the end of the video says it: the file ends a known time after the last picture, so its
-        length says when the first one was."""
+        length says when the first one was. A video never begins after its first picture
+        was seen, whatever its end and the clock of the browser say."""
+        began = self._began_from_end(video)
+        return began if self.seen is None else min(began, self.seen)
+
+    def _began_from_end(self, video: Path) -> datetime:
         if self.closed is None or len(self.last) < _END_MARKS:
             return self.began
         first, second, third = self.last
@@ -754,6 +766,7 @@ class WebSession:
 
         def first(frame: ScreencastFrame) -> None:
             if opened.watched:
+                opened.seen = datetime.now(UTC)
                 opened.began = datetime.fromtimestamp(frame["timestamp"] / 1000, UTC)
                 self._end_watch(opened)
 
@@ -765,6 +778,26 @@ class WebSession:
             # As far as the report knows, the video then begins when its page opened.
             opened.watched = False
             _LOG.info("the first picture of a page could not be watched: %s", error.message)
+
+    def await_first_pictures(self) -> None:
+        """Wait, for a short time, until the video of every open page has its first picture.
+        A browser takes it some tenths of a second after the page opened; what happens on the
+        page before that is in no picture of the video. Nothing is waited for when no video
+        is recorded. A page is waited for once: one that takes no picture, as a page behind
+        another can, does not hold the run again."""
+        for opened in self._opened_pages:
+            if opened.awaited:
+                continue
+            opened.awaited = True
+            waited = 0
+            while opened.watched and waited < _FIRST_PICTURE_MS and not opened.page.is_closed():
+                try:
+                    # The pictures arrive while the page is waited for.
+                    opened.page.wait_for_timeout(20)
+                except Error as error:
+                    _LOG.info("the first picture of a page was not waited for: %s", error.message)
+                    break
+                waited += 20
 
     def _end_watch(self, opened: _OpenedPage) -> None:
         """Stop waiting for the first picture of the page: only one screencast of a page can

@@ -125,6 +125,7 @@ class SpanRecorder(Observer):
         secrets: Iterable[str] = (),
         camera: Camera | None = None,
         prepare: Callable[[], None] | None = None,
+        settle: Callable[[], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """`name` is the name of the test case, which the run span takes. `emit` gets every
@@ -133,10 +134,12 @@ class SpanRecorder(Observer):
         `secrets` are the texts of the secret parameters of the run. `camera` takes the run
         screenshots; without it no node has one. `prepare` is called when the run starts,
         before its first graph: what it does (it starts the browser of the run) is in no
-        measure."""
+        measure. `settle` is called after every node, and its time is in no measure either:
+        the run lets the video of a page that just opened take its first picture there."""
         self._mask = masker(secrets)
         self._camera = camera
         self._prepare = prepare
+        self._settle = settle
         self._program = program
         self._descriptors = descriptors
         self._name = name
@@ -682,6 +685,8 @@ class SpanRecorder(Observer):
                 record.setdefault("attributes", {})["handled"] = True
         if node is not None:
             self._screenshot(node, record)
+            if self._settle is not None:
+                self.off_the_clock(self._settle)
         self._publish(record)
         parent = span.parent
         if parent is not None:

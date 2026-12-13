@@ -103,9 +103,11 @@ def record(
     secrets: dict[str, str] | None = None,
     camera_ms: float | None = None,
     prepare_ms: float | None = None,
+    settle_ms: float | None = None,
 ) -> Recorded:
     """`camera_ms`: the run has a camera, and each of its pictures takes this time.
-    `prepare_ms`: the run prepares something at its start, for this time, and logs a line."""
+    `prepare_ms`: the run prepares something at its start, for this time, and logs a line.
+    `settle_ms`: the run waits this time after each node."""
     _TESTCASE.validate(testcase)
     now = [0.0]
 
@@ -119,6 +121,10 @@ def record(
         now[0] += prepare_ms / 1000
         recorder.runtime_log("info", "Ready.")
 
+    def settle() -> None:
+        assert settle_ms is not None
+        now[0] += settle_ms / 1000
+
     events: list[tuple[str, object]] = []
     program = compile_testcase(testcase)
     recorder = SpanRecorder(
@@ -129,6 +135,7 @@ def record(
         secrets=(secrets or {}).values(),
         camera=None if camera_ms is None else camera,
         prepare=None if prepare_ms is None else prepare,
+        settle=None if settle_ms is None else settle,
         clock=lambda: now[0],
     )
 
@@ -661,6 +668,19 @@ def test_what_the_run_prepares_at_its_start_is_in_no_measure() -> None:
     # Every node began after it on the clock of the machine, and its line of the flow says so.
     assert {line["unmeasured_us"] for line in done.recorder.flow} == {1_500_000}
     assert done.events[:2] == [("span.started", 1), ("log", "Ready.")]
+
+
+def test_what_the_run_waits_for_after_each_node_is_in_no_measure() -> None:
+    main = chain(step("a", 10), step("b", 5), groups=[group(["a", "b"], name="Pair")])
+    done = record(document(main), settle_ms=250)
+    durations = {span["name"]: span["duration_us"] for span in done.recorder.spans}
+    assert durations["a"] == 10000
+    assert durations["b"] == 5000
+    assert durations["Pair"] == 15000
+    assert durations["case"] == 15000
+    # The second node began 250 ms later on the clock of the machine, and its line says so.
+    waited = {line["ref"]["node"]: line["unmeasured_us"] for line in done.recorder.flow}
+    assert (waited["a"], waited["b"]) == (0, 250_000)
 
 
 def test_the_time_a_node_calls_unmeasured_is_in_no_measure() -> None:
