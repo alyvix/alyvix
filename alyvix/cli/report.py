@@ -14,6 +14,7 @@ from typing import Any, Final
 
 from alyvix.cli import upload
 from alyvix.cli.options import add_verbose
+from alyvix.cli.terminal import printable
 from alyvix.perf import Record
 from alyvix.report import ArchiveError, read
 
@@ -60,7 +61,7 @@ def _show(arguments: argparse.Namespace) -> int:
     run = found.run
     offset = run["utc_offset_minutes"]
     hours, minutes = divmod(abs(offset), 60)
-    print(f"Test case: {_printable(run['testcase_name'])}")
+    print(f"Test case: {printable(run['testcase_name'])}")
     print(
         f"Started:   {run['started_at']} "
         f"(time zone of the host: UTC{'-' if offset < 0 else '+'}{hours:02}:{minutes:02})"
@@ -68,7 +69,7 @@ def _show(arguments: argparse.Namespace) -> int:
     print(f"Duration:  {run['duration_us'] / 1_000_000:.3f} s")
     print(f"Exit:      {run['exit']} (state {run['state']})")
     if "error_code" in run or "error_message" in run:
-        message = _printable(run.get("error_message", ""))
+        message = printable(run.get("error_message", ""))
         code = f" [{run['error_code']}]" if "error_code" in run else ""
         print(f"Failure:   {message}{code}".rstrip())
     rows = _measures(found.spans)
@@ -78,6 +79,10 @@ def _show(arguments: argparse.Namespace) -> int:
         for name, status in rows:
             print(f"  {name:<{width}}  {status}".rstrip())
     return 0
+
+
+# A file can nest its spans without end, and every row is as wide as the widest one.
+_MAX_INDENT: Final = 40
 
 
 def _measures(spans: list[Record]) -> list[tuple[str, str]]:
@@ -102,12 +107,8 @@ def _measures(spans: list[Record]) -> list[tuple[str, str]]:
                 status = f"{status:<12}  {span['duration_us'] / 1000:>10.1f} ms"
             if "error_code" in span:
                 status += f"  [{span['error_code']}]"
-            rows.append(("  " * depth + _printable(span["name"]), status))
+            indent = "  " * min(depth, _MAX_INDENT)
+            rows.append((indent + printable(span["name"]), status))
             depth += 1
         waiting.extend((child, depth) for child in reversed(inside.get(span["span_id"], [])))
     return rows
-
-
-def _printable(text: str) -> str:
-    """A text of the file without the characters that could control the terminal."""
-    return "".join(character if character.isprintable() else "?" for character in text)

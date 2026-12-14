@@ -55,7 +55,8 @@ def install(engines: Sequence[str] = ("chromium",), *, with_deps: bool = False) 
     use_browsers_dir()
     # The installer of the browser library is a program of its own: it is started from this
     # interpreter, so it stays in this environment.
-    command = [sys.executable, "-m", "playwright", "install", *engines]
+    # -P: a `playwright` folder where the command is called from is never the installer.
+    command = [sys.executable, "-P", "-m", "playwright", "install", *engines]
     if with_deps:
         command.append("--with-deps")
     return subprocess.run(command, check=False).returncode == 0  # noqa: S603

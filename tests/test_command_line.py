@@ -58,3 +58,10 @@ def test_every_command_that_reads_a_file_takes_verbose(file: str) -> None:
     assert main(["validate", file, "--verbose"]) == 0
     assert main(["run", file, "--verbose"]) == 0
     assert main(["report", "show", str(REPORT), "--verbose"]) == 0
+
+
+def test_a_text_of_a_file_cannot_drive_the_terminal() -> None:
+    from alyvix.cli.terminal import printable
+
+    assert printable("a\x1b[2Jb\nc\u009b") == "a?[2Jb?c?"
+    assert printable("a\x1b\nb", keep="\n") == "a?\nb"

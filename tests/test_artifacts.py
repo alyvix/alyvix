@@ -383,17 +383,21 @@ def test_a_sensitive_value_is_masked_in_the_trace_and_a_short_one_drops_it(
         ]
         logic = _logic(steps)
         logic["settings"]["artifacts"]["diagnostic_trace"] = "always"
+        logic["settings"]["artifacts"]["network_log"] = "always"
         return _report(logic, folder)
 
     long = trace_of("badge 7731-K", tmp_path / "long")
     for name, content in _trace(long).items():
         assert b"7731-K" not in content, name
+    assert "artifacts/network.har" in long.archive.paths()
     short = trace_of("77", tmp_path / "short")
-    assert "artifacts/diagnostic.zip" not in short.archive.paths()
-    assert (
-        "The diagnostic trace of the run is not stored: a secret or sensitive value shorter "
-        "than 4 characters cannot be masked in it." in _log(short)
-    )
+    # A form sends so short a text in the address and in the fields of its request too.
+    for name in ("diagnostic trace", "network log"):
+        assert (
+            f"The {name} of the run is not stored: a secret or sensitive value shorter "
+            "than 4 characters cannot be masked in it." in _log(short)
+        )
+    assert not {"artifacts/diagnostic.zip", "artifacts/network.har"} & set(short.archive.paths())
 
 
 KEPT = "tok-ZQ93-unique"

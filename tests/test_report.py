@@ -16,6 +16,7 @@ from specs import FIXTURES, load_json, validator_for
 from alyvix import flow, nodes, perf, report, spec, testcase
 from alyvix._native import Archive, ArchiveError
 from alyvix.cli import main
+from alyvix.cli import report as report_command
 
 FIXTURE = FIXTURES / "archives" / "portal_login_timeout.report.alyvix"
 # The value of the secret parameter: no entry of a report may hold it.
@@ -296,3 +297,27 @@ def test_a_report_needs_a_name_for_the_test_case(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=r"run\.json does not follow its schema"):
         run_and_write(tmp_path, "")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_report_show_keeps_the_rows_of_spans_nested_without_end_short() -> None:
+    spans: list[dict[str, Any]] = [
+        {
+            "span_id": number,
+            "parent_span_id": number - 1 if number else None,
+            "kind": "measure",
+            "name": "step",
+            "status": "passed",
+        }
+        for number in range(5000)
+    ]
+    rows = report_command._measures(spans)
+    assert len(rows) == 5000
+    assert max(len(name) for name, _ in rows) == 2 * 40 + len("step")
+
+
+def test_the_lines_of_a_report_over_the_limit_are_not_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(report, "_MAX_LINES_BYTES", 10)
+    with pytest.raises(ArchiveError, match="is larger than"):
+        report._checked_lines("spans.jsonl", "span", b"{}\n" * 4)

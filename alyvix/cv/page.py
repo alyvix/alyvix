@@ -65,15 +65,18 @@ def watch[T](
     limit_ms: float,
     pause: Callable[[], None],
     gone: bool = False,
+    named_ms: float | None = None,
 ) -> Watched[T]:
     """Look at the current page until `search` finds something (not None) on a lossless
     picture, for at most `limit_ms`. `pause` runs between two looks: the wait of the node,
     which ends at once when the run is stopped. `what` names the thing in the message of the
     failure; `gone` says that the search waits for the thing to go away, for that message.
+    `named_ms` is the time that message names when this watch is the last part of a longer
+    wait: the time of the whole wait, the one the author of the test case set.
 
     Raises `VisionNotFound` when the time ends first, `VisionFailure` or `WebFailure`."""
     ends = time.monotonic() + limit_ms / 1000
-    seconds = actions.seconds(limit_ms)
+    seconds = actions.seconds(limit_ms if named_ms is None else named_ms)
     late = (
         VisionNotFound("vision_not_gone", f"{what} was still on the page after {seconds} seconds.")
         if gone

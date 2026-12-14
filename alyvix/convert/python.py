@@ -560,17 +560,25 @@ class Script:
                     "block: it is left out.",
                 )
                 break
-            if kept and self._converts(statement, dry=True):
-                self._code_node(kept)
+            if not kept:
+                if not self._converts(statement):
+                    kept.append(statement)
+                continue
+            # The code before the statement comes first, and it is taken back when the
+            # statement stays code too. Each statement is converted once: converting it twice
+            # doubles the work at every level of nested blocks.
+            state = self._state()
+            self._code_node(kept)
+            if self._converts(statement):
                 kept = []
-            if kept or not self._converts(statement):
+            else:
+                self._restore(state)
                 kept.append(statement)
         if kept:
             self._code_node(kept)
 
-    def _converts(self, statement: ast.stmt, *, dry: bool = False) -> bool:
-        """Convert a statement into nodes; False, with nothing changed, when it stays code.
-        `dry` only asks, and changes nothing either way."""
+    def _converts(self, statement: ast.stmt) -> bool:
+        """Convert a statement into nodes; False, with nothing changed, when it stays code."""
         state = self._state()
         try:
             self._statement(statement)
@@ -578,7 +586,7 @@ class Script:
             self._restore(state)
             return False
         valid = not validation.check(self._draft.document(), code=self._draft.code)
-        if dry or not valid:
+        if not valid:
             self._restore(state)
         return valid
 

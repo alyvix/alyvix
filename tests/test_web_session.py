@@ -642,7 +642,7 @@ def test_the_install_command_runs_the_installer_in_this_environment(
     monkeypatch.setattr("subprocess.run", fake_run)
     assert main(["browsers", "install"]) == 0
     assert main(["browsers", "install", "firefox", "webkit", "--with-deps"]) == 0
-    start = [sys.executable, "-m", "playwright", "install"]
+    start = [sys.executable, "-P", "-m", "playwright", "install"]
     assert calls == [
         ([*start, "chromium"], str(tmp_path / "browsers")),
         ([*start, "firefox", "webkit", "--with-deps"], str(tmp_path / "browsers")),
@@ -652,3 +652,16 @@ def test_the_install_command_runs_the_installer_in_this_environment(
     assert capsys.readouterr().err == "The browsers could not be installed.\n"
     with pytest.raises(SystemExit):
         main(["browsers", "install", "lynx"])
+
+
+def test_a_private_text_inside_a_frame_is_covered_in_a_picture() -> None:
+    made = WebSession(BrowserSettings(), private=["frame-secret-9917"])
+    try:
+        page = made.page
+        page.set_content(
+            "<h1>Key</h1><iframe srcdoc='<p>frame-secret-9917</p>' title='inner'></iframe>"
+        )
+        page.frame_locator("iframe").get_by_text("frame-secret-9917").wait_for()
+        assert made.screenshot(page, timeout_ms=5000) != page.screenshot()
+    finally:
+        made.close()

@@ -15,6 +15,7 @@ from typing import Any, Final
 
 from alyvix import testcase
 from alyvix.cli.options import add_verbose
+from alyvix.cli.terminal import printable
 from alyvix.convert.python import Conversion, ConversionError
 from alyvix.convert.script import convert_file
 
@@ -130,5 +131,6 @@ def _convert(arguments: argparse.Namespace) -> int:
     print(f"Wrote {output.name}: {len(nodes) - 1} nodes, {kept} of them hold code of the script.")
     for note in found.notes:
         where = f"line {note.line}" if note.line else "the script"
-        print(f"  {where} ({_KINDS[note.kind]}): {note.message}")
+        # A note can quote the script.
+        print(f"  {where} ({_KINDS[note.kind]}): {printable(note.message)}")
     return 0

@@ -119,9 +119,19 @@ def screenshot(image: bytes) -> Screenshot:
     return _native(lambda: Screenshot(picture))
 
 
+# A template is a part of a screen. The search keeps several copies of it in memory.
+_MAX_TEMPLATE_PIXELS: Final = 16 * 1024 * 1024
+
+
 def template(image: bytes) -> Template:
     """A whole PNG picture as a template."""
     screen = screenshot(image)
+    if screen.width * screen.height > _MAX_TEMPLATE_PIXELS:
+        raise VisionFailure(
+            "image_invalid",
+            "The picture of an image component is larger than 16 megapixels: draw the "
+            "component around a smaller part of the screen.",
+        )
     return _native(lambda: screen.crop((0, 0, screen.width, screen.height)))
 
 

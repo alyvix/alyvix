@@ -689,3 +689,38 @@ def test_a_locator_that_the_rules_do_not_know_keeps_the_selector_of_the_library(
     locator = to_locator(tree, "internal:role=button")
     assert locator == {"strategy": "css", "value": "internal:role=button"}
     LOCATOR.validate(locator)
+
+
+def test_a_message_that_a_script_of_the_page_made_up_gives_no_error_back(
+    watch: Callable[..., Watch], site: str
+) -> None:
+    made = watch()
+    made.actions.start(site + "/form")
+    assert made.settle(700)
+    page = made.page
+    # An error would go back to the page with the places of the files of the program.
+    for message in (
+        "{kind: 'event', target: 't', detail: 'x'}",
+        "{kind: 'event', target: 't', detail: {}}",
+        "{kind: 'target', id: 't', rect: 'here'}",
+        "{kind: 'target', id: 't', rect: [1, 'a', {}, null]}",
+        "'event'",
+    ):
+        assert page.evaluate(f"window.__alyvix_recorder({message})") is None
+    assert made.settle(300)
+
+
+def test_the_pictures_of_a_recording_cover_what_got_a_secret(
+    watch: Callable[..., Watch], site: str
+) -> None:
+    made = watch()
+    made.actions.start(site + "/form")
+    assert made.settle(700)
+    page = made.page
+    # A run that paused before the recording filled a secret here.
+    made.session.cover(page.get_by_role("heading", name="Sign in"), "heading")
+    shot = made.actions._picture(page, None)
+    assert shot is not None
+    style = made.actions.picture_style(page)
+    assert shot.png == made.session.screenshot(page, timeout_ms=5000, style=style)
+    assert shot.png != page.screenshot(style=user_actions._NO_BAR)

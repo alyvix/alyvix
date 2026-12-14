@@ -1303,6 +1303,9 @@ class _Reader:
         options: list[ast.keyword] = []
         if nodes and nodes[-1].kind == "object" and method not in _OBJECT_ARGUMENT:
             keys, values = self._members(nodes[-1])
+            if any(key is not None and not snake(key).isidentifier() for key in keys):
+                # A key that is no name would be written into the code as it is.
+                raise _Foreign
             options = [
                 ast.keyword(arg=None if key is None else snake(key), value=value)
                 for key, value in zip(keys, values, strict=True)

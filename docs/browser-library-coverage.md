@@ -218,6 +218,14 @@ library itself (the README, "Code that calls the browser library itself"). The t
    picture of a node without marks.
 7. Update the table above when a name changed.
 
+### What a page can reach
+
+The functions that the recorder of the library puts into a page (`__pw_recorderRecordAction`
+and the others above) can be called by any script of that page, and the library does not check
+who calls them. A page can so add actions that the user did not do. Alyvix takes every action
+as data (a step holds values, never code) and shows the steps to the user before they are
+saved; the limit is listed in [SECURITY.md](../SECURITY.md).
+
 ## What is missing
 
 Nothing: every group of the library above is reached by a node and by a function of

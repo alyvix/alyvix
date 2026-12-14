@@ -278,3 +278,51 @@ def test_an_installer_that_does_not_end_in_time_leaves_no_folder(
         "The installer did not end in time: nothing was installed.\n"
     )
     assert list((shelf.parent / "data" / "packages").iterdir()) == []
+
+
+def test_a_pip_file_where_the_command_is_called_is_not_the_installer(
+    shelf: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build(shelf, "3.0", 44)
+    case = case_with(f"{MODULE}==3.0\n")
+    path = tmp_path / "extra.alyvix"
+    testcase.save(case, path)
+    (tmp_path / "pip.py").write_text("raise SystemExit(7)\n")
+    monkeypatch.chdir(tmp_path)
+    assert main(["packages", "install", str(path)]) == 0
+    assert run_code(case).logs() == ["44"]
+
+
+def test_a_set_installed_without_hashes_is_installed_again_when_hashes_are_given(
+    shelf: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    digest = build(shelf, "3.0", 44)
+    root = tmp_path / "runner-packages"
+    monkeypatch.setenv("ALYVIX_PACKAGES_DIR", str(root))
+    case = case_with(f"{MODULE}==3.0\n")
+    path, hashes = tmp_path / "extra.alyvix", tmp_path / "hashes.json"
+    testcase.save(case, path)
+    named = f"{MODULE.replace('_', '-')}==3.0"
+
+    def install(given: object) -> int:
+        hashes.write_text(json.dumps(given))
+        return main(["packages", "install", str(path), "--hashes", str(hashes)])
+
+    assert main(["packages", "install", str(path)]) == 0
+    folder = packages.folder(testcase.pinned(case.requirements)[0])
+    proof = folder / "alyvix-hashes.sha256"
+    assert not proof.exists()
+    # Nobody checked the files of the set that is there: wrong hashes are still refused, and
+    # the set stays as it was.
+    assert install({named: ["0" * 64]}) == 3
+    assert list(root.iterdir()) == [folder]
+    assert not proof.exists()
+    assert install({named: [digest]}) == 0
+    assert list(root.iterdir()) == [folder]
+    assert proof.is_file()
+    # The same hashes again have nothing to do; other hashes are checked again.
+    capfd.readouterr()
+    assert install({named: [digest]}) == 0
+    assert "Successfully installed" not in capfd.readouterr().out
+    assert install({named: ["1" * 64]}) == 3
+    assert run_code(case).logs() == ["44"]

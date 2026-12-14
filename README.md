@@ -823,9 +823,12 @@ resources) are masked before it is stored, also for the sensitive values. After 
 and when the browser closes, the page is asked whether it shows one of these texts in clear: a
 field that lost its dots, or a text that repeats the value. Then the videos and the trace are
 not stored, and the log of the run says why; in a picture such a text is covered by a box, as
-the fields are. A trace is not stored either when a secret or a sensitive value is shorter
-than four characters, because it cannot be masked in it. Not seen by this check: what happens
-between two steps, a text inside a frame or a shadow tree, and a text drawn as a picture. A
+the fields are, also inside a frame of the page, and the pictures of a recording that follows
+the steps of a paused run are covered the same way. Neither the trace nor the network log is
+stored when a secret or a sensitive value is shorter than four characters, because it cannot
+be masked in them (a form sends it in the address or in a field of its request). Not seen by
+this check: what happens between two steps, a text inside a shadow tree, and a text drawn as a
+picture. A
 secret that a step gives to the browser outside a field (`WebSession.keep_private`) joins the
 private texts: the network log, the trace and the messages of the pages are masked with them
 too.*
@@ -1848,13 +1851,16 @@ installs; a run only looks for the folder.*
   package it does not have), 2 when the test case file or the file of the hashes cannot be
   used, 3 when a file has none of the hashes of its package, 4 when the installer did not end
   in time (30 minutes).
-  In every case but 0 the folder is not made. A folder that is there already is used as it
-  is, without a check: keep the folders installed with hashes apart from the others with
-  `ALYVIX_PACKAGES_DIR`.
+  In every case but 0 the folder is not made. A folder that was installed with the check of
+  the same hashes is used as it is (it holds the file `alyvix-hashes.sha256`); a folder that
+  was installed without hashes, or with other hashes, is installed again and gives its place
+  to the new one. Without `--hashes` a folder that is there already is used as it is.
 - **What can be asked for.** Only packages of the package index that the settings of `pip`
   on the machine name, by name and exact version. A line cannot hold an option, an address
   or a folder, so a test case file cannot send the installer anywhere else. Only built
-  packages (wheels) are taken: nothing of a package runs while it is installed.
+  packages (wheels) are taken: nothing of a package runs while it is installed. The
+  installer is started so that a `pip.py` in the folder the command is called from is never
+  taken for it.
 - **The runtime comes first.** The folder is the last entry of the import path, and only
   while the code of a node runs: a package of the list cannot replace a module of Alyvix,
   of its own packages or of Python. A package that needs another version of something the
@@ -1930,7 +1936,8 @@ alyvix/                    Python package
                            (run.py, validate.py, convert.py, report.py, session.py,
                            browsers.py, packages.py); upload.py: sending a report to
                            a server;
-                           options.py: what every command has
+                           options.py: what every command has; terminal.py: texts of
+                           files and pages made safe to print
   packages.py              the extra Python packages of the code: their folder, install
   convert/                 python.py: a Python script of the browser library as a test case;
                            typescript.py: a TypeScript or JavaScript script, written again
@@ -2047,6 +2054,12 @@ release profile, so the vision kernels and their libraries are built in both pro
 three systems. The wheels of the five targets are built, and each one is tested with the
 installation test on a machine of its target, only on demand and for version tags (see
 [docs/native-build.md](docs/native-build.md)).
+
+## Security
+
+What the runtime trusts and what it does not, what stops each known way of misuse (a file
+that somebody else made, a page, a package, a server) and the limits that remain are in
+[SECURITY.md](SECURITY.md).
 
 ## License
 

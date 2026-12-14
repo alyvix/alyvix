@@ -307,11 +307,12 @@ def _appear_and_disappear(
     def pause() -> None:
         ctx.sleep(0)
 
+    whole_ms = _timeout_ms(ctx)
     shown = watch(
         session,
         lambda screen: appeared(screen, scale),
         "The object",
-        limit_ms=_timeout_ms(ctx),
+        limit_ms=whole_ms,
         pause=pause,
     )
     hidden = watch(
@@ -321,6 +322,7 @@ def _appear_and_disappear(
         limit_ms=_timeout_ms(ctx),
         pause=pause,
         gone=True,
+        named_ms=whole_ms,
     )
     if from_start:
         _timed(ctx, hidden.at_ms - began_ms, hidden.accuracy_ms)

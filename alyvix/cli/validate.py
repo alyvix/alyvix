@@ -13,6 +13,7 @@ from typing import Any, TextIO
 
 from alyvix import flow, spec, testcase
 from alyvix.cli.options import add_verbose
+from alyvix.cli.terminal import printable
 
 
 def register(commands: "argparse._SubParsersAction[Any]") -> None:
@@ -46,7 +47,8 @@ def read(path: Path) -> testcase.Testcase | str:
 def show(issues: Sequence[flow.Issue], file: TextIO | None = None) -> None:
     """One line for each problem, then their number; on the standard output without `file`."""
     for issue in issues:
-        print(problem(issue), file=file)
+        # A problem names things of the file.
+        print(printable(problem(issue)), file=file)
     print(f"Problems found: {len(issues)}.", file=file)
 
 

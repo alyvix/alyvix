@@ -239,7 +239,7 @@ class Server:
         """Answer one message. False when the session is over."""
         try:
             message = json.loads(body)
-        except ValueError:
+        except (ValueError, RecursionError):
             self._answer(
                 None, _Refusal(None, "The message could not be read.", code=protocol.PARSE_ERROR)
             )
@@ -269,7 +269,14 @@ class Server:
             _LOG.exception("the command %s ended with an error of the program", method)
             self._answer(request_id, _Refusal("internal_error", _INTERNAL))
             return True
-        self._send({"jsonrpc": "2.0", "id": request_id, "result": result})
+        try:
+            self._send({"jsonrpc": "2.0", "id": request_id, "result": result})
+        except ValueError:
+            # The answer holds what JSON cannot write. Nothing of it was sent.
+            _LOG.exception("the answer of the command %s could not be written", method)
+            self._after = None
+            self._answer(request_id, _Refusal("internal_error", _INTERNAL))
+            return True
         after, self._after = self._after, None
         if after is not None:
             after()
@@ -1033,7 +1040,7 @@ def _archive_refusal(error: testcase.ArchiveError) -> _Refusal:
 def _document(archive: Archive, path: str) -> _Json:
     data = archive.get(path)
     try:
-        document = json.loads(data) if data is not None else None
+        document = testcase.read_json(data) if data is not None else None
     except ValueError:
         document = None
     if not isinstance(document, dict):
@@ -1157,7 +1164,7 @@ def _browser_settings(found: report.Report) -> _Json | None:
     follow its schema, or when one of its nodes can change them."""
     data = found.archive.get(_IN_REPORT + "testcase.json")
     try:
-        logic: _Json = json.loads(data or b"")
+        logic: _Json = testcase.read_json(data or b"")
     except ValueError:
         return None
     if not spec.validator_for("testcase.schema.json").is_valid(logic):

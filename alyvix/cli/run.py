@@ -27,6 +27,7 @@ from typing import Any, Final
 from alyvix import flow, perf, spec
 from alyvix.cli import nagios, upload
 from alyvix.cli.options import add_verbose
+from alyvix.cli.terminal import printable
 from alyvix.cli.validate import problem, read, show
 from alyvix.session import Outcome, Run, RunOptions, RunRefused, new_run_id
 
@@ -202,9 +203,11 @@ def _print_event(event: str, record: Mapping[str, Any]) -> None:
     test case wrote or that tells a problem."""
     if event == "span.finished" and record["kind"] in _MEASURES:
         took = f"{record['duration_us'] / 1000:.0f} ms" if "duration_us" in record else ""
-        print(f"{record['status']:<12} {took:>10}  {record['name']}")
+        print(f"{record['status']:<12} {took:>10}  {printable(record['name'])}")
     elif event == "log" and (record["source"] == "user" or record["level"] != "info"):
-        print(f"{record['level']:<12} {'':>10}  {record['message']}")
+        # A line of the log can be a message of a page.
+        message = printable(record["message"], keep="\n\t")
+        print(f"{record['level']:<12} {'':>10}  {message}")
 
 
 def _values(

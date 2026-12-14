@@ -486,6 +486,15 @@ class UserActions:
     # Messages of the page script -------------------------------------------------------------
 
     def _from_page(self, source: Mapping[str, Any], message: object) -> str | None:
+        # Any script of the page can call this. The browser library gives an error back to the
+        # page with the places of the files of this program, so no error leaves from here.
+        try:
+            return self._told_by_page(source, message)
+        except Exception:
+            _LOG.warning("a message of the page could not be used", exc_info=True)
+            return None
+
+    def _told_by_page(self, source: Mapping[str, Any], message: object) -> str | None:
         if not self._recording or not isinstance(message, dict):
             return None
         kind = message.get("kind")
@@ -508,7 +517,7 @@ class UserActions:
                     source["page"],
                     str(message.get("event", "")),
                     message["target"],
-                    int(message.get("detail", 0)),
+                    detail if type(detail := message.get("detail")) is int else 0,
                     str(message.get("key", "")),
                     message.get("hidden") is True,
                 )
@@ -537,7 +546,12 @@ class UserActions:
         if not self.pictures:
             return None
         try:
-            return Shot(page.screenshot(style=_NO_BAR, timeout=timeout_ms), rect)
+            if not self._session.covers(page):
+                return Shot(page.screenshot(style=_NO_BAR, timeout=timeout_ms), rect)
+            # A recording can follow the steps of a run: what got a secret there is covered.
+            # The covers are drawn where the marks are, so only the marks are hidden.
+            style = self.picture_style(page)
+            return Shot(self._session.screenshot(page, timeout_ms=timeout_ms, style=style), rect)
         except Error as error:
             _LOG.info("a picture of a recorded action could not be taken: %s", error.message)
             return None

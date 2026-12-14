@@ -563,3 +563,11 @@ def test_the_validate_command_refuses_a_file_it_cannot_use(
         "",
         "The file cannot be used: this file is a report, not a test case.\n",
     )
+
+
+def test_a_code_file_over_the_limit_is_not_parsed() -> None:
+    from alyvix.flow.code import MAX_CODE_CHARACTERS, CodeInvalid, parse
+
+    parse("0\n", "code/n1.py")
+    with pytest.raises(CodeInvalid, match="larger than 2 MiB"):
+        parse("0\n" * (MAX_CODE_CHARACTERS // 2 + 1), "code/n1.py")

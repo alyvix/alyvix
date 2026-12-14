@@ -87,6 +87,10 @@ _ASK_WAIT_S: Final = 5.0
 _REVEALED: Final = (
     "The {} of the run is not stored: a page showed a secret or sensitive value in clear."
 )
+_TOO_SHORT: Final = (
+    "The {} of the run is not stored: a secret or sensitive value shorter than "
+    f"{flow.MIN_MASKED_CHARACTERS} characters cannot be masked in it."
+)
 # Where the archive of a test case keeps the files that steps send to a page.
 _FILES: Final = "assets/files/"
 # The headers of a network log that carry credentials: their values are never stored.
@@ -453,7 +457,12 @@ class Run:
         log, session = self._recorder.runtime_log, self._session
         found: dict[str, bytes] = {}
         video_starts: dict[str, int] = {}
-        if recording.network_log and wanted["network_log"]:
+        # A form sends so short a text in the address or in a field of the request, where the
+        # mask does not look for it.
+        too_short = any(len(text) < flow.MIN_MASKED_CHARACTERS for text in session.private_texts)
+        if recording.network_log and wanted["network_log"] and too_short:
+            log("warning", _TOO_SHORT.format("network log"))
+        elif recording.network_log and wanted["network_log"]:
             own = (recording.network_log_file,) if started else ()
             # A context of the code that never closed wrote no log.
             ended = [path for path in session.code_network_logs if path.exists()]
@@ -484,12 +493,8 @@ class Run:
             private = session.private_texts
             if session.revealed:
                 log("warning", _REVEALED.format("diagnostic trace"))
-            elif any(len(text) < flow.MIN_MASKED_CHARACTERS for text in private):
-                log(
-                    "warning",
-                    "The diagnostic trace of the run is not stored: a secret or sensitive value "
-                    f"shorter than {flow.MIN_MASKED_CHARACTERS} characters cannot be masked in it.",
-                )
+            elif too_short:
+                log("warning", _TOO_SHORT.format("diagnostic trace"))
             else:
                 # The trace of the browser of the run, when it started, and the traces of
                 # the contexts that the code made itself.

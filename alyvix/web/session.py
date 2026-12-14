@@ -1002,6 +1002,14 @@ class WebSession:
         if sensitive_text:
             self._private.add(sensitive_text)
 
+    def covers(self, page: Page) -> bool:
+        """True when a picture of `page` has something to cover."""
+        return bool(
+            self._covered.get(page)
+            or self.raw_covered.get(page._impl_obj)
+            or any(len(text) >= MIN_MASKED_CHARACTERS for text in self._private)
+        )
+
     def reveal(self) -> None:
         """A private text went to a page in a way that cannot be hidden there: a video or a
         trace that is being recorded is not safe to store."""
@@ -1187,12 +1195,13 @@ class WebSession:
         covered.extend(
             page.locator(selector) for selector in sorted(self.raw_covered.get(page._impl_obj, ()))
         )
-        # shortcut: a private text inside a frame of the page, or shorter than the texts that
-        # are masked, is not covered here; walk the frames when such a page is tested.
+        # shortcut: a private text shorter than the texts that are masked is not covered here:
+        # so short a text is in too many places of a page; cover the fields that got it.
         covered.extend(
-            page.get_by_text(text)
+            frame.get_by_text(text)
             for text in sorted(self._private)
             if len(text) >= MIN_MASKED_CHARACTERS
+            for frame in page.frames
         )
         if element is not None:
             return element.screenshot(mask=covered, timeout=timeout_ms, style=style)

@@ -32,6 +32,8 @@ _FOLDER_VARIABLE: Final = "ALYVIX_PACKAGES_DIR"
 # pip says that a file does not have its hash only in words: the exit code is the one of any
 # error.
 _HASH_MISMATCH: Final = b"DO NOT MATCH THE HASHES"
+# In the folder of a set that was installed with the check of the hashes.
+_PROOF_FILE: Final = "alyvix-hashes.sha256"
 
 
 class Installed(IntEnum):
@@ -71,16 +73,20 @@ def install(
     not even what the packages depend on. The installer writes what it does to the standard
     output."""
     target = folder(packages)
-    if target.is_dir():
+    proof = None if digests is None else _proof(packages, digests)
+    if _installed(target, proof):
         return Installed.YES
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(f"{target.name}.{os.getpid()}.partial")
     listed = target.with_name(f"{target.name}.{os.getpid()}.requirements.txt")
+    replaced = target.with_name(f"{target.name}.{os.getpid()}.replaced")
     # The installer is a program of its own: it is started from this interpreter, so it
     # works for this environment. Each package is `name==version`: no word of the command
     # can be an option. Only built packages: nothing of a package runs while it is installed.
+    # -P: a `pip.py` in the folder the command is called from is never the installer.
     command = [
         sys.executable,
+        "-P",
         "-m",
         "pip",
         "install",
@@ -116,17 +122,40 @@ def install(
         if done.returncode != 0:
             mismatch = done.stderr is not None and _HASH_MISMATCH in done.stderr
             return Installed.HASH_MISMATCH if mismatch else Installed.NO
+        if proof is not None:
+            (partial / _PROOF_FILE).write_text(proof)
+            if target.is_dir():
+                # A set that was installed without the check of the hashes gives its place.
+                target.rename(replaced)
         # The folder gets its name only when it is whole: a run never finds half a set.
         partial.rename(target)
     except subprocess.TimeoutExpired:
         return Installed.TIME_LIMIT
     except OSError:
         # Another installer was faster, or the folder cannot be written.
-        return Installed.YES if target.is_dir() else Installed.NO
+        return Installed.YES if _installed(target, proof) else Installed.NO
     finally:
         shutil.rmtree(partial, ignore_errors=True)
+        shutil.rmtree(replaced, ignore_errors=True)
         listed.unlink(missing_ok=True)
     return Installed.YES
+
+
+def _proof(packages: Sequence[str], digests: Mapping[str, Sequence[str]]) -> str:
+    """What a folder says about the hashes its packages were checked against."""
+    lines = [" ".join([package, *sorted(digests[package])]) for package in packages]
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()
+
+
+def _installed(target: Path, proof: str | None) -> bool:
+    """True when the set is there. With `proof`, only a set that was installed with the check
+    of these hashes counts."""
+    if proof is None:
+        return target.is_dir()
+    try:
+        return (target / _PROOF_FILE).read_text() == proof
+    except OSError:
+        return False
 
 
 def loaded_from_another(wanted: Path) -> bool:

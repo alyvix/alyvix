@@ -81,8 +81,16 @@ class Declared:
     parent: str | None
 
 
+# The syntax tree of a text takes many times its size in memory.
+MAX_CODE_CHARACTERS: Final = 2 * 1024 * 1024
+
+
 def parse(source: str, path: str) -> tuple[ast.Module, CodeType]:
     """The syntax tree of a code file and its compiled code. Raises `CodeInvalid`."""
+    if len(source) > MAX_CODE_CHARACTERS:
+        raise CodeInvalid(
+            "The code is larger than 2 MiB. Put a part of it into another node or into a module."
+        )
     try:
         tree = ast.parse(source, path)
         return tree, compile(tree, path, "exec")

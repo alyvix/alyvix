@@ -539,3 +539,17 @@ def test_the_command_reads_the_language_from_the_ending_of_the_file(
     assert main(["convert", str(tmp_path / "notes.mjs")]) == 2
     assert "does not look like a script" in capsys.readouterr().err
     assert not (tmp_path / "notes.alyvix").exists()
+
+
+def test_an_option_whose_key_is_no_name_is_never_written_into_the_code() -> None:
+    planted = "timeout=1); import os; os.system('x'); print(y"
+    found = converted(
+        in_test(
+            f"""
+            await page.locator('li').click({{ '{planted.replace("'", "\\'")}': 1 }});
+            """
+        )
+    )
+    assert "os.system" not in "".join(
+        line for text in found.code.values() for line in text.splitlines() if "#" not in line
+    )

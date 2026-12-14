@@ -10,12 +10,13 @@ format to the current one, in memory.
 
 import json
 import logging
+import math
 import os
 import re
 import secrets
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, Final, NoReturn
 from uuid import UUID
 
 from alyvix import spec
@@ -121,7 +122,7 @@ class Testcase:
         if data is None:
             return {}
         try:
-            index = json.loads(data)
+            index = read_json(data)
         except ValueError:
             index = None
         if not spec.validator_for("screenshots-index.schema.json").is_valid(index):
@@ -218,14 +219,39 @@ def _entry(archive: Archive, path: str) -> bytes:
     return data
 
 
+# Parsing takes many times the size of a text in memory, and an entry of an archive unpacks
+# to much more than the file: no document of a test case or of a report comes near this size.
+MAX_JSON_BYTES: Final = 16 * 1024 * 1024
+
+
 def _refuse_constant(name: str) -> NoReturn:
     raise ValueError(f"{name} is not a JSON number")
+
+
+def _finite(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):
+        # 1e999 reads as infinity, which no JSON text can hold again.
+        raise ValueError(f"{text} is too large for a number")
+    return value
+
+
+def read_json(data: bytes, limit: int = MAX_JSON_BYTES) -> Any:
+    """Parse JSON that comes from a file. Raises `ValueError` for a text over `limit` bytes,
+    for a number that JSON does not have (`NaN`, `Infinity`, `1e999`) and for a text that is
+    nested too deeply to be read."""
+    if len(data) > limit:
+        raise ValueError(f"it is larger than {limit // (1024 * 1024)} MiB")
+    try:
+        return json.loads(data.decode(), parse_constant=_refuse_constant, parse_float=_finite)
+    except RecursionError:
+        raise ValueError("it is nested too deeply") from None
 
 
 def _document(path: str, data: bytes, format_version: int) -> JsonObject:
     """Parse a JSON entry of the format. It must be an object of the format of the manifest."""
     try:
-        document = json.loads(data.decode(), parse_constant=_refuse_constant)
+        document = read_json(data)
     except ValueError as err:
         raise archive_error(
             "invalid_entry", f'the entry "{path}" is not valid JSON: {err}'
@@ -250,8 +276,14 @@ def put_document(archive: Archive, path: str, document: JsonObject) -> None:
         document, sort_keys=True
     ):
         return
-    text = json.dumps(document, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
-    archive.insert(path, text.encode())
+    data = (json.dumps(document, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode()
+    if len(data) > MAX_JSON_BYTES:
+        # Never a file that `load` would refuse.
+        raise archive_error(
+            "invalid_entry",
+            f'the entry "{path}" would be larger than {MAX_JSON_BYTES // (1024 * 1024)} MiB',
+        )
+    archive.insert(path, data)
 
 
 def replace_file(path: Path, data: bytes) -> None:

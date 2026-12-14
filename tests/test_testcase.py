@@ -152,7 +152,16 @@ def test_a_refused_file_gives_its_kind(data: bytes, kind: str, tmp_path: Path) -
 
 @pytest.mark.parametrize(
     "document",
-    [b"not json", b"[]", b'{"format": 2}', b'{"format": true}', b'{"format": 1, "x": NaN}'],
+    [
+        b"not json",
+        b"[]",
+        b'{"format": 2}',
+        b'{"format": true}',
+        b'{"format": 1, "x": NaN}',
+        # Read as infinity, which no answer of a session could hold.
+        b'{"format": 1, "x": 1e999}',
+        b'{"format": 1, "x": ' + b"[" * 100_000 + b"]" * 100_000 + b"}",
+    ],
 )
 def test_a_document_that_the_loader_cannot_use_is_refused(document: bytes, tmp_path: Path) -> None:
     archive = Archive.read((ARCHIVES / "minimal.alyvix").read_bytes())
@@ -300,3 +309,9 @@ def test_the_templates_are_cut_from_the_definition_screenshot_of_their_node() ->
     first = case.archive.to_bytes()
     pictures.cut_templates(case)
     assert case.archive.to_bytes() == first
+
+
+def test_a_json_text_over_the_limit_is_not_parsed() -> None:
+    assert testcase.read_json(b"[1.5]", limit=5) == [1.5]
+    with pytest.raises(ValueError, match="larger than"):
+        testcase.read_json(b"[1.50]", limit=5)

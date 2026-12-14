@@ -19,7 +19,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Final, Literal, NoReturn
+from typing import Any, Final, Literal
 from uuid import UUID
 
 from jsonschema import Draft202012Validator
@@ -28,7 +28,7 @@ from alyvix import __version__, spec
 from alyvix._native import Archive, ArchiveError, new_id
 from alyvix.flow import RunResult
 from alyvix.perf import Record, SpanRecorder
-from alyvix.testcase import Testcase, put_documents, replace_file
+from alyvix.testcase import Testcase, put_documents, read_json, replace_file
 from alyvix.testcase.migrations import archive_error
 
 __all__ = [
@@ -58,6 +58,9 @@ TOO_LARGE: Final = "The artifact {} is too large for the report file."
 _SPARE_BYTES: Final = 1024 * 1024
 # The largest report file; a module name of its own, so a test can make it smaller.
 _MAX_BYTES: Final = Archive.MAX_BYTES
+# The lines of the recorder and the network log are read whole, and each line is checked: a
+# real run stays far under this size.
+_MAX_LINES_BYTES: Final = 64 * 1024 * 1024
 # The characters that a file name cannot hold on Windows, Linux or macOS (alyvix/spec/archive.md).
 _NOT_IN_FILE_NAME: Final = frozenset('/\\:*?"<>|')
 NETWORK_LOG_ENTRY: Final = ARTIFACTS + "network.har"
@@ -136,14 +139,15 @@ def network_log(found: Report) -> NetworkLog | None:
     if data is None:
         return None
     try:
-        entries = json.loads(data.decode(), parse_constant=_refuse_constant)["log"]["entries"]
+        entries = read_json(data, _MAX_LINES_BYTES)["log"]["entries"]
         if not isinstance(entries, list):
             raise TypeError("the entries are not a list")
+        # The schema of the run takes any text here.
+        started = datetime.fromisoformat(found.run["started_at"])
     except (ValueError, KeyError, TypeError) as err:
         raise archive_error(
             "invalid_entry", f'the entry "{NETWORK_LOG_ENTRY}" is not a network log'
         ) from err
-    started = datetime.fromisoformat(found.run["started_at"])
     rows: list[Record] = []
     for entry in entries:
         if not _HAR_ENTRY.is_valid(entry):
@@ -318,6 +322,11 @@ def read(path: Path) -> Report:
 
 def _checked_lines(entry: str, definition: str, data: bytes) -> list[Record]:
     """The lines of a JSON Lines entry, each checked against its definition in the schema."""
+    if len(data) > _MAX_LINES_BYTES:
+        raise archive_error(
+            "invalid_entry",
+            f'the entry "{entry}" is larger than {_MAX_LINES_BYTES // (1024 * 1024)} MiB',
+        )
     return [
         _checked(f'line {number} of the entry "{entry}"', definition, line)
         for number, line in enumerate(data.split(b"\n"), start=1)
@@ -361,14 +370,10 @@ def _entry(archive: Archive, path: str) -> bytes:
     return data
 
 
-def _refuse_constant(name: str) -> NoReturn:
-    raise ValueError(f"{name} is not a JSON number")
-
-
 def _checked(place: str, definition: str, data: bytes) -> Record:
     """A JSON object of the report, which must follow its definition in the schema."""
     try:
-        document = json.loads(data.decode(), parse_constant=_refuse_constant)
+        document = read_json(data)
     except ValueError as err:
         raise archive_error("invalid_entry", f"{place} is not valid JSON") from err
     if not isinstance(document, dict) or not _validator(definition).is_valid(document):

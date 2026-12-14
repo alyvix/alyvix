@@ -588,3 +588,21 @@ def test_the_command_writes_the_notes_as_a_report_for_a_program(
     assert "orders.json is already there" in capsys.readouterr().err
     assert not (tmp_path / "orders.alyvix").exists()
     assert main(["convert", str(script), "--report", str(report), "--force"]) == 0
+
+
+def test_blocks_nested_many_times_are_converted_once_each() -> None:
+    # Converting each statement twice would take 2 to the power of the depth conversions.
+    depth = 18
+    lines = [
+        "from playwright.sync_api import sync_playwright",
+        "with sync_playwright() as p:",
+        "    browser = p.chromium.launch()",
+        "    page = browser.new_page()",
+    ]
+    for level in range(depth):
+        pad = "    " * (level + 1)
+        lines += [f"{pad}kept = [n for n in range({level})]", f"{pad}if page.title() == 't':"]
+    lines.append("    " * (depth + 1) + "page.reload()")
+    found = convert("\n".join(lines) + "\n")
+    assert flow.check(found.testcase, dict(found.code)) == []
+    assert "web.reload" in json.dumps(found.testcase)
