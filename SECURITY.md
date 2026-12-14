@@ -86,7 +86,7 @@ never executed, and a script that is converted is neither imported nor run.
   report or its network log, 2 MiB for a code file (`flow.code.parse`). A document that `save`
   could not read back is not written.
 - **Numbers.** `NaN`, `Infinity` and a number too large to be a number (`1e999`) are refused: no
-  answer of a session could carry them. A text nested too deeply is refused, not crashed on.
+  answer of a session could carry them. Lists and objects nested more than 256 levels deep are refused, on every version of Python.
 - **The terminal.** A text of a file, of a script or of a page is printed without the characters
   that could control the terminal (`cli/terminal.py`), and `report show` bounds the indent of
   spans nested without end.

@@ -222,6 +222,9 @@ def _entry(archive: Archive, path: str) -> bytes:
 # Parsing takes many times the size of a text in memory, and an entry of an archive unpacks
 # to much more than the file: no document of a test case or of a report comes near this size.
 MAX_JSON_BYTES: Final = 16 * 1024 * 1024
+# Lists and objects inside each other. The documents of the format stay far below, and what
+# reads them later (also code that calls itself for every level) is safe up to here.
+MAX_JSON_DEPTH: Final = 256
 
 
 def _refuse_constant(name: str) -> NoReturn:
@@ -236,16 +239,40 @@ def _finite(text: str) -> float:
     return value
 
 
+def _too_deep(value: Any) -> bool:
+    """Whether lists and objects are inside each other more than `MAX_JSON_DEPTH` times. Level
+    by level, not by a function that calls itself: the answer has to come for any depth."""
+    level = [value]
+    for _ in range(MAX_JSON_DEPTH):
+        level = [
+            child
+            for item in level
+            if isinstance(item, list | dict)
+            for child in (item.values() if isinstance(item, dict) else item)
+        ]
+        if not level:
+            return False
+    # What is left lies inside `MAX_JSON_DEPTH` lists and objects: one more is too many.
+    return any(isinstance(item, list | dict) for item in level)
+
+
 def read_json(data: bytes, limit: int = MAX_JSON_BYTES) -> Any:
     """Parse JSON that comes from a file. Raises `ValueError` for a text over `limit` bytes,
-    for a number that JSON does not have (`NaN`, `Infinity`, `1e999`) and for a text that is
-    nested too deeply to be read."""
+    for a number that JSON does not have (`NaN`, `Infinity`, `1e999`) and for lists and objects
+    inside each other more than `MAX_JSON_DEPTH` times."""
     if len(data) > limit:
         raise ValueError(f"it is larger than {limit // (1024 * 1024)} MiB")
     try:
-        return json.loads(data.decode(), parse_constant=_refuse_constant, parse_float=_finite)
+        value = json.loads(data.decode(), parse_constant=_refuse_constant, parse_float=_finite)
     except RecursionError:
-        raise ValueError("it is nested too deeply") from None
+        # Some versions of Python give up on a deep text by themselves, others read it.
+        value = None
+        deep = True
+    else:
+        deep = _too_deep(value)
+    if deep:
+        raise ValueError(f"it is nested more than {MAX_JSON_DEPTH} levels deep")
+    return value
 
 
 def _document(path: str, data: bytes, format_version: int) -> JsonObject:

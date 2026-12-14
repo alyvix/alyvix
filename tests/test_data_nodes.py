@@ -354,6 +354,8 @@ FAILURES: list[tuple[str, dict[str, Any] | None, dict[str, Any] | None, tuple[st
     ("json.parse", {"text": "{"}, None, ("value",), "json_invalid"),
     ("json.parse", {"text": "[NaN]"}, None, ("value",), "json_invalid"),
     ("json.parse", {"text": "[" * 100_000}, None, ("value",), "json_invalid"),
+    ("json.parse", {"text": "[" * 257 + "]" * 257}, None, ("value",), "json_invalid"),
+    ("json.parse", {"text": "1e999"}, None, ("value",), "json_invalid"),
     ("json.get", {"value": [1], "path": "a..b"}, None, ("value",), "path_invalid"),
     ("json.get", {"value": [1], "path": "a[x]"}, None, ("value",), "path_invalid"),
     ("json.get", {"value": {"param": "password"}, "path": "a"}, None, ("value",), "type_mismatch"),

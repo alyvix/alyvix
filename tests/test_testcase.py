@@ -161,6 +161,8 @@ def test_a_refused_file_gives_its_kind(data: bytes, kind: str, tmp_path: Path) -
         # Read as infinity, which no answer of a session could hold.
         b'{"format": 1, "x": 1e999}',
         b'{"format": 1, "x": ' + b"[" * 100_000 + b"]" * 100_000 + b"}",
+        # Not too deep for Python to read on any system: the limit of the format refuses it.
+        b'{"format": 1, "x": ' + b"[" * 256 + b"]" * 256 + b"}",
     ],
 )
 def test_a_document_that_the_loader_cannot_use_is_refused(document: bytes, tmp_path: Path) -> None:

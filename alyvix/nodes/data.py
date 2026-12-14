@@ -6,7 +6,6 @@
 A node never changes a value in place: `list.append` gives a new list.
 """
 
-import json
 import re
 import secrets
 from datetime import UTC, datetime
@@ -14,6 +13,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from alyvix.flow import NodeContext, NodeFailure, TypeMismatch, convert
 from alyvix.nodes.registry import Registry
+from alyvix.testcase import read_json
 
 NODES = Registry()
 
@@ -108,15 +108,10 @@ def map_keys(ctx: NodeContext) -> None:
 @NODES.node("json.parse")
 def json_parse(ctx: NodeContext) -> None:
     try:
-        value = json.loads(ctx.typed("text", str), parse_constant=_no_constant)
-    except (ValueError, RecursionError):
-        raise NodeFailure("json_invalid", "The text is not valid JSON.") from None
+        value = read_json(ctx.typed("text", str).encode())
+    except ValueError as err:
+        raise NodeFailure("json_invalid", f"The text is not valid JSON: {err}.") from None
     ctx.set_output("value", value)
-
-
-def _no_constant(name: str) -> object:
-    # NaN and Infinity are not JSON, although the parser of the standard library takes them.
-    raise ValueError(name)
 
 
 @NODES.node("json.get")
