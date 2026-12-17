@@ -6,6 +6,7 @@ input and output of the process."""
 
 import argparse
 import contextlib
+import io
 import logging
 import sys
 from typing import Any
@@ -29,7 +30,10 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
 
 
 def _session(_arguments: argparse.Namespace) -> int:
-    # The standard error carries the diagnostics; a host never parses them.
+    # The standard error carries the diagnostics; a host never parses them. It reads them
+    # through a pipe, where Python on Windows would write in the code page of the system.
+    if isinstance(sys.stderr, io.TextIOWrapper):
+        sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     logging.basicConfig(stream=sys.stderr, level=logging.WARNING)
     reader, writer = sys.stdin.buffer, sys.stdout.buffer
     # Only the messages of the protocol may reach the standard output: what any other code
