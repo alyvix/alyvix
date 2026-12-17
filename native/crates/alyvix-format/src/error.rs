@@ -7,7 +7,9 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum Error {
-    #[error("this file is an Alyvix 4 test case (JSON), not an archive: it must be imported first")]
+    #[error(
+        "this file is a test case of Alyvix 4, which this version of Alyvix cannot open: the file still runs with Alyvix 4"
+    )]
     Alyvix4File,
 
     #[error("this file is not an Alyvix archive: {0}")]
