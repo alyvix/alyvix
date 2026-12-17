@@ -625,6 +625,31 @@ def test_the_data_folder_is_the_one_of_the_user_or_the_one_that_is_named(
     assert browsers.browsers_dir() == tmp_path / "browsers"
 
 
+def test_the_browsers_that_a_python_brings_are_used_until_the_user_installs_some(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    brought = tmp_path / "python" / "browsers"
+    (brought / "chromium-1255").mkdir(parents=True)
+    (brought / "ffmpeg-1013").mkdir()
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "python"))
+    monkeypatch.setenv("ALYVIX_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
+    assert browsers.browsers_dir() == brought
+    commands: list[list[str]] = []
+
+    def installer(command: list[str], *, check: bool) -> SimpleNamespace:
+        commands.append(command)
+        (tmp_path / "data" / "browsers").mkdir(parents=True)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr("subprocess.run", installer)
+    # An install goes to the folder of the user, with the browser that was brought.
+    assert browsers.install(["firefox"])
+    assert commands[0][-2:] == ["firefox", "chromium"]
+    assert os.environ["PLAYWRIGHT_BROWSERS_PATH"] == str(tmp_path / "data" / "browsers")
+    assert browsers.browsers_dir() == tmp_path / "data" / "browsers"
+
+
 def test_the_install_command_runs_the_installer_in_this_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

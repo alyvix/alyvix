@@ -4,7 +4,9 @@
 """Where the browser binaries are, and how they get there.
 
 They are in the per-user data folder of Alyvix, so every environment on the machine shares
-them and they are apart from the browsers of other programs.
+them and they are apart from the browsers of other programs. An installation that brings its
+browsers with it (the offline installer of Alyvix Studio) has them in the folder `browsers`
+of its own Python: they are used as long as the user has installed none.
 """
 
 import os
@@ -36,8 +38,20 @@ def data_dir() -> Path:
     return (Path(base) if base else home / ".local" / "share") / _FOLDER
 
 
-def browsers_dir() -> Path:
+def _own_dir() -> Path:
     return data_dir() / "browsers"
+
+
+def _brought_dir() -> Path:
+    return Path(sys.prefix) / "browsers"
+
+
+def browsers_dir() -> Path:
+    """The folder of the user; before the user has one, the folder that this Python brings
+    with it, when it brings one."""
+    own = _own_dir()
+    brought = _brought_dir()
+    return brought if brought.is_dir() and not own.is_dir() else own
 
 
 def use_browsers_dir() -> None:
@@ -52,7 +66,14 @@ def install(engines: Sequence[str] = ("chromium",), *, with_deps: bool = False) 
     unknown = [engine for engine in engines if engine not in ENGINES]
     if unknown:
         raise ValueError(f"unknown browsers: {', '.join(unknown)}")
-    use_browsers_dir()
+    own = _own_dir()
+    if browsers_dir() != own:
+        # The folder that this Python brings is not written to, and from now on the folder
+        # of the user is the one in use: it gets the browsers that were used until now too.
+        found = [entry.name for entry in _brought_dir().iterdir()]
+        brought = [e for e in ENGINES if any(name.startswith(f"{e}-") for name in found)]
+        engines = [*engines, *(engine for engine in brought if engine not in engines)]
+    os.environ.setdefault(_BROWSERS_VARIABLE, str(own))
     # The installer of the browser library is a program of its own: it is started from this
     # interpreter, so it stays in this environment.
     # -P: a `playwright` folder where the command is called from is never the installer.

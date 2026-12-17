@@ -499,7 +499,9 @@ and without it only where the sandbox cannot start, which the log of the run say
 `alyvix browsers check` starts it in the same way and says which of the two it was. The browser
 binaries are in the data folder of the user (`alyvix-alpha/browsers` under the application data
 folder of the platform, or under `ALYVIX_DATA_DIR`), so every environment on the machine shares
-them.*
+them. A Python that brings its browsers with it (the folder `browsers` inside it, as the offline
+installer of Alyvix Studio makes it) uses those until the user installs some: `alyvix browsers
+install` always writes to the folder of the user, and adds the browsers that were brought.*
 
 Which features of the browser library have a node or a function of `alyvix.web` is in
 [docs/browser-library-coverage.md](docs/browser-library-coverage.md): every group has one, and
