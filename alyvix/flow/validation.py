@@ -130,17 +130,6 @@ def validate(
     return issues
 
 
-def capabilities(
-    testcase: Mapping[str, Any], descriptors: Mapping[str, Mapping[str, Any]]
-) -> list[str]:
-    """What a machine needs to run the test case (`browser`, ...), sorted."""
-    found: set[str] = set()
-    for body in (*testcase["graphs"].values(), *testcase["functions"].values()):
-        for node in body["nodes"]:
-            found.update(descriptors.get(node["type"], {}).get("capabilities", []))
-    return sorted(found)
-
-
 def _names(testcase: Mapping[str, Any]) -> Iterator[Issue]:
     for name in testcase["functions"]:
         if name in EVENT_GRAPHS:

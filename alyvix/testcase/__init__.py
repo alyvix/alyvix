@@ -14,6 +14,7 @@ import math
 import os
 import re
 import secrets
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, NoReturn
@@ -27,6 +28,7 @@ __all__ = [
     "ArchiveError",
     "Manifest",
     "Testcase",
+    "capabilities",
     "load",
     "new",
     "pinned",
@@ -192,12 +194,33 @@ def save(testcase: Testcase, path: Path) -> None:
 
 def put_documents(testcase: Testcase, archive: Archive, prefix: str = "") -> None:
     """Put `logic` and `layout` of the test case into an archive, as `testcase.json` and
-    `layout.json` under `prefix`: its own archive, or the copy a report keeps (`testcase/`)."""
+    `layout.json` under `prefix`: its own archive, or the copy a report keeps (`testcase/`).
+    The manifest beside them says what a machine needs to run this logic."""
     put_document(archive, prefix + TESTCASE_ENTRY, testcase.logic)
     if testcase.layout is None:
         archive.remove(prefix + LAYOUT_ENTRY)
     else:
         put_document(archive, prefix + LAYOUT_ENTRY, testcase.layout)
+    try:
+        needs = capabilities(testcase.logic, spec.descriptors())
+    except (AttributeError, KeyError, TypeError):
+        # A logic that does not follow its schema: its list stays as it is, and `load`
+        # refuses the file.
+        return
+    manifest = json.loads(_entry(archive, prefix + MANIFEST_ENTRY))
+    manifest["required_capabilities"] = needs
+    put_document(archive, prefix + MANIFEST_ENTRY, manifest)
+
+
+def capabilities(
+    testcase: Mapping[str, Any], descriptors: Mapping[str, Mapping[str, Any]]
+) -> list[str]:
+    """What a machine needs to run the test case (`browser`, ...), sorted."""
+    found: set[str] = set()
+    for body in (*testcase["graphs"].values(), *testcase["functions"].values()):
+        for node in body["nodes"]:
+            found.update(descriptors.get(node["type"], {}).get("capabilities", []))
+    return sorted(found)
 
 
 def _manifest(archive: Archive) -> Manifest:

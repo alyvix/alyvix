@@ -131,6 +131,24 @@ def test_a_new_test_case_gets_its_own_identifier(tmp_path: Path) -> None:
     assert loaded.layout is None
 
 
+def test_a_saved_test_case_says_what_a_machine_needs_to_run_it(tmp_path: Path) -> None:
+    web = load_json(FIXTURES / "testcases" / "portal_login" / "testcase.json")
+    made = testcase.new(web)
+    # A new test case says nothing yet: the list is written when it is saved.
+    assert made.manifest.required_capabilities == frozenset()
+    target = tmp_path / "web.alyvix"
+    testcase.save(made, target)
+    assert testcase.load(target).manifest.required_capabilities == {"browser"}
+
+    # The list follows the logic: without its nodes of the browser it is empty again.
+    loaded = testcase.load(target)
+    loaded.logic.update(load_json(FIXTURES / "testcases" / "minimal" / "testcase.json"))
+    testcase.save(loaded, target)
+    again = testcase.load(target)
+    again.archive.verify()
+    assert again.manifest.required_capabilities == frozenset()
+
+
 @pytest.mark.parametrize(
     ("data", "kind"),
     [

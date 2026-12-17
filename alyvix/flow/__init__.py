@@ -17,7 +17,7 @@ from alyvix.flow.interpreter import (
     Variable,
 )
 from alyvix.flow.program import Graph, Pin, Program, compile_testcase
-from alyvix.flow.validation import Issue, capabilities, check, validate
+from alyvix.flow.validation import Issue, check, validate
 from alyvix.flow.values import (
     MIN_MASKED_CHARACTERS,
     Secret,
@@ -27,6 +27,7 @@ from alyvix.flow.values import (
     render,
     to_text,
 )
+from alyvix.testcase import capabilities
 
 __all__ = [
     "MIN_MASKED_CHARACTERS",

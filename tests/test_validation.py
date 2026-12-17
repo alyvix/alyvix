@@ -12,7 +12,8 @@ from specs import FIXTURES, load_json, node_descriptors
 
 from alyvix import testcase
 from alyvix.cli import main
-from alyvix.flow.validation import Issue, capabilities, check, validate
+from alyvix.flow.validation import Issue, check, validate
+from alyvix.testcase import capabilities
 
 DESCRIPTORS = node_descriptors()
 
