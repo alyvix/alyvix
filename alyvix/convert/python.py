@@ -342,8 +342,14 @@ class Script:
         for name in _loaded([tree]):
             self._loads.setdefault(name.id, []).append(name.lineno)
 
-    def note(self, kind: Literal["code", "attention", "info"], line: int, message: str) -> None:
-        self._notes.append(Note(kind, line, message))
+    def note(
+        self,
+        kind: Literal["code", "attention", "info"],
+        line: int,
+        message: str,
+        node: str | None = None,
+    ) -> None:
+        self._notes.append(Note(kind, line, message, node))
 
     # The script as a whole -------------------------------------------------------------------
 
@@ -1077,6 +1083,7 @@ class Script:
                 f"Line {call.lineno} of the script types a text into a field that looks like a "
                 "password field. The text is in the test case as it is written: put it into "
                 "a secret parameter, so that no log, picture or report shows it.",
+                node["id"],
             )
         timeout = timeout if timeout is not None else self._timeout
         if timeout is not None and spec.node.startswith("web."):

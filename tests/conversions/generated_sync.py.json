@@ -828,7 +828,7 @@
       "kind": "attention",
       "line": 17,
       "message": "Line 17 of the script types a text into a field that looks like a password field. The text is in the test case as it is written: put it into a secret parameter, so that no log, picture or report shows it.",
-      "node": null
+      "node": "n7"
     }
   ]
 }
