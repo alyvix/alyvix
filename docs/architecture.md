@@ -5,7 +5,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # Architecture in depth
 
-How the parts of the runtime work inside: the packages, the files, the interpreter, the sessions with a host, the recordings and the way secrets are kept out of every output. The overview is in the [README](../README.md#architecture).
+How the parts of the runtime work inside: the packages, the files, the interpreter, the
+sessions with a host, the recordings and the way secrets are kept out of every output. The
+overview is in the [README](../README.md#architecture).
 
 ## Packages and crates
 
@@ -59,13 +61,14 @@ flowchart TB
     CV -->|"what a text sub means: patterns, numbers, dates"| OCR
     CV -->|"Screenshot, ImageSearch, RectangleSearch, find_object, read_words"| NATIVE
     FLOW -->|"settings_problem: the text settings of a vision.object"| OCR
+    OCR -->|"Language, Word"| NATIVE
     VISION -->|"calls the kernels through the C interface"| VISIONSYS
-    SERVER -.->|"Git dependency, pinned revision"| FORMAT
-    SERVER -.->|"Git dependency, pinned revision"| IMGSTORE
+    SERVER -->|"path dependency on a checkout of this repository"| FORMAT
+    SERVER -->|"path dependency on a checkout of this repository"| IMGSTORE
 ```
 
-*The parts that exist today and how they depend on each other. A dotted arrow is a dependency that
-is planned and not written yet. The graph interpreter is Python; heavy work (archives, screenshot
+*The packages that run a test case and how they depend on each other; the session, the
+converter and the extra packages are in the overview of the README. The graph interpreter is Python; heavy work (archives, screenshot
 encoding, vision and text reading) is Rust, reached through the single extension module
 `alyvix._native`, which releases the GIL during the long calls. The two format crates have no
 Python dependency because the server uses them too. `alyvix-vision` is the safe interface over the

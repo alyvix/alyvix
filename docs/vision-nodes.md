@@ -5,7 +5,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # Vision nodes
 
-The nodes that look at pictures of the page: searches of images, rectangles and texts, and how a search on the page is timed.
+The nodes that look at pictures of the page: searches of images, rectangles and texts, and how a
+search on the page is timed.
 
 ```mermaid
 flowchart TB
@@ -160,7 +161,8 @@ reading = cv.read_text(region=(140, 64, 330, 56), mode="extract", extract="numbe
 print(reading.extract_text)  # "4521"
 ```
 
-`cv.find_image(template_png, image=None, region=None, threshold=0.7, colors=True)` and
+`cv.find_image(template_image, image=None, *, region=None, threshold=0.7, colors=True)` (the
+template as the bytes of a PNG; each place with its score) and
 `cv.find_rectangles(...)` give every place they found; with `image` (the bytes of a PNG) they
 look once and do not wait. `cv.move_to`, `cv.drag` and `cv.type_keys` do what their nodes do. A
 failure raises `cv.VisionFailure`, and a search that found nothing in time raises

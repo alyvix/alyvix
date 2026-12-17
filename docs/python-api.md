@@ -5,7 +5,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # The runtime from Python
 
-The packages of the runtime used from a Python program: test case files, the interpreter, the measures, the browser and the report file.
+The packages of the runtime used from a Python program: test case files, the interpreter, the
+measures, the browser and the report file.
 
 Test case files from Python:
 

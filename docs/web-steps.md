@@ -75,7 +75,8 @@ and without it only where the sandbox cannot start, which the log of the run say
 `alyvix browsers installed` only looks for the binaries, in less than a second, for a program
 that must know whether a download is needed. The browser
 binaries are in the data folder of the user (`alyvix-alpha/browsers` under the application data
-folder of the platform, or under `ALYVIX_DATA_DIR`), so every environment on the machine shares
+folder of the platform, or `browsers` in the folder that `ALYVIX_DATA_DIR` names), so every
+environment on the machine shares
 them. A Python that brings its browsers with it (the folder `browsers` inside it, as the offline
 installer of Alyvix Studio makes it) uses those until the user installs some: `alyvix browsers
 install` always writes to the folder of the user, and adds the browsers that were brought.*

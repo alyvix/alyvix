@@ -5,7 +5,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # The report file
 
-What a run writes into its report file (`.report.alyvix`), how the measures become spans, and how the screenshots and the artifacts get into the file.
+What a run writes into its report file (`.report.alyvix`), how the measures become spans, and
+how the screenshots and the artifacts get into the file.
 
 ## Writing and reading a report
 
@@ -167,11 +168,13 @@ of `screenshots/run.axs`. The picture is taken after the times of the span, with
 seconds, and only when the browser is running; a picture that cannot be taken is a warning in
 the log of the run, never a failure. The time of a picture is in no measure: the clock of
 the spans stands still while it is taken. Each artifact of `settings.artifacts` is `off` (not
-recorded at all), `on_failure` (kept when the run ends as `failed`) or `always`: `video.webm`,
-`network.har`, `diagnostic.zip`. Each page of the run has a video of its own, with every
+recorded at all), `on_failure` (kept when the run ends as `failed`) or `always`: `video`
+(`video.webm`), `network_log` (`network.har`) and `diagnostic_trace` (`diagnostic.zip`). Each
+page of the run has a video of its own, with every
 document it went through: `video.webm` is the first page, `video-2.webm` the page that opened
 next, and so on up to 99.
-A report holds at most 64 MiB, counted before compression: what the Alyvix Server takes for
+A report holds at most 64 MiB, the screenshots and the artifacts counted whole and the lines
+of text as the file packs them: what the Alyvix Server takes for
 one run (`report.MAX_BYTES`). An artifact that would take the report over it is left out, and
 so are the screenshots when they alone do that; the spans then name no picture. The steps and
 the measures of the run are always kept, and a warning in the log of the run says what was
