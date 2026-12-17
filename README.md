@@ -176,7 +176,7 @@ flowchart TB
     WEBP["webp crate (libwebp): writes WebP"]
     IMAGEWEBP["image-webp crate: reads WebP"]
     PNG["png crate: reads and writes PNG"]
-    CALLER -->|"StoreWriter::push, finish"| LIB
+    CALLER -->|"StoreWriter::push, push_frame, finish"| LIB
     CALLER -->|"Store::open, rebuild, pictures"| LIB
     LIB -->|"which tiles differ from the previous picture?"| DELTA
     LIB -->|"read and write the table and the patch lists"| LAYOUT
@@ -188,7 +188,9 @@ flowchart TB
 
 *The modules of `alyvix-imgstore`. A picture is stored whole (key frame) or as the rectangles
 that differ from the previous picture (delta frame), and is always rebuilt exactly: the writer
-decodes what it wrote and compares the pixels, the reader checks a hash of the pixels. WebP files
+decodes what it wrote and compares the pixels, the reader checks a hash of the pixels. A frame
+that is encoded already (a server keeps each frame in a row of its database) goes back into a
+store as it is with `push_frame`, at the cost of a copy. WebP files
 are written by libwebp, which gives the smallest files, and read by a decoder written in Rust,
 because the bytes of a store can come from anywhere. The rules are in
 [alyvix/spec/imgstore.md](alyvix/spec/imgstore.md).*

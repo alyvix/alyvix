@@ -6,7 +6,8 @@
 //! The byte layout and the rules are in `alyvix/spec/imgstore.md`. [`StoreWriter`] takes pictures one
 //! after the other and stores each as a whole picture or as the parts that changed;
 //! [`Store`] reads a file and rebuilds any picture exactly. [`rebuild_chain`] does the same for
-//! frames that are kept apart from their file, as the rows of a database.
+//! frames that are kept apart from their file, as the rows of a database, and
+//! [`StoreWriter::push_frame`] puts such frames back into a store as they are.
 //!
 //! The crate does no file access: it works on bytes in memory. It is also used by the Alyvix
 //! server, so it has no Python dependency.
@@ -119,7 +120,8 @@ struct Previous {
 /// Builds a store from pictures given one after the other.
 ///
 /// Every picture is decoded again from the bytes just produced and compared with the picture
-/// given, so a store that comes out of [`Self::finish`] rebuilds exactly.
+/// given, so a store that comes out of [`Self::finish`] rebuilds exactly. A frame that was
+/// encoded before ([`Self::push_frame`]) is taken as it is.
 pub struct StoreWriter {
     use_png: bool,
     frames: Vec<Record>,
@@ -245,6 +247,40 @@ impl StoreWriter {
             chain: 0,
             lossless: false,
         });
+        Ok(self.frames.len() - 1)
+    }
+
+    /// Add a frame that is encoded already, as a database gives it that keeps every frame in a
+    /// row of its own ([`Frame`]): a key frame, or with `on_previous` a delta frame of the frame
+    /// added just before it. Returns the index of the frame.
+    ///
+    /// Nothing is decoded, so this costs a copy where [`Self::push`] costs an encoding.
+    /// [`Self::finish`] checks the rules of the frame table; the pixels are checked against
+    /// the hash of the frame by who rebuilds its picture, as for any store that is read.
+    pub fn push_frame(&mut self, frame: &Frame<'_>, on_previous: bool) -> Result<usize> {
+        self.check_room()?;
+        let base = match (on_previous, self.frames.len().checked_sub(1)) {
+            (false, _) => None,
+            (true, Some(previous)) => Some(previous as u32),
+            (true, None) => {
+                return Err(Error::InvalidStore("a delta frame has no frame before it"));
+            }
+        };
+        self.frames.push(Record {
+            codec: frame.codec,
+            base,
+            width: frame.width,
+            height: frame.height,
+            // A lossy frame has no pixel hash in a store.
+            pixels_sha256: if frame.codec.is_lossless() {
+                frame.pixels_sha256
+            } else {
+                [0; 32]
+            },
+            payload: frame.payload.to_vec(),
+        });
+        // The pixels of this frame are not known here: the next picture is a key frame.
+        self.previous = None;
         Ok(self.frames.len() - 1)
     }
 

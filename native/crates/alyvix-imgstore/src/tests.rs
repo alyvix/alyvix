@@ -493,6 +493,54 @@ fn frames_kept_apart_from_their_store_are_rebuilt_as_inside_it() {
 }
 
 #[test]
+fn frames_that_are_encoded_already_make_the_same_store_again() {
+    // Key frames, delta frames, a lossy frame and pictures of another size.
+    let pictures = session(11, &[3, 4, 1, 5, 0, 2, 6, 7]);
+    let mut writer = StoreWriter::new(Codec::WebpLossless).unwrap();
+    for picture in &pictures {
+        writer.push(picture).unwrap();
+    }
+    writer.push_lossy(&pictures[0], 80).unwrap();
+    writer.push(&pictures[1]).unwrap();
+    let bytes = writer.finish().unwrap();
+    let store = Store::open(&bytes).unwrap();
+    assert!(store.frames().iter().any(|frame| frame.base.is_some()));
+
+    let frames = frames_to(&store, store.frames().len() - 1);
+    let mut again = StoreWriter::new(Codec::WebpLossless).unwrap();
+    for (index, frame) in frames.iter().enumerate() {
+        let on_previous = store.frames()[index].base.is_some();
+        assert_eq!(again.push_frame(frame, on_previous).unwrap(), index);
+    }
+    assert!(again.finish().unwrap() == bytes);
+
+    // A picture after such a frame is a key frame: the writer does not know its pixels.
+    let mut mixed = StoreWriter::new(Codec::WebpLossless).unwrap();
+    mixed.push_frame(&frames[0], false).unwrap();
+    mixed.push(&pictures[0]).unwrap();
+    let mixed = mixed.finish().unwrap();
+    let mixed = Store::open(&mixed).unwrap();
+    assert_eq!(mixed.frames()[1].base, None);
+    assert!(mixed.rebuild(0).unwrap() == pictures[0] && mixed.rebuild(1).unwrap() == pictures[0]);
+
+    // A delta frame needs the frame before it; a table that breaks a rule is refused at the end.
+    let mut first = StoreWriter::new(Codec::WebpLossless).unwrap();
+    assert!(matches!(
+        first.push_frame(&frames[0], true),
+        Err(Error::InvalidStore(_))
+    ));
+    let delta = store
+        .frames()
+        .iter()
+        .position(|frame| frame.base.is_some())
+        .unwrap();
+    let mut wrong = StoreWriter::new(Codec::WebpLossless).unwrap();
+    wrong.push_lossy(&pictures[delta - 1], 80).unwrap();
+    wrong.push_frame(&frames[delta], true).unwrap();
+    assert!(matches!(wrong.finish(), Err(Error::InvalidStore(_))));
+}
+
+#[test]
 fn a_damaged_frame_is_refused_when_it_is_rebuilt() {
     let source = fixture("two_frames.axs");
     let patches = PAYLOADS + length_of_payload_0(&source);
