@@ -283,11 +283,27 @@ class OpenedPage[P]:
         length says when the first one was. A video never begins after its first picture
         was seen, whatever its end and the clock of the browser say, and never before its
         recorder was made: the recorder puts a picture with an older time at its own start."""
-        began = self._began_from_end(video)
-        if self.seen is not None:
-            began = min(began, self.seen)
+        from_end = self._began_from_end(video)
+        began = from_end if self.seen is None else min(from_end, self.seen)
         made = _video_made(video)
-        return began if made is None else max(began, made)
+        if made is not None:
+            began = max(began, made)
+        if _LOG.isEnabledFor(logging.DEBUG):
+            _LOG.debug(
+                "the video %s is taken to begin at %s: its page opened at %s, its first picture "
+                "was seen at %s, its recorder was made at %s and its end says %s; the page "
+                "closed at %s, its last pictures came at %s and the file is %s long",
+                video.name,
+                began.time(),
+                self.began.time(),
+                self.seen and self.seen.time(),
+                made and made.time(),
+                from_end.time(),
+                self.closed and self.closed.time(),
+                [moment.time().isoformat() for moment in self.last],
+                _video_length(video),
+            )
+        return began
 
     def _began_from_end(self, video: Path) -> datetime:
         if self.closed is None or len(self.last) < END_MARKS:

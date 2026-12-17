@@ -9,6 +9,7 @@ the pictures of the video: the time a picture says must be the time the report g
 from __future__ import annotations
 
 import itertools
+import logging
 import math
 import statistics
 from datetime import UTC, datetime, timedelta
@@ -24,6 +25,14 @@ from alyvix import report, testcase
 from alyvix.session import Run, RunOptions, new_run_id
 from alyvix.web import BrowserSettings, Recording, WebFailure, WebSession
 from alyvix.web.session import OpenedPage, _video_made
+
+
+@pytest.fixture(autouse=True)
+def _how_each_video_began(caplog: pytest.LogCaptureFixture) -> None:
+    """A test that fails shows how the start of each video was worked out, and what could
+    not be done to a page."""
+    caplog.set_level(logging.DEBUG, logger="alyvix.web")
+
 
 # The top band is a code of 16 bars: the hundredths of a second of the clock, in binary.
 _CLOCK = """
