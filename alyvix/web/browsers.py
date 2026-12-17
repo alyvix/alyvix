@@ -21,6 +21,11 @@ ENGINES: Final = ("chromium", "firefox", "webkit")
 _BROWSERS_VARIABLE: Final = "PLAYWRIGHT_BROWSERS_PATH"
 _DATA_VARIABLE: Final = "ALYVIX_DATA_DIR"
 _FOLDER: Final = "alyvix-alpha"
+# What the installer of the browser library writes before each folder it would fill, and the
+# file it leaves in a folder that it has filled.
+_LOCATION: Final = "Install location:"
+_COMPLETE: Final = "INSTALLATION_COMPLETE"
+_LIST_TIMEOUT_S: Final = 60
 
 
 def data_dir() -> Path:
@@ -60,12 +65,44 @@ def use_browsers_dir() -> None:
     os.environ.setdefault(_BROWSERS_VARIABLE, str(browsers_dir()))
 
 
-def install(engines: Sequence[str] = ("chromium",), *, with_deps: bool = False) -> bool:
-    """Download the browser binaries. `with_deps` also installs the system packages they
-    need (Linux). True when the installer ended well."""
+def _refuse_unknown(engines: Sequence[str]) -> None:
     unknown = [engine for engine in engines if engine not in ENGINES]
     if unknown:
         raise ValueError(f"unknown browsers: {', '.join(unknown)}")
+
+
+def installed(engines: Sequence[str] = ("chromium",)) -> bool:
+    """True when the binaries of the browsers are in the folder in use. Nothing is
+    downloaded and no browser starts: the installer of the browser library names the folders
+    that these browsers need, and each must be there and complete."""
+    _refuse_unknown(engines)
+    use_browsers_dir()
+    command = [sys.executable, "-P", "-m", "playwright", "install", "--dry-run", *engines]
+    try:
+        listed = subprocess.run(  # noqa: S603
+            command,
+            check=False,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=_LIST_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired:
+        return False
+    if listed.returncode != 0:
+        return False
+    folders = [
+        Path(line.partition(_LOCATION)[2].strip())
+        for line in listed.stdout.splitlines()
+        if _LOCATION in line
+    ]
+    return bool(folders) and all((folder / _COMPLETE).is_file() for folder in folders)
+
+
+def install(engines: Sequence[str] = ("chromium",), *, with_deps: bool = False) -> bool:
+    """Download the browser binaries. `with_deps` also installs the system packages they
+    need (Linux). True when the installer ended well."""
+    _refuse_unknown(engines)
     own = _own_dir()
     if browsers_dir() != own:
         # The folder that this Python brings is not written to, and from now on the folder

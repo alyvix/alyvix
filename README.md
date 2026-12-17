@@ -445,9 +445,9 @@ flowchart TB
         DETAILS["details.py: page, network, watched, Watch"]
         SCRIPT["timing.js: the script added to every page"]
         ERRORS["errors.py: WebFailure, WebTimeout"]
-        BROWSERS["browsers.py: data_dir, browsers_dir, install"]
+        BROWSERS["browsers.py: data_dir, browsers_dir, installed, install"]
     end
-    CLI["cli: alyvix browsers install, alyvix browsers check"]
+    CLI["cli: alyvix browsers install, installed, check"]
     LIBRARY["Browser library (Playwright)"]
     FOLDER[("Data folder of the user: browsers/")]
     NODES -->|"an action, with the time that is left to the node"| ACTIONS
@@ -498,7 +498,9 @@ every later picture of its page: every picture is taken by `WebSession.screensho
 covered locator that finds nothing in a new document covers nothing and does not stop the
 picture. The browser starts with its sandbox,
 and without it only where the sandbox cannot start, which the log of the run says;
-`alyvix browsers check` starts it in the same way and says which of the two it was. The browser
+`alyvix browsers check` starts it in the same way and says which of the two it was;
+`alyvix browsers installed` only looks for the binaries, in less than a second, for a program
+that must know whether a download is needed. The browser
 binaries are in the data folder of the user (`alyvix-alpha/browsers` under the application data
 folder of the platform, or under `ALYVIX_DATA_DIR`), so every environment on the machine shares
 them. A Python that brings its browsers with it (the folder `browsers` inside it, as the offline
@@ -1094,6 +1096,7 @@ another-venv/Scripts/python -m pip install dist/alyvix_alpha-*.whl
 alyvix --version
 python -m alyvix --version      # the same command
 alyvix browsers install         # the browser binaries: chromium, or the names that follow
+alyvix browsers installed       # whether the binaries are there, without a download: 0 they are, 1 they are not
 alyvix browsers check           # starts the browser as a run does: 0 with its sandbox, 3 only without it, 1 not at all
 alyvix packages install login.alyvix    # the Python packages that its code asks for
 alyvix packages install login.alyvix --hashes hashes.json   # the same, each file checked by its SHA-256

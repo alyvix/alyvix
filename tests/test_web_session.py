@@ -650,6 +650,64 @@ def test_the_browsers_that_a_python_brings_are_used_until_the_user_installs_some
     assert browsers.browsers_dir() == tmp_path / "data" / "browsers"
 
 
+def test_the_binaries_are_installed_when_every_folder_of_the_installer_is_complete(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folders = [tmp_path / "browsers" / name for name in ("chromium-1255", "ffmpeg-1013")]
+    listing = "".join(
+        f"Browser {number}\n  Install location:    {folder}\n  Download url: https://x\n\n"
+        for number, folder in enumerate(folders)
+    )
+    calls: list[tuple[list[str], str | None]] = []
+    done = SimpleNamespace(returncode=0, stdout=listing)
+
+    def lister(command: list[str], **_: object) -> SimpleNamespace:
+        calls.append((command, os.environ.get("PLAYWRIGHT_BROWSERS_PATH")))
+        return done
+
+    monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
+    monkeypatch.setenv("ALYVIX_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr("subprocess.run", lister)
+    # No folder yet, then one complete and one that a download left half written.
+    assert main(["browsers", "installed"]) == 1
+    for folder in folders:
+        folder.mkdir(parents=True)
+    (folders[0] / "INSTALLATION_COMPLETE").touch()
+    assert main(["browsers", "installed", "firefox"]) == 1
+    assert capsys.readouterr().err == (
+        "The browser binaries are not installed. Install them with: alyvix browsers install "
+        "chromium\n"
+        "The browser binaries are not installed. Install them with: alyvix browsers install "
+        "firefox\n"
+    )
+    (folders[1] / "INSTALLATION_COMPLETE").touch()
+    assert main(["browsers", "installed"]) == 0
+    assert capsys.readouterr().out == "The browser binaries are installed.\n"
+    start = [sys.executable, "-P", "-m", "playwright", "install", "--dry-run"]
+    assert calls == [
+        ([*start, "chromium"], str(tmp_path / "browsers")),
+        ([*start, "firefox"], str(tmp_path / "browsers")),
+        ([*start, "chromium"], str(tmp_path / "browsers")),
+    ]
+    # An installer that fails or names no folder: not installed.
+    done.returncode = 1
+    assert not browsers.installed()
+    done.returncode, done.stdout = 0, ""
+    assert not browsers.installed()
+    with pytest.raises(SystemExit):
+        main(["browsers", "installed", "lynx"])
+
+
+def test_the_real_installer_names_the_folders_of_the_binaries(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The browsers of the data folder, which the tests of this file need anyway.
+    monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
+    assert browsers.installed()
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path))
+    assert not browsers.installed()
+
+
 def test_the_install_command_runs_the_installer_in_this_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

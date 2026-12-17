@@ -1,9 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""`alyvix browsers install`: the browser binaries. `alyvix browsers check`: whether the
-browser of the test cases starts here, and with its sandbox. Exit code 0 when it starts with
-its sandbox, 3 when it starts only without it, 1 when it does not start."""
+"""`alyvix browsers install`: the browser binaries. `alyvix browsers installed`: whether
+they are there, with exit code 0 when they are and 1 when they are not; nothing is downloaded
+or started. `alyvix browsers check`: whether the browser of the test cases starts here, and
+with its sandbox. Exit code 0 when it starts with its sandbox, 3 when it starts only without
+it, 1 when it does not start."""
 
 import argparse
 import sys
@@ -33,6 +35,19 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
     )
     add_verbose(install)
     install.set_defaults(handler=lambda arguments: _install(install, arguments))
+    installed = actions.add_parser(
+        "installed",
+        help="Say whether the browser binaries are there, without a download: exit code 0 "
+        "when they are, 1 when they are not.",
+    )
+    installed.add_argument(
+        "engines",
+        nargs="*",
+        metavar="BROWSER",
+        help="chromium (the default), firefox or webkit.",
+    )
+    add_verbose(installed)
+    installed.set_defaults(handler=lambda arguments: _installed(installed, arguments))
     check = actions.add_parser(
         "check",
         help="Start the browser of the test cases as a run does, and say whether it starts "
@@ -42,11 +57,29 @@ def register(commands: "argparse._SubParsersAction[Any]") -> None:
     check.set_defaults(handler=_check)
 
 
-def _install(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> int:
-    engines = arguments.engines or ["chromium"]
+def _engines(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> list[str]:
+    engines: list[str] = arguments.engines or ["chromium"]
     unknown = [engine for engine in engines if engine not in browsers.ENGINES]
     if unknown:
         parser.error(f"unknown browser: {', '.join(unknown)}")
+    return engines
+
+
+def _installed(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> int:
+    engines = _engines(parser, arguments)
+    if browsers.installed(engines):
+        print("The browser binaries are installed.")
+        return 0
+    print(
+        f"The browser binaries are not installed. Install them with: alyvix browsers install "
+        f"{' '.join(engines)}",
+        file=sys.stderr,
+    )
+    return 1
+
+
+def _install(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> int:
+    engines = _engines(parser, arguments)
     if browsers.install(engines, with_deps=arguments.with_deps):
         return 0
     print("The browsers could not be installed.", file=sys.stderr)
