@@ -63,6 +63,11 @@ _LOG = logging.getLogger(__name__)
 # The wait of a step that has no timeout of its own.
 DEFAULT_TIMEOUT_MS: Final = 30_000
 _START: Final = "window.__alyvix_timing.start()"
+LIBRARY_DID_NOT_START: Final = (
+    "The browser could not be started: the browser library does not start on this computer. "
+    "A system library that it needs is probably missing; on Linux it is often libatomic1 "
+    "(Debian, Ubuntu) or libatomic (Red Hat and others). Install it, then try again."
+)
 _END: Final = "([origin, until, level]) => window.__alyvix_timing.end(origin, until, level)"
 _QUIET: Final = "pause => window.__alyvix_timing.quiet(pause)"
 # The network is idle, and the DOM is stable, after this time without a request in flight or
@@ -577,10 +582,19 @@ class WebSession:
         return recording is not None and (recording.video or recording.trace)
 
     def _playwright(self) -> Playwright:
-        """The browser library, started when it is first needed. Raises `Error`."""
+        """The browser library, started when it is first needed. Raises `Error`, and
+        `WebFailure` when the program of the library itself does not start."""
         if self._library is None:
             use_browsers_dir()
-            self._library = sync_playwright().start()
+            try:
+                self._library = sync_playwright().start()
+            except Error:
+                raise
+            except Exception as error:
+                # The library raises a plain Exception when its own program ends at once, as
+                # on a system without a library that the program needs.
+                _LOG.error("the browser library did not start: %s", error)
+                raise WebFailure("browser_start_failed", LIBRARY_DID_NOT_START) from None
         return self._library
 
     def emulate(

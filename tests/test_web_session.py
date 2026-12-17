@@ -98,6 +98,22 @@ def test_the_settings_of_the_test_case_are_those_of_the_browser(site: str) -> No
     assert seen == [800, 500, 2, "it-IT", "Europe/Rome", True]
 
 
+def test_a_browser_library_that_does_not_start_is_a_failure_with_the_way_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The program of the library ends at once: this interpreter takes its script for Python.
+    monkeypatch.setenv("PLAYWRIGHT_NODEJS_PATH", sys.executable)
+    session = WebSession(BrowserSettings())
+    with pytest.raises(WebFailure) as raised:
+        session.start()
+    assert raised.value.code == "browser_start_failed"
+    assert raised.value.message.startswith(
+        "The browser could not be started: the browser library does not start on this computer."
+    )
+    assert not session.started
+    session.close()
+
+
 def test_a_browser_that_is_not_installed_is_a_failure_with_the_way_out(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
