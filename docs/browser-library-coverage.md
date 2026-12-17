@@ -157,7 +157,7 @@ The tests are in `tests/test_user_actions.py` unless another file is named.
 ### The call hook
 
 `alyvix/web/library_hook.py` measures the calls that the code of a test case makes on the
-library itself (the README, "Code that calls the browser library itself"). The tests are in
+library itself ([Code that calls the browser library itself](code-nodes.md#code-that-calls-the-browser-library-itself)). The tests are in
 `tests/test_library_hook.py`.
 
 | Internal part | Used by | When it changes | Test that fails |

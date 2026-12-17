@@ -2,8 +2,8 @@
 
 This document says what the Alyvix runtime trusts, what it does not, and what stops each known
 way of misuse. It describes what the code does today; the last section lists the limits that
-remain. The rules for secrets are told in more detail in the [README](README.md), under
-"Architecture".
+remain. The rules for secrets are told in more detail in
+[docs/architecture.md](docs/architecture.md#secrets).
 
 Contents:
 
