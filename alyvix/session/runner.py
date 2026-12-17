@@ -524,11 +524,11 @@ class Run:
         try:
             with path.open("rb") as file:
                 # One byte over the limit tells that the file is too large.
-                data = file.read(Archive.MAX_BYTES + 1)
+                data = file.read(report.MAX_BYTES + 1)
         except OSError:
             self._unreadable(name)
             return None
-        if len(data) > Archive.MAX_BYTES:
+        if len(data) > report.MAX_BYTES:
             self._recorder.runtime_log("warning", report.TOO_LARGE.format(name))
             return None
         return data

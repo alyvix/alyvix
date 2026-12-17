@@ -860,7 +860,7 @@ flowchart LR
     TEMP -->|"the files the policies and the exit ask for"| RUN
     STORE -->|"finish: the bytes of the store"| REPORT
     RUN -->|"the artifacts, the network log masked"| REPORT
-    REPORT -->|"entries; an artifact over the size limit is left out"| FILE
+    REPORT -->|"entries; what would take the report over 64 MiB is left out"| FILE
 ```
 
 *How a run gets its screenshots and artifacts. Nothing is taken or recorded without a report
@@ -875,6 +875,11 @@ recorded at all), `on_failure` (kept when the run ends as `failed`) or `always`:
 `network.har`, `diagnostic.zip`. Each page of the run has a video of its own, with every
 document it went through: `video.webm` is the first page, `video-2.webm` the page that opened
 next, and so on up to 99.
+A report holds at most 64 MiB, counted before compression: what the Alyvix Server takes for
+one run (`report.MAX_BYTES`). An artifact that would take the report over it is left out, and
+so are the screenshots when they alone do that; the spans then name no picture. The steps and
+the measures of the run are always kept, and a warning in the log of the run says what was
+left out and how to keep it (a shorter run, or recording only when the run fails).
 `store_screenshots: false` of the `run` command means no picture, no video and no trace. The
 temporary folder is removed at the end, also after an error.*
 

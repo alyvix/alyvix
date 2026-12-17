@@ -30,10 +30,10 @@ from urllib.parse import quote, unquote, urlsplit
 from urllib.request import getproxies, proxy_bypass
 from uuid import UUID
 
+from alyvix.report import MAX_BYTES
+
 # The name of the variable, not a token.
 TOKEN_VARIABLE: Final = "ALYVIX_SERVER_TOKEN"  # noqa: S105
-# The limit of the server for the report of one run.
-MAX_BYTES: Final = 64 * 1024 * 1024
 CONNECT_TIMEOUT_S: Final = 10.0
 # The server reads and stores the whole report before it answers.
 ANSWER_TIMEOUT_S: Final = 120.0

@@ -25,7 +25,7 @@ import trustme
 from flows import START, document, graph
 from specs import FIXTURES
 
-from alyvix import testcase
+from alyvix import report, testcase
 from alyvix.cli import main, upload
 
 REPORT = FIXTURES / "archives" / "portal_login_timeout.report.alyvix"
@@ -327,7 +327,7 @@ def test_a_file_over_the_limit_of_the_server_is_not_sent(
 ) -> None:
     large = tmp_path / "large.report.alyvix"
     with large.open("wb") as stream:
-        stream.truncate(upload.MAX_BYTES + 1)
+        stream.truncate(report.MAX_BYTES + 1)
     assert push(fake, file=large) == 3
     assert capsys.readouterr().err == (
         "The report file is over 64 MiB, the limit of the server for one report, so it was not "

@@ -76,6 +76,7 @@ def run_and_write(
     name: str = "checkout",
     artifacts: dict[str, bytes] | None = None,
     video_starts: dict[str, int] | None = None,
+    screenshots: bytes | None = None,
 ) -> tuple[Path, perf.SpanRecorder, testcase.Testcase]:
     case = testcase.new(checkout())
     program = flow.compile_testcase(case.logic)
@@ -91,6 +92,9 @@ def run_and_write(
         observer=recorder,
         services={perf.SpanRecorder: recorder},
     ).run()
+    if screenshots is not None:
+        # As the recorder does for a picture taken after a node.
+        recorder.spans[1]["screenshots"] = {"on_success": 0}
     path = report.write(
         case,
         recorder,
@@ -102,6 +106,7 @@ def run_and_write(
         secrets=secrets,
         browser=BROWSER,
         folder=folder,
+        screenshots=screenshots,
         artifacts=artifacts,
         video_starts=video_starts,
     )
@@ -161,7 +166,7 @@ def test_a_run_with_measures_gives_a_report_that_follows_the_format(tmp_path: Pa
 def test_an_artifact_too_large_for_the_report_file_is_left_out_with_a_warning(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(report, "_MAX_BYTES", report._SPARE_BYTES + 100_000)
+    monkeypatch.setattr(report, "MAX_BYTES", report._SPARE_BYTES + 100_000)
     artifacts = {"network.har": b"{}", "video.webm": bytes(200_000), "video-2.webm": b"small"}
     starts = {"video.webm": 1_500_000, "video-2.webm": 4_000_000}
     path, recorder, _ = run_and_write(tmp_path, artifacts=artifacts, video_starts=starts)
@@ -172,9 +177,63 @@ def test_an_artifact_too_large_for_the_report_file_is_left_out_with_a_warning(
     assert "artifacts/video.webm" not in archive.paths()
     # The run names the videos that the file holds, with their starts, and no other.
     assert found.run["videos"] == [{"file": "video-2.webm", "start_us": 4_000_000}]
-    warning = "The artifact video.webm is too large for the report file."
+    warning = report.TOO_LARGE.format("video.webm")
     assert recorder.logs[-1]["message"] == warning
     assert warning in (archive.get("log.jsonl") or b"").decode()
+
+
+def test_screenshots_too_many_for_the_report_file_are_left_out_and_the_run_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(report, "MAX_BYTES", report._SPARE_BYTES + 100_000)
+    path, recorder, _ = run_and_write(tmp_path, screenshots=bytes(200_000))
+    found = report.read(path)
+    found.archive.verify()
+    assert "screenshots/run.axs" not in found.archive.paths()
+    # No span names a picture that the file does not hold; nothing else of the run is lost.
+    assert "screenshots" in recorder.spans[1]
+    assert all("screenshots" not in span for span in found.spans)
+    without = [{k: v for k, v in span.items() if k != "screenshots"} for span in recorder.spans]
+    assert found.spans == without
+    assert recorder.logs[-1]["message"] == report.SCREENSHOTS_TOO_LARGE
+
+
+def test_lines_that_a_reader_does_not_take_are_left_out_from_the_end_with_a_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(report, "MAX_LINES", 4)
+    path, recorder, _ = run_and_write(tmp_path)
+    steps = len(recorder.flow)
+    assert steps > 4
+    found = report.read(path)
+    found.archive.verify()
+    assert found.flow == recorder.flow[:4]
+    # The spans, which are the measures, are all there.
+    assert found.spans == recorder.spans
+    warning = report.FIRST_ONLY.format(steps, "steps", 4)
+    assert warning in [line["message"] for line in found.logs]
+
+
+def test_lines_of_more_text_than_a_reader_takes_are_left_out_from_the_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "whole").mkdir()
+    whole = run_and_write(tmp_path / "whole")[1]
+    two = len(report._lines(whole.flow[:2]))
+    (tmp_path / "cut").mkdir()
+    # Only for the write: the same number is the most that `report.read` takes.
+    with monkeypatch.context() as smaller:
+        smaller.setattr(report, "_MAX_LINES_BYTES", two + 5)
+        path, recorder, _ = run_and_write(tmp_path / "cut")
+    assert len(report.read(path).flow) == 2
+    assert recorder.logs[-1]["message"].startswith(f"The run has {len(recorder.flow)} steps")
+
+
+def test_a_report_holds_what_the_server_takes_for_one_run() -> None:
+    # The same number as REPORT_MAX_BYTES of the Alyvix Server.
+    assert report.MAX_BYTES == 64 * 1024 * 1024
+    # MAX_LINES of the reader of the Alyvix Server.
+    assert report.MAX_LINES == 200_000
 
 
 def test_a_run_identifier_is_a_new_uuid_version_7() -> None:

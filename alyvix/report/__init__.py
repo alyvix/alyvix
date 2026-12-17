@@ -15,6 +15,7 @@ import getpass
 import json
 import socket
 import sys
+import zlib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -52,12 +53,30 @@ VALUES_ENTRY: Final = "values.jsonl"
 LOG_ENTRY: Final = "log.jsonl"
 ARTIFACTS: Final = "artifacts/"
 SCREENSHOTS_ENTRY: Final = "screenshots/run.axs"
-# The line of the run log for an artifact that is left out of the report, with its file name.
-TOO_LARGE: Final = "The artifact {} is too large for the report file."
+# The most that a report holds, counted before compression: what the Alyvix Server takes for
+# the report of one run. A larger file would be refused there, and the whole run with it.
+MAX_BYTES: Final = 64 * 1024 * 1024
+# The lines of the run log for what is left out of the report: an artifact, by its file name,
+# and the screenshots.
+TOO_LARGE: Final = (
+    "The file {} was left out of the report: with it the report would hold more than 64 MiB. "
+    "To keep it, make the run shorter, or record it only when the run fails (settings of "
+    "the test case)."
+)
+SCREENSHOTS_TOO_LARGE: Final = (
+    "The screenshots of the run were left out of the report: with them the report would hold "
+    "more than 64 MiB. To keep them, make the run shorter, or take screenshots only when a "
+    "node fails (settings of the test case)."
+)
+# The most lines of one list of a report that the Alyvix Server takes; the values and the
+# lines of the log count together there, so each gets half.
+MAX_LINES: Final = 200_000
+FIRST_ONLY: Final = (
+    "The run has {} {}: the report holds the first {}, which is the most it can hold. "
+    "The measures of the run are complete."
+)
 # Room in an archive for the headers of its entries and for the last lines of the log.
 _SPARE_BYTES: Final = 1024 * 1024
-# The largest report file; a module name of its own, so a test can make it smaller.
-_MAX_BYTES: Final = Archive.MAX_BYTES
 # The lines of the recorder and the network log are read whole, and each line is checked: a
 # real run stays far under this size.
 _MAX_LINES_BYTES: Final = 64 * 1024 * 1024
@@ -217,8 +236,11 @@ def write(
     passed: only its names are read), and each is written as `***`. `browser` is what
     `WebSession.info()` says. `screenshots` is the screenshot store of the run, whose frames the
     spans name. `artifacts` are the files of `artifacts/` by name (`video.webm`, `network.har`,
-    `diagnostic.zip`); one that would make the file larger than an archive may be is left out,
-    and a warning in the log of the run says so. `video_starts` says when each video of
+    `diagnostic.zip`); one that would make the report hold more than `MAX_BYTES` is left out,
+    and so are the screenshots when they alone do that; a warning in the log of the run says
+    so each time. The steps, the values and the lines of the log that a reader of the report
+    does not take (`MAX_LINES`) are left out from the end, with a warning too.
+    `video_starts` says when each video of
     `artifacts` began, by file name: microseconds from the start of the run, on the clock of
     the machine. `run.json` names the videos that the file holds with their starts, so that a
     viewer shows a video in step with the run. The file is named from the start of the run
@@ -261,16 +283,29 @@ def write(
     put_documents(testcase, archive, "testcase/")
     archive.insert(RUN_ENTRY, _run_text(run))
     archive.insert(SPANS_ENTRY, _lines(recorder.spans))
-    archive.insert(FLOW_ENTRY, _lines(recorder.flow))
-    archive.insert(VALUES_ENTRY, _lines(recorder.values))
-    if screenshots is not None:
+    # The lines of the run; the warnings that are added from here on come after them.
+    of_the_run = len(recorder.logs)
+    archive.insert(FLOW_ENTRY, _first(recorder, recorder.flow, MAX_LINES, "steps"))
+    archive.insert(VALUES_ENTRY, _first(recorder, recorder.values, MAX_LINES // 2, "values"))
+    log = _first(recorder, recorder.logs[:of_the_run], MAX_LINES // 2, "lines of the log")
+    # What the entries take in the file: they are text, which the file packs to a fraction of
+    # its size. The screenshots and the artifacts are counted whole.
+    used = _SPARE_BYTES + _packed(log)
+    used += sum(_packed(archive.get(path) or b"") for path in archive.paths())
+    if screenshots is not None and used + len(screenshots) > MAX_BYTES:
+        # The run keeps its steps and its measures; no span names a picture that is not there.
+        recorder.runtime_log("warning", SCREENSHOTS_TOO_LARGE)
+        spans = [
+            {key: value for key, value in span.items() if key != "screenshots"}
+            for span in recorder.spans
+        ]
+        archive.insert(SPANS_ENTRY, _lines(spans))
+    elif screenshots is not None:
         archive.insert(SCREENSHOTS_ENTRY, screenshots)
-    # The sizes before compression: an archive is refused when they are over the limit too.
-    used = _SPARE_BYTES + len(_lines(recorder.logs))
-    used += sum(len(archive.get(path) or b"") for path in archive.paths())
+        used += len(screenshots)
     stored: list[str] = []
     for file_name, data in (artifacts or {}).items():
-        if used + len(data) > _MAX_BYTES:
+        if used + len(data) > MAX_BYTES:
             recorder.runtime_log("warning", TOO_LARGE.format(file_name))
             continue
         archive.insert(ARTIFACTS + file_name, data)
@@ -282,7 +317,7 @@ def write(
         if not run["videos"]:
             del run["videos"]
         archive.insert(RUN_ENTRY, _run_text(run))
-    archive.insert(LOG_ENTRY, _lines(recorder.logs))
+    archive.insert(LOG_ENTRY, log + _lines(recorder.logs[of_the_run:]))
     archive.seal()
     stamp = f"{started:%Y%m%d_%H%M%S}_{started.microsecond // 1000:03d}_UTC{started:%z}"
     path = folder / f"{_file_name(name)}_{stamp}{SUFFIX}"
@@ -357,6 +392,25 @@ def _lines(records: Sequence[Record]) -> bytes:
         json.dumps(record, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n"
         for record in records
     ).encode()
+
+
+def _first(recorder: SpanRecorder, records: Sequence[Record], most: int, what: str) -> bytes:
+    """The lines of an entry that a reader of the report takes: at most `most` of them and
+    `_MAX_LINES_BYTES` of text. The rest is left out from the end, and the log of the run says
+    so."""
+    text = _lines(records[:most])
+    if len(text) > _MAX_LINES_BYTES:
+        text = text[: text.rfind(b"\n", 0, _MAX_LINES_BYTES) + 1]
+    # A line of JSON holds no line end of its own.
+    kept = text.count(b"\n")
+    if kept < len(records):
+        recorder.runtime_log("warning", FIRST_ONLY.format(len(records), what, kept))
+    return text
+
+
+def _packed(text: bytes) -> int:
+    """About the bytes that a text entry takes in the file, which stores it deflated."""
+    return len(zlib.compress(text, 6))
 
 
 def _validator(definition: str) -> Draft202012Validator:
