@@ -171,13 +171,21 @@ class Run:
     requests to end it may come from another thread."""
 
     def __init__(
-        self, case: Testcase, options: RunOptions, run_id: UUID, emit: perf.Emit | None = None
+        self,
+        case: Testcase,
+        options: RunOptions,
+        run_id: UUID,
+        emit: perf.Emit | None = None,
+        problems: Sequence[flow.Issue] | None = None,
     ) -> None:
         """`emit` gets the events of the run when they happen: `run.started` first, then
-        those of the recorder. Raises `RunRefused`."""
+        those of the recorder. `problems` is what `flow.check` said of this test case, from
+        a caller that has just asked: the check of a large test case takes seconds.
+        Raises `RunRefused`."""
         code = case.code
         requirements = case.requirements
-        problems = flow.check(case.logic, code, case.templates, requirements)
+        if problems is None:
+            problems = flow.check(case.logic, code, case.templates, requirements)
         if options.until_before:
             # The node of `until` never starts: its problems do not matter to this run.
             problems = [issue for issue in problems if (issue.graph, issue.node) != options.until]

@@ -4,10 +4,12 @@
 """The schemas of `alyvix/spec/schemas` accept the valid fixtures and refuse the invalid ones."""
 
 import json
+import re
 from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
 from specs import FIXTURES, SCHEMA_BASE, load_json, schema_documents, validator_for
 
 # Which schema checks which file of a fixture folder. A `.jsonl` file is checked line by line.
@@ -73,6 +75,30 @@ def test_valid_fixture_is_accepted(reference: str, document: Any) -> None:
 @pytest.mark.parametrize("case", INVALID, ids=[case["reason"] for case in INVALID])
 def test_invalid_document_is_refused(case: dict[str, Any]) -> None:
     assert not validator_for(case["schema"]).is_valid(case["document"])
+
+
+def test_the_validators_refuse_what_the_schema_files_refuse() -> None:
+    # The validators of the package work on schemas with each reference replaced by what
+    # it names; here the same documents are checked against the files as they are. Only a
+    # reference that leads back to itself stays (a locator inside a locator), with its
+    # full address.
+    registry: Registry[Any] = Registry().with_resources(
+        (document["$id"], Resource.from_contents(document))
+        for document in schema_documents().values()
+    )
+
+    def places(validator: Draft202012Validator, document: Any) -> list[tuple[str, str]]:
+        found = validator.iter_errors(document)
+        return sorted((str(list(error.absolute_path)), str(error.validator)) for error in found)
+
+    cases = [(v[1], v[2]) for v in VALID] + [(c["schema"], c["document"]) for c in INVALID]
+    for reference, document in cases:
+        inlined = validator_for(reference)
+        kept = re.findall(r'"\$ref": "([^"]*)"', json.dumps(inlined.schema))
+        assert all(address.startswith(SCHEMA_BASE) for address in kept), reference
+        assert not (kept and reference == "testcase.schema.json")
+        as_written = Draft202012Validator({"$ref": SCHEMA_BASE + reference}, registry=registry)
+        assert places(inlined, document) == places(as_written, document), reference
 
 
 def test_every_fixture_folder_is_complete() -> None:

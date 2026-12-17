@@ -127,7 +127,7 @@ def _run(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> int:
             headed=arguments.headed,
             report_dir=arguments.output_dir or file.resolve().parent,
         )
-        run = Run(case, options, new_run_id(), keep if as_nagios else _print_event)
+        run = Run(case, options, new_run_id(), keep if as_nagios else _print_event, issues)
     except (_Refused, RunRefused) as refused:
         return _cannot_run(str(refused), as_nagios)
     outcome = _execute(run)

@@ -330,12 +330,22 @@ class _Graph:
             self._nodes.setdefault(node["id"], node)
         # (node, True for an output, pin id) -> the pin.
         self._pins: dict[tuple[str, bool, str], NodePin] = {}
+        # The same pins by node, and the data edges at each node: a check of one node must
+        # not read the whole graph, or a large graph takes minutes.
+        self._pins_of: dict[str, dict[tuple[bool, str], NodePin]] = {}
         for node in self._nodes.values():
             descriptor = descriptors.get(node["type"])
             if descriptor is not None:
+                own = self._pins_of.setdefault(node["id"], {})
                 for pin in pins_of(node, descriptor, testcase=testcase, function=function):
+                    own[pin.side.endswith("output"), pin.id] = pin
                     self._pins[node["id"], pin.side.endswith("output"), pin.id] = pin
         self._data_edges = [edge for edge in body["edges"] if edge["kind"] == "data"]
+        self._data_edges_at: dict[str, list[Mapping[str, Any]]] = {}
+        for edge in self._data_edges:
+            # An edge from a node to itself is listed once.
+            for node_id in dict.fromkeys((edge["from"][0], edge["to"][0])):
+                self._data_edges_at.setdefault(node_id, []).append(edge)
 
     def _issue(
         self, code: str, message: str, node: str | None = None, pin: str | None = None
@@ -493,7 +503,11 @@ class _Graph:
     def _inputs(self, node: Mapping[str, Any], descriptor: Mapping[str, Any]) -> Iterator[Issue]:
         node_id = node["id"]
         listed = {pin["id"]: pin for pin in descriptor.get("data_inputs", [])}
-        fed = {edge["to"][1] for edge in self._data_edges if edge["to"][0] == node_id}
+        fed = {
+            edge["to"][1]
+            for edge in self._data_edges_at.get(node_id, ())
+            if edge["to"][0] == node_id
+        }
         sources: Mapping[str, Mapping[str, Any]] = node.get("inputs", {})
         rules = descriptor.get("dynamic_pins", [])
         from_template = any(rule["from"] == "template_names" for rule in rules)
@@ -519,8 +533,8 @@ class _Graph:
                 )
                 continue
             yield from self._source(node_id, pin, source)
-        for (owner, is_output, pin_id), pin in self._pins.items():
-            if owner != node_id or is_output or pin.type is None:
+        for (is_output, pin_id), pin in self._pins_of.get(node_id, {}).items():
+            if is_output or pin.type is None:
                 continue
             declared = listed.get(pin_id, {})
             if pin_id in fed or pin_id in sources:
@@ -684,7 +698,7 @@ class _Graph:
         if node_id in visiting:
             return None
         visiting.add(node_id)
-        for edge in self._data_edges:
+        for edge in self._data_edges_at.get(node_id, ()):
             for here, there, here_is_output in (
                 (edge["to"], edge["from"], False),
                 (edge["from"], edge["to"], True),

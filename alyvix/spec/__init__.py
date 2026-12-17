@@ -44,7 +44,65 @@ def schemas() -> Mapping[str, Any]:
 def validator_for(reference: str) -> Draft202012Validator:
     """A validator for a schema file (`testcase.schema.json`), or for one definition inside
     a schema file (`common.schema.json#/$defs/duration`)."""
-    return Draft202012Validator({"$ref": SCHEMA_BASE + reference}, registry=_registry())
+    file = reference.partition("#")[0]
+    return Draft202012Validator(_inlined({"$ref": reference}, file), registry=_registry())
+
+
+# The keywords of a schema whose value is a schema, a list of schemas, a map of schemas.
+_ONE: Final = frozenset(
+    {
+        "additionalProperties",
+        "contains",
+        "contentSchema",
+        "else",
+        "if",
+        "items",
+        "not",
+        "propertyNames",
+        "then",
+        "unevaluatedItems",
+        "unevaluatedProperties",
+    }
+)
+_LIST: Final = frozenset({"allOf", "anyOf", "oneOf", "prefixItems"})
+_MAP: Final = frozenset({"dependentSchemas", "patternProperties", "properties"})
+
+
+def _inlined(schema: Any, file: str, inside: frozenset[str] = frozenset()) -> Any:
+    """A schema of the file `file` with each reference to these schema files replaced by
+    what it names. The validator looks a reference up again for every value it checks:
+    with the references in place, the check of a test case of some thousand nodes took
+    twice as long. A reference that leads back to itself stays a reference, with its
+    full address."""
+    if not isinstance(schema, dict):
+        return schema
+    made: dict[str, Any] = {}
+    for key, value in schema.items():
+        if key == "$defs":
+            # Nothing reads them any more.
+            continue
+        if key in _ONE:
+            made[key] = _inlined(value, file, inside)
+        elif key in _LIST and isinstance(value, list):
+            made[key] = [_inlined(item, file, inside) for item in value]
+        elif key in _MAP and isinstance(value, dict):
+            made[key] = {name: _inlined(item, file, inside) for name, item in value.items()}
+        else:
+            made[key] = value
+    reference = made.pop("$ref", None)
+    if not isinstance(reference, str):
+        return made
+    name, _, pointer = reference.partition("#")
+    name = name or file
+    address = f"{name}#{pointer}"
+    if name not in schemas() or address in inside:
+        return {**made, "$ref": SCHEMA_BASE + address if name in schemas() else reference}
+    target: Any = schemas()[name]
+    for step in pointer.split("/")[1:]:
+        target = target[step.replace("~1", "/").replace("~0", "~")]
+    named = _inlined(target, name, inside | {address})
+    # Keywords beside a reference apply together with what it names.
+    return {**made, "allOf": [*made.get("allOf", []), named]} if made else named
 
 
 _KINDS: Final = {

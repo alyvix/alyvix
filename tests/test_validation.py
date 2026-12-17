@@ -3,6 +3,7 @@
 
 """The validation of a test case: every problem has its code and its place."""
 
+import time
 from pathlib import Path
 from typing import Any
 
@@ -571,3 +572,45 @@ def test_a_code_file_over_the_limit_is_not_parsed() -> None:
     parse("0\n", "code/n1.py")
     with pytest.raises(CodeInvalid, match="larger than 2 MiB"):
         parse("0\n" * (MAX_CODE_CHARACTERS // 2 + 1), "code/n1.py")
+
+
+def _chain(length: int) -> dict[str, Any]:
+    """A test case whose main graph sets a variable `length` times, each time from two pure
+    nodes: three nodes and three edges for each step."""
+    nodes: list[Node] = [{"id": "start", "type": "flow.start"}]
+    edges: list[dict[str, Any]] = []
+    previous = "start"
+    for number in range(length):
+        step = f"n{number}"
+        nodes += [
+            {"id": f"{step}_get", "type": "data.get_variable", "config": {"variable": "count"}},
+            {"id": f"{step}_add", "type": "math.add", "inputs": {"b": {"value": 1}}},
+            {"id": step, "type": "data.set_variable", "config": {"variable": "count"}},
+        ]
+        edges += [
+            {"kind": "exec", "from": [previous, "then"], "to": [step, "in"]},
+            {"kind": "data", "from": [f"{step}_get", "value"], "to": [f"{step}_add", "a"]},
+            {"kind": "data", "from": [f"{step}_add", "result"], "to": [step, "value"]},
+        ]
+        previous = step
+    document: dict[str, Any] = load_json(FIXTURES / "testcases" / "minimal" / "testcase.json")
+    document["variables"] = [{"name": "count", "type": "integer", "default": 0}]
+    document["graphs"]["main"] = {"nodes": nodes, "edges": edges}
+    return document
+
+
+def test_the_check_of_a_graph_takes_a_time_that_grows_with_its_size_not_with_its_square() -> None:
+    descriptors = node_descriptors()
+
+    def seconds(length: int) -> float:
+        document = _chain(length)
+        best = float("inf")
+        for _ in range(3):
+            started = time.perf_counter()
+            assert validate(document, descriptors) == []
+            best = min(best, time.perf_counter() - started)
+        return best
+
+    # Four times the nodes: about four times the time. A check that reads the whole graph for
+    # each node takes sixteen times, which is minutes for a graph of some thousand nodes.
+    assert seconds(1600) < 8 * seconds(400)
