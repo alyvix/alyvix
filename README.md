@@ -8,8 +8,7 @@ native code, and the specification of the file formats.
 The Python distribution is called `alyvix-alpha` and is imported as `alyvix`. It is a new product
 line: it does not replace Alyvix 4 and must be installed in its own environment.
 
-> **Status:** early development. The repository builds, installs and runs its command line; the
-> packages and crates below are added step by step.
+> **Status:** early development. No version of this product line has been released yet.
 
 This page is the overview. The details are in the [documents](#documents) under `docs/`.
 
