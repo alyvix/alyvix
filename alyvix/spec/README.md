@@ -239,6 +239,7 @@ fixtures/invalid/cases.json           documents that a schema must refuse, each 
 fixtures/archives/                    the archive file of each fixture folder above
 fixtures/imgstore/                    screenshot stores: two small ones and a session of 50 pictures
 fixtures/pins/                        a test case with every kind of dynamic pin, and the pins of each node
+fixtures/golden.json                  what every reader must find in the archives and test cases above
 ```
 
 A fixture is the content of an archive as a folder, so that a change can be read in a diff. The
@@ -256,10 +257,22 @@ report, whose failed span names frame 0. Both hold one picture of 1280 × 800 pi
 `fixtures/pins/expected.json` lists the pins of each of its nodes, written by hand from the rules
 above. Every program that lists the pins of a node is tested against it.
 
+`fixtures/golden.json` makes the readers of the three languages agree. For each archive of
+`fixtures/archives/` it holds the kind, the entries and the manifests, whose hashes are those of
+the content; for each test case archive, the nodes of each graph with their pins (written as in
+`fixtures/pins/expected.json`) and the number of edges. The Python readers write it, and each
+reader is tested against it on the part it implements: the crate `alyvix-format` on the
+archives, the model of the editor on the graphs and pins of `testcases/`. After a wanted change
+of a fixture or of a reader, write it again and read the difference before committing it:
+
+```sh
+ALYVIX_UPDATE_FIXTURES=1 python -m pytest tests/test_spec_golden.py
+```
+
 ## Checking
 
 ```sh
-pytest tests/test_spec_fixtures.py tests/test_spec_nodes.py tests/test_spec_archives.py tests/test_spec_pins.py
+pytest tests/test_spec_fixtures.py tests/test_spec_nodes.py tests/test_spec_archives.py tests/test_spec_pins.py tests/test_spec_golden.py
 cargo test --manifest-path native/Cargo.toml -p alyvix-format
 ```
 
@@ -267,6 +280,7 @@ The first test checks that every schema is a valid schema, that every fixture is
 every document of `invalid/cases.json` is refused. The second checks that the descriptors follow
 their schema, that the catalog of the first release is complete, and that the nodes of the fixtures
 use only pins and settings their descriptor has. The third opens the archive files with the ZIP
-reader of Python. The fourth checks the two documents of `fixtures/pins/`. The tests of the crate
-check the hashes of the fixtures, the bytes of the archive files, and that hostile archives are
-refused.
+reader of Python. The fourth checks the two documents of `fixtures/pins/`. The fifth checks that
+`golden.json` holds what the Python readers find. The tests of the crate check the hashes of the
+fixtures, the bytes of the archive files, the facts of `golden.json`, and that hostile archives
+are refused.

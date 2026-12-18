@@ -214,7 +214,9 @@ same bytes. After a wanted change of a fixture:
 ALYVIX_UPDATE_FIXTURES=1 cargo test --manifest-path native/Cargo.toml -p alyvix-format
 ```
 
-This writes the manifests and the archive files again. Look at the difference before committing.
+This writes the manifests and the archive files again. Then write `fixtures/golden.json` again
+([README.md](README.md), "Fixtures"), which holds the hashes and the entries of the archives.
+Look at the difference before committing.
 
 ## Not covered
 
