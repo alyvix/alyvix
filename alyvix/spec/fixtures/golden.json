@@ -1,0 +1,236 @@
+{
+  "description": "What every reader of the format must find in the fixtures of this folder: for each archive its kind, its entries without mimetype and its manifests, whose hashes are those of the content; for each test case the nodes of each graph with their pins, written as in pins/expected.json, and the number of its edges. Written by `ALYVIX_UPDATE_FIXTURES=1 python -m pytest tests/test_spec_golden.py`, never by hand.",
+  "archives": {
+    "minimal.alyvix": {
+      "kind": "testcase",
+      "entries": [
+        "layout.json",
+        "manifest.json",
+        "testcase.json"
+      ],
+      "testcase_manifest": {
+        "format": 1,
+        "testcase_id": "019ae5c2-7b3a-7c1e-9f4d-3a5b6c7d8e01",
+        "logic_sha256": "b4ef608e6992d40f45c3bd45be490fea021be0fab5ab56f63d64fb00e52a4b35",
+        "content_sha256": "4258155169169a219bd9c6617eb808f8242261eaa8517b05892ebd67bca08847",
+        "required_capabilities": []
+      }
+    },
+    "portal_login.alyvix": {
+      "kind": "testcase",
+      "entries": [
+        "assets/screenshots/definition.axs",
+        "assets/screenshots/index.json",
+        "layout.json",
+        "manifest.json",
+        "testcase.json"
+      ],
+      "testcase_manifest": {
+        "format": 1,
+        "testcase_id": "019ae5c2-7b3a-7c1e-9f4d-3a5b6c7d8e02",
+        "logic_sha256": "96231f3b57ef59d9279deeba1853031df52fe14ac6be9877e8c267ac3527b67f",
+        "content_sha256": "04e00939299dada3fe4eac57c8515f27e4325d99b7c912fa69e94769675137ec",
+        "required_capabilities": [
+          "browser"
+        ]
+      }
+    },
+    "portal_login_timeout.report.alyvix": {
+      "kind": "report",
+      "entries": [
+        "log.jsonl",
+        "manifest.json",
+        "run.json",
+        "screenshots/run.axs",
+        "spans.jsonl",
+        "testcase/assets/screenshots/definition.axs",
+        "testcase/assets/screenshots/index.json",
+        "testcase/layout.json",
+        "testcase/manifest.json",
+        "testcase/testcase.json",
+        "values.jsonl"
+      ],
+      "testcase_manifest": {
+        "format": 1,
+        "testcase_id": "019ae5c2-7b3a-7c1e-9f4d-3a5b6c7d8e02",
+        "logic_sha256": "96231f3b57ef59d9279deeba1853031df52fe14ac6be9877e8c267ac3527b67f",
+        "content_sha256": "04e00939299dada3fe4eac57c8515f27e4325d99b7c912fa69e94769675137ec",
+        "required_capabilities": [
+          "browser"
+        ]
+      },
+      "report_manifest": {
+        "format": 1,
+        "run_id": "019ae5c9-11d0-7a44-8c3e-5b6c7d8e9f10",
+        "testcase_id": "019ae5c2-7b3a-7c1e-9f4d-3a5b6c7d8e02",
+        "logic_sha256": "96231f3b57ef59d9279deeba1853031df52fe14ac6be9877e8c267ac3527b67f",
+        "content_sha256": "04e00939299dada3fe4eac57c8515f27e4325d99b7c912fa69e94769675137ec"
+      }
+    }
+  },
+  "testcases": {
+    "minimal": {
+      "graphs": {
+        "main": {
+          "nodes": [
+            {
+              "id": "n1",
+              "pins": [
+                [
+                  "exec_output",
+                  "then"
+                ]
+              ]
+            }
+          ],
+          "edges": 0
+        },
+        "fail": {
+          "nodes": [
+            {
+              "id": "f1",
+              "pins": [
+                [
+                  "exec_output",
+                  "then"
+                ]
+              ]
+            }
+          ],
+          "edges": 0
+        },
+        "exit": {
+          "nodes": [
+            {
+              "id": "e1",
+              "pins": [
+                [
+                  "exec_output",
+                  "then"
+                ]
+              ]
+            }
+          ],
+          "edges": 0
+        }
+      },
+      "functions": {}
+    },
+    "portal_login": {
+      "graphs": {
+        "main": {
+          "nodes": [
+            {
+              "id": "n1",
+              "pins": [
+                [
+                  "exec_output",
+                  "then"
+                ]
+              ]
+            },
+            {
+              "id": "n2",
+              "pins": [
+                [
+                  "exec_input",
+                  "in"
+                ],
+                [
+                  "exec_output",
+                  "then"
+                ],
+                [
+                  "exec_output",
+                  "on_failure"
+                ],
+                [
+                  "data_input",
+                  "url",
+                  "string"
+                ],
+                [
+                  "data_input",
+                  "wait_until",
+                  "string"
+                ],
+                [
+                  "data_output",
+                  "measure",
+                  "measure"
+                ]
+              ]
+            },
+            {
+              "id": "n3",
+              "pins": [
+                [
+                  "exec_input",
+                  "in"
+                ],
+                [
+                  "exec_output",
+                  "then"
+                ],
+                [
+                  "exec_output",
+                  "on_failure"
+                ],
+                [
+                  "data_input",
+                  "locator",
+                  "locator"
+                ],
+                [
+                  "data_input",
+                  "value",
+                  "T"
+                ],
+                [
+                  "data_input",
+                  "sensitive",
+                  "boolean"
+                ],
+                [
+                  "data_output",
+                  "measure",
+                  "measure"
+                ]
+              ]
+            }
+          ],
+          "edges": 2
+        },
+        "fail": {
+          "nodes": [
+            {
+              "id": "f1",
+              "pins": [
+                [
+                  "exec_output",
+                  "then"
+                ]
+              ]
+            }
+          ],
+          "edges": 0
+        },
+        "exit": {
+          "nodes": [
+            {
+              "id": "e1",
+              "pins": [
+                [
+                  "exec_output",
+                  "then"
+                ]
+              ]
+            }
+          ],
+          "edges": 0
+        }
+      },
+      "functions": {}
+    }
+  }
+}
