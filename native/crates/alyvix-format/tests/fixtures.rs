@@ -7,11 +7,18 @@
 //! After a wanted change of a fixture or of the writer, run the tests once with the
 //! environment variable `ALYVIX_UPDATE_FIXTURES=1`: the manifests and the archive files are
 //! written again. Look at the difference before committing it.
+//!
+//! `fixtures/golden.json` says what every reader of the format must find in the archives. The
+//! Python tests write it from the Python readers, so the crate is compared with them here.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use alyvix_format::{Archive, Detected, Kind, Limits, detect};
+use alyvix_format::{Archive, Detected, Kind, Limits, ReportManifest, TestcaseManifest, detect};
+use serde_json::Value;
+
+const GOLDEN_OUT_OF_DATE: &str = "golden.json and the crate disagree; after a wanted change, \
+    write it again with `ALYVIX_UPDATE_FIXTURES=1 python -m pytest tests/test_spec_golden.py`";
 
 /// Kind, folder with the content, archive file.
 const FIXTURES: &[(Kind, &str, &str)] = &[
@@ -93,6 +100,52 @@ fn every_fixture_has_true_hashes_and_gives_the_same_bytes_again() {
             fs::read(&file).unwrap() == bytes,
             "{folder}: the writer no longer gives the bytes of {}",
             file.display()
+        );
+    }
+}
+
+#[test]
+fn every_archive_gives_what_the_golden_file_says() {
+    let golden: Value =
+        serde_json::from_slice(&fs::read(fixtures().join("golden.json")).unwrap()).unwrap();
+    let archives = golden["archives"].as_object().unwrap();
+    assert!(!archives.is_empty(), "golden.json names no archive");
+    for (name, expected) in archives {
+        let bytes = fs::read(fixtures().join("archives").join(name)).unwrap();
+        let archive =
+            Archive::read(&bytes, &Limits::default()).unwrap_or_else(|err| panic!("{name}: {err}"));
+        let kind = match archive.kind() {
+            Kind::Testcase => "testcase",
+            Kind::Report => "report",
+        };
+        assert_eq!(expected["kind"], kind, "{name}: {GOLDEN_OUT_OF_DATE}");
+        assert_eq!(
+            expected["entries"],
+            Value::from(archive.paths().collect::<Vec<_>>()),
+            "{name}: {GOLDEN_OUT_OF_DATE}"
+        );
+
+        let manifest: TestcaseManifest =
+            serde_json::from_value(expected["testcase_manifest"].clone()).unwrap();
+        assert_eq!(
+            archive.testcase_manifest().unwrap(),
+            manifest,
+            "{name}: {GOLDEN_OUT_OF_DATE}"
+        );
+        let hashes = archive.hashes().unwrap();
+        assert_eq!(
+            (hashes.logic, hashes.content),
+            (manifest.logic_sha256, manifest.content_sha256),
+            "{name}: {GOLDEN_OUT_OF_DATE}"
+        );
+
+        let report = expected
+            .get("report_manifest")
+            .map(|value| serde_json::from_value::<ReportManifest>(value.clone()).unwrap());
+        assert_eq!(
+            archive.report_manifest().ok(),
+            report,
+            "{name}: {GOLDEN_OUT_OF_DATE}"
         );
     }
 }
