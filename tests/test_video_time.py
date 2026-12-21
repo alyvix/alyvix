@@ -199,9 +199,11 @@ def test_each_picture_of_a_video_is_shown_at_the_moment_it_was_taken(
         # A picture is some hundredths of a second old when the next one comes, more with a
         # browser that takes few pictures a second; it is never of a later moment. Chromium
         # gives each picture its time; the other browsers are timed within some hundredths.
-        # The page of this test writes its clock while a frame is made, which on a slow
-        # machine is up to one frame (17 ms) after the time of that frame.
-        assert min(ages) > (-20 if engine == "chromium" else -80), said
+        # The page of this test writes its clock while a frame is made, which is after the
+        # time of that frame: 17 ms on a free machine, more on a busy one without a graphics
+        # processor (20 ms seen). The limit is one picture of the video, 40 ms: less cannot
+        # be seen in it.
+        assert min(ages) > (-40 if engine == "chromium" else -80), said
         # A browser on a busy machine can take no picture for a second, and the old one stays:
         # a late start makes every picture old, so the youngest quarter says it.
         assert statistics.quantiles(ages, n=4)[0] < 200, said
@@ -538,5 +540,5 @@ def test_each_picture_of_the_video_of_a_script_is_shown_at_the_moment_it_was_tak
     )
     assert len(ages) >= 5, said
     # The same limits as for the browser of the run.
-    assert min(ages) > (-20 if engine == "chromium" else -80), said
+    assert min(ages) > (-40 if engine == "chromium" else -80), said
     assert statistics.quantiles(ages, n=4)[0] < 200, said
