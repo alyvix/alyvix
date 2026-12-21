@@ -2,14 +2,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 # The wheels of the five targets, kept as artifacts of the run. Nothing is published.
-# Only on demand and for a version tag: a push runs ci.yml, which builds and tests one wheel on
-# each system.
+# Only on demand, for a version tag and for a push to a branch `ci/wheels...`: an ordinary push
+# runs ci.yml, which builds and tests one wheel on each system. The branch is the way to start it
+# where a start by hand is not possible (it needs the workflow on the default branch).
 name: Wheels
 
 on:
   workflow_dispatch:
   push:
     tags: ["v*"]
+    branches: ["ci/wheels**"]
 
 permissions:
   contents: read
