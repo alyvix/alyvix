@@ -92,6 +92,15 @@ jobs:
           conan cache clean "*" --source --build --download
       - name: Run the installation test with the wheel
         run: python tests/installation/run.py dist ${{ runner.os == 'Linux' && '--with-deps' || '' }}
+      # The source tree has no native module here, so the test can only pass with the package
+      # of the wheel: pytest puts the folder of the tests on the path, not the source tree.
+      - name: Run the golden corpus of the vision with the wheel
+        run: |
+          python -m venv "$RUNNER_TEMP/corpus"
+          bin="$RUNNER_TEMP/corpus/$([ "$RUNNER_OS" = Windows ] && echo Scripts || echo bin)"
+          "$bin/python" -m pip install --upgrade pip
+          "$bin/python" -m pip install --group dev dist/alyvix_alpha-*.whl
+          "$bin/pytest" tests/test_vision_golden.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wheel-${{ matrix.target }}
