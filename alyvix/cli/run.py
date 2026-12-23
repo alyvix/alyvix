@@ -6,7 +6,8 @@ the run, as a monitoring check gives it: 0 ok, 1 warning, 2 critical, 3 failed. 
 that cannot run at all also ends with 3.
 
 With `--output nagios` the standard output holds one line only, the one of a Nagios check
-(`alyvix.cli.nagios`); the messages that tell a problem stay on the standard error.
+(`alyvix.cli.nagios`); the messages that tell a problem stay on the standard error. A run that
+failed is then critical, with the exit code 2: 3 is left to a check that could not be made.
 
 A secret parameter never gets its value on the command line, where other users of the machine
 could read it: it comes from the parameters file, or it is asked at the terminal.
@@ -146,6 +147,7 @@ def _run(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> int:
         stable = perf.stable_measures(flow.compile_testcase(case.logic), spec.descriptors())
         problem_after = None if sent else "The run was not sent to the server."
         print(nagios.line(options.testcase_name, outcome, spans, stable, problem_after))
+        return nagios.state(outcome) if sent else _CANNOT_RUN
     return outcome.state if sent else _CANNOT_RUN
 
 

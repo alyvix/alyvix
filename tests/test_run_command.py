@@ -389,12 +389,12 @@ def test_a_stable_measure_that_did_not_run_is_unknown_and_an_unmarked_one_is_nev
     )
     path = saved(tmp_path, logic)
     expected = (
-        r'UNKNOWN - example failed at "Checkout call": It is not there\. \[gone\] '
+        r'CRITICAL - example failed at "Checkout call": It is not there\. \[gone\] '
         r"\| example=[\d.]+ms Taken=U 'Checkout call'=U Later=U"
     )
     # The same labels in the same order, whatever the run did.
     for _ in range(2):
-        assert main(["run", path, "--output", "nagios"]) == 3
+        assert main(["run", path, "--output", "nagios"]) == 2
         assert re.fullmatch(expected, only_line(capsys))
 
 

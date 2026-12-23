@@ -83,7 +83,7 @@ It ends with the code 0 when the summary was printed and 2 when the file cannot 
 
 | Command | Exit codes |
 | --- | --- |
-| `alyvix run` | 0 ok, 1 warning, 2 critical, 3 failed or not able to run; with `--server`, 3 also when the server does not have the run |
+| `alyvix run` | 0 ok, 1 warning, 2 critical, 3 failed or not able to run; with `--server`, 3 also when the server does not have the run; with `--output nagios`, a run that failed is 2 (critical) |
 | `alyvix validate` | 0 the test case can run, 1 it has problems, 2 the file cannot be used |
 | `alyvix report show` | 0 the summary was printed, 2 the file cannot be used |
 | `alyvix report push` | 0 the server has the run, 3 it does not |

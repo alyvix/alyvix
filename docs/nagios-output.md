@@ -8,13 +8,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
 `alyvix run FILE --output nagios` makes the run a Nagios check (also for Icinga and the other
 programs that read the same format). The standard output then holds one line only, in the form
 of the Nagios plugin guidelines, `STATE - text | performance data`; the messages that tell a
-problem stay on the standard error. The exit code is the same as without the option.
+problem stay on the standard error. The exit code is the state of the line.
 
 ```text
 WARNING - portal_login ended warning: "Log in" took 2412.5 ms, over its warning limit of 2000 ms | portal_login=5120.25ms 'Log in'=2412.5ms;2000;5000 Search=U
 ```
 
-- **The state**: `OK`, `WARNING`, `CRITICAL`, or `UNKNOWN` for a run that failed (exit code 3).
+- **The state**: `OK`, `WARNING` or `CRITICAL`. A run that failed is `CRITICAL` (exit code 2),
+  as a measure over its critical limit is: what the test case watches does not work. Without
+  the option the exit code of a run that failed is 3, so that a script can tell the two apart.
+  `UNKNOWN` (exit code 3) is for a check that could not be made: see below.
 - **The text**: the name of the test case and how the run ended. A run that failed names the
   first measure that failed, with the message and the code of the failure; a warning or a
   critical run names the slowest measure over the limit of that state.

@@ -20,6 +20,7 @@ from alyvix.perf import Stable
 from alyvix.session import Outcome
 
 _STATES: Final = ("OK", "WARNING", "CRITICAL", "UNKNOWN")
+_CRITICAL: Final = 2
 _UNKNOWN: Final = 3
 # The statuses of a span whose duration is a measure of what it measures.
 _MEASURED: Final = ("ok", "warning", "critical")
@@ -28,6 +29,13 @@ _PLAIN_LABEL: Final = re.compile(r"[A-Za-z0-9_.\-]+")
 # What would break the line: a line end, another control character, and `|`, which begins the
 # performance data.
 _BREAKS_THE_LINE: Final = re.compile(r"[\x00-\x1f\x7f|]")
+
+
+def state(outcome: Outcome) -> int:
+    """The state of a run that ended, which is also the exit code of the check. A run that
+    failed is critical: what the test case watches does not work. Unknown is kept for a
+    check that could not be made."""
+    return _CRITICAL if outcome.exit == "failed" else outcome.state
 
 
 def unknown(message: str) -> str:
@@ -46,9 +54,9 @@ def line(
     `problem` is what went wrong after the run, which makes the state unknown."""
     finished = list(spans)
     text = _text(name, outcome, finished)
-    state = outcome.state
+    shown = state(outcome)
     if problem is not None:
-        text, state = f"{text}. {problem}", _UNKNOWN
+        text, shown = f"{text}. {problem}", _UNKNOWN
     last = {_key(span["ref"]): span for span in finished}
     data = [_data(name, outcome.duration_us / 1000, None, None)]
     for measure in stable:
@@ -57,7 +65,7 @@ def line(
         if span is not None and span["status"] in _MEASURED:
             value = span["duration_us"] / 1000
         data.append(_data(measure.name, value, measure.warning_ms, measure.critical_ms))
-    return f"{_STATES[state]} - {_one_line(text)} | {' '.join(_unique(data))}"
+    return f"{_STATES[shown]} - {_one_line(text)} | {' '.join(_unique(data))}"
 
 
 def _text(name: str, outcome: Outcome, spans: Sequence[Mapping[str, Any]]) -> str:
