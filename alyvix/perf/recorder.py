@@ -27,6 +27,7 @@ it sends has `***` in their place, also where a page gave the value back as a pl
 
 import json
 import math
+import re
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -44,6 +45,8 @@ _STATES: Final = {"ok": 0, "warning": 1, "critical": 2, "failed": 3}
 _LOG_LEVELS: Final = frozenset({"debug", "info", "warning", "error"})
 _CALL: Final = "flow.call_function"
 _SCOPE_BEGIN: Final = "perf.scope_begin"
+# The id that an editor gives a new node: its number is enough to tell the node apart.
+_NUMBERED_ID: Final = re.compile(r"n(\d+)")
 # The JSON text of a stored value is cut at this length.
 MAX_VALUE_CHARACTERS: Final = 65536
 # The members of a line of the report whose form the schema fixes: names of the program,
@@ -891,11 +894,21 @@ def _node_name(
     node: Node,
     settings: Mapping[str, Any],
 ) -> str:
+    """The name of a node in a run: the name of its measure, or its title. A node without a
+    title gets the name of the function it calls, or the title of its type, with the number of
+    its id (`n7` gives 7; another id is taken whole), so that two nodes of one type are told
+    apart. The editor shows a node by the same rule."""
+    if "name" in settings:
+        return str(settings["name"])
+    if node.title:
+        return node.title
     function = program.functions.get(str(node.config.get("function")))
-    if node.type == _CALL and function is not None and node.title is None:
-        return str(settings.get("name", function.name))
-    title = descriptors.get(node.type, {}).get("title", node.type)
-    return str(settings.get("name", node.title or title))
+    if node.type == _CALL and function is not None:
+        base = function.name
+    else:
+        base = str(descriptors.get(node.type, {}).get("title", node.type))
+    numbered = _NUMBERED_ID.fullmatch(node.id)
+    return f"{base} {numbered[1] if numbered else node.id}"
 
 
 @dataclass(frozen=True)

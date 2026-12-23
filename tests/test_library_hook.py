@@ -233,7 +233,7 @@ def test_a_script_with_its_own_browser_runs_after_a_node_in_the_browser_of_the_r
     )
     done = run_code(case, arguments={"shop": site})
     assert done.outcome.exit == "ok", done.outcome.error_message
-    assert [name for name, _, parent in done.details() if parent == "Script"][1:] == [
+    assert [name for name, _, parent in done.details() if parent == "Script 1"][1:] == [
         'fill "User"',
         'click "Go"',
         'assert text "#out"',

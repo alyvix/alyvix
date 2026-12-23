@@ -115,7 +115,7 @@ def test_a_generated_test_file_gives_one_span_per_test_and_per_action(site: str)
     assert done.outcome.exit == "ok", done.outcome.error_message
     test = "test_example[chromium]"
     assert done.details() == [
-        (test, "ok", "Script"),
+        (test, "ok", "Script 1"),
         (f"goto {site.partition('://')[2]}/form", "ok", test),
         ('fill "User"', "ok", test),
         ('click "Go"', "ok", test),
@@ -130,7 +130,7 @@ def test_each_test_has_its_status_and_a_failed_one_does_not_stop_the_next(
     done = run_code(code_case([node("n1", "code.script")], code), report_dir=tmp_path)
     assert done.outcome.error_code == "tests_failed"
     assert done.outcome.error_message == "1 of 5 tests failed: test_fails[chromium]."
-    statuses = {name: status for name, status, parent in done.details() if parent == "Script"}
+    statuses = {name: status for name, status, parent in done.details() if parent == "Script 1"}
     assert statuses == {
         "test_greets[chromium-anna]": "ok",
         "test_greets[chromium-bob]": "ok",
@@ -147,7 +147,7 @@ def test_each_test_has_its_status_and_a_failed_one_does_not_stop_the_next(
     assert inside[1:] == ['fill "User"', 'click "Go"', 'assert text "#out"']
     assert "The test test_skipped[chromium] was skipped: not ready" in done.logs()
     # The picture of the page of the failed test, taken before pytest closed the page.
-    assert "on_failure" in done.span("Script")["screenshots"]
+    assert "on_failure" in done.span("Script 1")["screenshots"]
     # pytest gives each test a page of its own: the run failed, so it keeps their videos.
     assert done.outcome.report_path is not None
     found = report.read(done.outcome.report_path)
@@ -173,7 +173,7 @@ def test_the_settings_of_pytest_of_the_test_case_select_the_tests(site: str) -> 
     done = file_run(MARKED, site, **{"code/pytest.ini": SETTINGS})
     assert done.outcome.exit == "ok", done.outcome.error_message
     # The engine of the run, once; the deselected test is not in the report.
-    tests = [name for name, _, parent in done.details() if parent == "Script"]
+    tests = [name for name, _, parent in done.details() if parent == "Script 1"]
     assert tests == ["test_quick[chromium]"]
     assert (
         "The test test_slow[chromium] did not run: it is deselected by -m or -k in "

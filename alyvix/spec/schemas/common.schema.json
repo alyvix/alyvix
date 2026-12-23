@@ -68,7 +68,12 @@
       "type": "object",
       "properties": {
         "enabled": { "type": "boolean" },
-        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "name": {
+          "description": "Name of the measure. Without it: the name of the node (its title, or its automatic name), of the group, of the function or of the graph.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
         "warning_ms": { "$ref": "#/$defs/milliseconds" },
         "critical_ms": { "$ref": "#/$defs/milliseconds" },
         "detail": { "$ref": "#/$defs/detailLevel" },

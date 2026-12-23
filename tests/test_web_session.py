@@ -601,7 +601,7 @@ def run_goto(
 
 def test_a_web_node_gives_a_span_on_the_clock_of_the_browser(site: str) -> None:
     recorder, (span,) = run_goto(site + "/slow")
-    assert (span["name"], span["status"], span["timing_source"]) == ("Go to", "ok", "browser")
+    assert (span["name"], span["status"], span["timing_source"]) == ("Go to open", "ok", "browser")
     assert span["attributes"] == {"url": site + "/slow"}
     assert 240_000 <= span["duration_us"] <= span["wall_us"]
     assert recorder.exit == "ok"

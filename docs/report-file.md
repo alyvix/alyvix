@@ -110,6 +110,12 @@ flowchart TB
   its measure is enabled, a node when its type is measurable and its measure is not switched
   off. A `flow.call_function` node is a `function_call` span that holds the spans of the
   function. With `children: false` a group or a call is one span without the spans inside.*
+- *The name of a span is the name of its measure, when the measure has one; otherwise the
+  name of what it measures. A node is named by its title. A node without a title has an
+  automatic name: the name of the function it calls, or the title of its type, then the
+  number of its id (`n7` gives "Click 7"; an id of another form is taken whole, so `submit`
+  gives "Click submit"). Two nodes of one type are so told apart in a report, in the
+  measures and on the line of a monitoring check, and an editor shows the same name.*
 - *A span over a limit is `warning` or `critical`. A node without limits takes those of
   `settings.measures`; a graph, a group and a call have only the limits given to them.*
 - *A span that holds others is `failed` when something inside failed and nothing handled the

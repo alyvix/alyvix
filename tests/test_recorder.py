@@ -232,12 +232,18 @@ def test_a_run_gives_a_run_span_with_its_graphs_and_its_measured_nodes() -> None
     assert (done.recorder.exit, done.recorder.state) == ("ok", 0)
 
 
-def test_the_name_of_a_span_is_the_measure_name_then_the_title_then_the_type() -> None:
+def test_the_name_of_a_span_is_the_measure_name_then_the_title_then_the_automatic_name() -> None:
+    # Without a title: the title of the type and the number of an id that an editor gave, or
+    # the whole id when it has another form.
+    numbered = node("n7", "test.step", config={"ms": 0, "fail": ""})
     plain = node("plain", "test.step", config={"ms": 0, "fail": ""})
     named = step("titled", measure={"enabled": True, "name": "Open the page"})
-    done = record(document(chain(plain, named, step("off", measure={"enabled": False}))))
+    last = step("off", measure={"enabled": False})
+    done = record(document(chain(numbered, plain, step("login", title="Log in"), named, last)))
     assert [span["name"] for span in done.recorder.spans if span["kind"] == "node"] == [
-        "Step",
+        "Step 7",
+        "Step plain",
+        "Log in",
         "Open the page",
     ]
 
@@ -360,14 +366,14 @@ def test_the_limits_of_the_test_case_are_the_limits_of_a_node_without_its_own() 
         "case": "warning",
         "main": "warning",
         # A call and a graph have no limits unless they are given to them.
-        "A function": "warning",
+        "A function call": "warning",
         "inner": "warning",
         "own": "ok",
         "exit": "ok",
     }
     assert (done.span("inner")["warning_ms"], done.span("inner")["critical_ms"]) == (2, 100)
     assert (done.span("own")["warning_ms"], done.span("own")["critical_ms"]) == (50, 100)
-    assert "warning_ms" not in done.span("A function")
+    assert "warning_ms" not in done.span("A function call")
 
 
 def test_a_graph_with_limits_of_its_own_does_not_take_the_status_of_its_nodes() -> None:
@@ -636,7 +642,7 @@ def test_the_time_of_a_picture_is_in_no_measure() -> None:
     assert durations == {
         "case": 24000,
         "main": 24000,
-        "Log in": 4000,
+        "Log in call": 4000,
         "inner": 4000,
         "Pair": 20000,
         "a": 10000,
@@ -706,13 +712,13 @@ def test_a_call_is_a_span_that_holds_the_spans_of_the_function() -> None:
     f = function([ENTRY, step("inner", 4)], ["entry.then -> inner"], name="Log in")
     done = record(document(chain(call(), step("after", 1)), functions={"f": f}))
     assert done.tree()[2:5] == [
-        ("function_call", "Log in", "ok", "main"),
-        ("node", "inner", "ok", "Log in"),
+        ("function_call", "Log in call", "ok", "main"),
+        ("node", "inner", "ok", "Log in call"),
         ("node", "after", "ok", "main"),
     ]
-    assert done.span("Log in")["ref"] == {"graph": "main", "node": "call"}
+    assert done.span("Log in call")["ref"] == {"graph": "main", "node": "call"}
     assert done.span("inner")["ref"] == {"graph": "f", "node": "inner"}
-    assert done.span("Log in")["duration_us"] == 4000
+    assert done.span("Log in call")["duration_us"] == 4000
 
 
 def test_the_measure_settings_of_a_function_are_those_of_its_calls() -> None:
@@ -736,10 +742,10 @@ def test_a_call_that_hides_its_nodes_is_one_span() -> None:
     hiding = call(measure={"enabled": True, "children": False})
     done = record(document(chain(hiding), functions={"f": f}))
     assert done.tree()[2:] == [
-        ("function_call", "A function", "ok", "main"),
+        ("function_call", "A function call", "ok", "main"),
         ("graph", "exit", "ok", "case"),
     ]
-    assert done.span("A function")["duration_us"] == 4000
+    assert done.span("A function call")["duration_us"] == 4000
 
 
 def test_a_failure_in_a_function_fails_the_call() -> None:
@@ -749,12 +755,12 @@ def test_a_failure_in_a_function_fails_the_call() -> None:
     )
     done = record(document(chain(call(), step("after")), functions={"f": f}))
     assert done.tree()[2:6] == [
-        ("function_call", "A function", "failed", "main"),
-        ("node", "inner", "failed", "A function"),
-        ("node", "rest", "not_executed", "A function"),
+        ("function_call", "A function call", "failed", "main"),
+        ("node", "inner", "failed", "A function call"),
+        ("node", "rest", "not_executed", "A function call"),
         ("node", "after", "not_executed", "main"),
     ]
-    assert done.span("A function")["error_code"] == "broken"
+    assert done.span("A function call")["error_code"] == "broken"
 
 
 def test_a_failure_in_a_function_that_the_call_handles_does_not_fail_the_run() -> None:
@@ -765,12 +771,12 @@ def test_a_failure_in_a_function_that_the_call_handles_does_not_fail_the_run() -
     assert done.statuses() == {
         "case": "ok",
         "main": "ok",
-        "A function": "failed",
+        "A function call": "failed",
         "inner": "failed",
         "after": "ok",
         "exit": "ok",
     }
-    assert done.span("A function")["attributes"] == {"handled": True}
+    assert done.span("A function call")["attributes"] == {"handled": True}
     assert "attributes" not in done.span("inner")
 
 
@@ -782,9 +788,9 @@ def test_a_call_that_was_not_executed_holds_the_nodes_of_its_function() -> None:
     )
     done = record(document(chain(step("a", fail="broken"), call()), functions={"f": f}))
     assert done.tree()[3:7] == [
-        ("function_call", "A function", "not_executed", "main"),
-        ("node", "inner", "not_executed", "A function"),
-        ("group", "Inside", "not_executed", "A function"),
+        ("function_call", "A function call", "not_executed", "main"),
+        ("node", "inner", "not_executed", "A function call"),
+        ("group", "Inside", "not_executed", "A function call"),
         ("node", "grouped", "not_executed", "Inside"),
     ]
 
@@ -824,10 +830,10 @@ def test_a_stop_before_the_first_node_of_a_function_reports_its_nodes() -> None:
     main["nodes"].append(node("ask", "test.stop_now"))
     done = record(document(main, functions={"f": f}))
     assert done.tree()[2:4] == [
-        ("function_call", "A function", "failed", "main"),
-        ("node", "inner", "not_executed", "A function"),
+        ("function_call", "A function call", "failed", "main"),
+        ("node", "inner", "not_executed", "A function call"),
     ]
-    assert done.span("A function")["error_code"] == "stop_requested"
+    assert done.span("A function call")["error_code"] == "stop_requested"
     assert done.result.error_code == "stop_requested"
 
 
@@ -873,7 +879,7 @@ def test_get_measure_reads_the_measure_of_a_node_a_group_a_function_and_a_graph(
         ("a", 5.0),
         ("Login", 5.0),
         ("inner", 4.0),
-        ("A function", 4.0),
+        ("A function call", 4.0),
         ("main", 9.0),
     ]
 
@@ -1103,7 +1109,7 @@ def test_a_secret_given_back_as_a_text_is_masked_in_every_line_and_event() -> No
     (stored,) = done.recorder.values
     assert stored["truncated"] is True
     assert stored["value"].endswith("x***yyyy")
-    call_span = done.span("A function")
+    call_span = done.span("A function call")
     assert call_span["error_message"] == "The page shows *** now."
     assert call_span["error_code"] == "wrong"
     assert ("log", "The page shows *** now.") in done.events
@@ -1166,6 +1172,6 @@ def test_the_stable_set_is_what_the_test_case_marks_always_reported_in_its_order
         # A node without limits has those of the test case; a call and a group have only theirs.
         ({"graph": "main", "node": "a"}, "a", 2, None),
         ({"graph": "main", "group": "g1"}, "Login", None, 9),
-        ({"graph": "main", "node": "call"}, "Pay", None, None),
+        ({"graph": "main", "node": "call"}, "Pay call", None, None),
         ({"graph": "f", "node": "inner"}, "inner", 2, None),
     ]

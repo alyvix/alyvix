@@ -220,7 +220,7 @@
           "minimum": 1
         },
         "title": {
-          "description": "Label chosen by the user, shown instead of the title of the node type.",
+          "description": "Name chosen by the user. Without it the node has an automatic name: the name of the function it calls, or the title of its type, then the number of its id (n7 gives \"Click 7\"; an id of another form is taken whole).",
           "type": "string",
           "maxLength": 200
         },

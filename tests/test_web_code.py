@@ -92,13 +92,13 @@ def test_the_example_gives_one_span_per_call_and_the_named_measure(site: str) ->
     assert done.outcome.exit == "ok", done.outcome.error_message
     assert done.outputs() == {"total": 12.5}
     assert tree(done) == [
-        ("node", "Python code", "ok", "main"),
-        ("detail", f"goto {address}/orders", "ok", "Python code"),
-        ("detail", "search order", "ok", "Python code"),
+        ("node", "Python code order", "ok", "main"),
+        ("detail", f"goto {address}/orders", "ok", "Python code order"),
+        ("detail", "search order", "ok", "Python code order"),
         ("detail", 'fill "Order"', "ok", "search order"),
         ("detail", "press Enter", "ok", "search order"),
         ("detail", "expect url **/orders/*", "ok", "search order"),
-        ("detail", 'get text "total"', "ok", "Python code"),
+        ("detail", 'get text "total"', "ok", "Python code order"),
     ]
     measure: dict[str, Any] = done.span("search order")
     assert (measure["warning_ms"], measure["critical_ms"]) == (2000, 4000)
@@ -113,9 +113,9 @@ def test_the_named_measure_is_not_executed_when_the_first_line_fails() -> None:
     done = example("http://127.0.0.1:1")
     assert done.outcome.error_code == "navigation_failed"
     assert tree(done) == [
-        ("node", "Python code", "failed", "main"),
-        ("detail", "goto 127.0.0.1:1/orders", "failed", "Python code"),
-        ("detail", "search order", "not_executed", "Python code"),
+        ("node", "Python code order", "failed", "main"),
+        ("detail", "goto 127.0.0.1:1/orders", "failed", "Python code order"),
+        ("detail", "search order", "not_executed", "Python code order"),
     ]
     assert done.span("goto 127.0.0.1:1/orders")["error_code"] == "navigation_failed"
     assert "duration_us" not in done.span("search order")
@@ -157,12 +157,12 @@ def test_the_code_names_a_request_and_asks_for_a_detail_level(site: str) -> None
     address = site.partition("://")[2]
     assert done.outcome.exit == "ok", done.outcome.error_message
     assert tree(done) == [
-        ("node", "Python code", "ok", "main"),
-        ("detail", "open", "ok", "Python code"),
+        ("node", "Python code order", "ok", "main"),
+        ("detail", "open", "ok", "Python code order"),
         ("detail", f"goto {address}/orders", "ok", "open"),
         # The request that the watch takes: a measure of its own, under the node.
-        ("detail", "orders page", "ok", "Python code"),
-        ("detail", f"goto {address}/orders/42", "ok", "Python code"),
+        ("detail", "orders page", "ok", "Python code order"),
+        ("detail", f"goto {address}/orders/42", "ok", "Python code order"),
     ]
     # The level of the block is the level of the calls inside it, and of no other call.
     inside = done.span(f"goto {address}/orders")

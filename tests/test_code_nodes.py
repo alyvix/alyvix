@@ -200,13 +200,13 @@ def test_the_function_gets_the_inputs_and_gives_the_outputs() -> None:
     assert done.outputs() == {"total": 12.0, "currency": "EUR"}
     assert done.logs() == ["order A-1, 2 retries"]
     assert done.details() == [
-        ("search order", "warning", "Python code"),
+        ("search order", "warning", "Python code order"),
         ("open order", "ok", "search order"),
     ]
     measure = done.span("search order")
     assert measure["ref"] == {"graph": "main", "node": "order", "detail": "search order"}
     assert measure["warning_ms"] == 0
-    assert done.span("Python code")["status"] == "warning"
+    assert done.span("Python code order")["status"] == "warning"
 
 
 def test_an_error_of_the_code_fails_the_node_with_its_kind_and_line(
@@ -239,11 +239,11 @@ def run(ctx) -> {}:
         "The code stopped with ValueError at line 11 of code/n1.py.",
     )
     assert done.details() == [
-        ("before", "ok", "Python code"),
-        ("after", "not_executed", "Python code"),
+        ("before", "ok", "Python code 1"),
+        ("after", "not_executed", "Python code 1"),
         ("inside after", "not_executed", "after"),
     ]
-    assert done.span("Python code")["status"] == "failed"
+    assert done.span("Python code 1")["status"] == "failed"
     # The whole trace is in the technical log only.
     assert "the order is missing" in caplog.text
 
@@ -262,8 +262,8 @@ def run(ctx) -> {}:
 """
     done = run_code(code_case([python("n1")], {"code/n1.py": source}))
     assert done.outcome.exit == "ok"
-    assert done.details() == [("tried", "failed", "Python code")]
-    assert done.span("Python code")["status"] == "ok"
+    assert done.details() == [("tried", "failed", "Python code 1")]
+    assert done.span("Python code 1")["status"] == "ok"
 
 
 def test_a_measure_that_runs_again_gets_a_key() -> None:
@@ -310,7 +310,7 @@ perf.measured("decorated")(lambda: None)()
 """
     done = run_code(code_case([node("n1", "code.script")], {"code/n1.py": source}))
     assert done.outcome.exit == "ok"
-    assert done.details() == [("decorated", "ok", "Script")]
+    assert done.details() == [("decorated", "ok", "Script 1")]
 
 
 def test_the_variables_of_the_test_case_are_read_and_written() -> None:
