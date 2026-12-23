@@ -345,7 +345,7 @@ def _navigate(
 
 
 def url_key(url: str) -> str:
-    """A URL without its hash and without a final slash on its path, as Alyvix 4 compares
+    """A URL without its hash and without a final slash on its path, as Alyvix 3 compares
     them. The scheme and the host do not depend on the case of their letters."""
     parts = urlsplit(url.strip())
     path = parts.path[:-1] if parts.path.endswith("/") else parts.path

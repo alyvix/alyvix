@@ -5,7 +5,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # Building the native vision layer
 
-The vision and text reading of Alyvix must give the same results as Alyvix 4, so they use the
+The vision and text reading of Alyvix must give the same results as Alyvix 3, so they use the
 same libraries: OpenCV and Tesseract (with Leptonica). They are C++ libraries, and the code
 that calls them is C++ too: small functions with a C interface, called kernels. Everything is
 built by one `cargo build` and linked statically, so the native module of Alyvix is one file.
@@ -153,11 +153,11 @@ ALYVIX_NATIVE_OFFLINE=1 cargo build --manifest-path native/Cargo.toml --release
 - When a kernel fails it writes a short English text into the `ax_error` of the caller. The
   text is for the technical log, not for the user of a test case.
 
-| Kernel | Port of (Alyvix 4) | What it gives |
+| Kernel | Port of (Alyvix 3) | What it gives |
 | --- | --- | --- |
 | `ax_get_versions` | | The versions of OpenCV, Tesseract and Leptonica |
 | `ax_to_gray` | The gray picture of `EngineManager.worker` | The gray form of a screenshot |
-| `ax_match_template` | `ImageManager.find`, `alyvix/core/engine/image.py` | The places where a template matches, with the colour check and the score; and the best score of the area, also under the likelihood (not in Alyvix 4) |
+| `ax_match_template` | `ImageManager.find`, `alyvix/core/engine/image.py` | The places where a template matches, with the colour check and the score; and the best score of the area, also under the likelihood (not in Alyvix 3) |
 | `ax_find_rectangles` | `RectangleManager.find`, `alyvix/core/engine/rectangle.py` | The closed outlines of a size inside the limits |
 | `ax_ocr_open`, `ax_ocr_close` | The start of Tesseract in `TextManager._find_sub`, `alyvix/core/engine/text.py` | An OCR engine: Tesseract with the data of one language |
 | `ax_ocr_words`, `ax_ocr_copy_words` | The reading of `TextManager._find_sub` | The words of an area of a screenshot: text, rectangle and confidence |
@@ -166,21 +166,21 @@ ALYVIX_NATIVE_OFFLINE=1 cargo build --manifest-path native/Cargo.toml --release
 A search writes at most as many results as the caller has room for and always says how many it
 found, so the caller can call again with more room. `ax_auto_contour` does the same for each of
 its three lists (`ax_rectangle_list`). A kernel is a port line by line: the calls
-of OpenCV, their arguments and their order are the ones of Alyvix 4, and the golden corpus
+of OpenCV, their arguments and their order are the ones of Alyvix 3, and the golden corpus
 (`tools/golden/README.md`) fails when a result changes.
 
 ## Reading text
 
-`ocr.cpp` reads the words of an area as Alyvix 4 does: the area is made two times larger with
+`ocr.cpp` reads the words of an area as Alyvix 3 does: the area is made two times larger with
 cubic interpolation, turned to red, green, blue, and read by Tesseract as one page at 96 dots
-per inch (the resolution of the picture file that the Tesseract wrapper of Alyvix 4 makes).
-What Alyvix 4 then does with the words (regular expressions, numbers, dates) is Python code
+per inch (the resolution of the picture file that the Tesseract wrapper of Alyvix 3 makes).
+What Alyvix 3 then does with the words (regular expressions, numbers, dates) is Python code
 and is not in the kernels: it is in `alyvix.ocr`.
 
 - **An engine is kept.** `ax_ocr_open` loads the language data, which takes much longer than a
   reading, so the caller opens an engine once and reads many pictures with it. An engine works
   for one thread at a time; each thread has its own. Before every reading the engine forgets
-  what it learned from the pictures before, so it reads as the new engine that Alyvix 4 opens
+  what it learned from the pictures before, so it reads as the new engine that Alyvix 3 opens
   each time.
 - **The language data is given as bytes**, not as a folder name: the caller reads the file, so
   a folder with any character in its name works, and Tesseract itself never opens a file.
@@ -188,11 +188,11 @@ and is not in the kernels: it is in `alyvix.ocr`.
   `ax_ocr_copy_words` copies them into buffers of the caller. So a picture is never read twice
   for lack of room.
 - **The language files** are `eng`, `deu`, `fra` and `ita` in `alyvix/ocr/tessdata`
-  (`<name>.traineddata`), the files of Alyvix 4. Their licence note is `COPYING` in the same
+  (`<name>.traineddata`), the files of Alyvix 3. Their licence note is `COPYING` in the same
   folder. A text component and the node Read text choose one of them by its name; a text is
   read with one language at a time.
 - **Not ported:** `TextManager._find_main`, which reads text inside the text boxes of the
-  contouring. Alyvix 4 never reaches it, because a text is never a main component.
+  contouring. Alyvix 3 never reaches it, because a text is never a main component.
 
 ### The libraries are silent
 
@@ -224,9 +224,9 @@ around those calls, and gives:
 | --- | --- |
 | `Screenshot` | Owns the blue, green, red bytes and the gray form, made once with `ax_to_gray`. The sizes are checked when it is made. `crop` cuts a template out of it |
 | `ImageSearch`, `RectangleSearch` | One component in the whole screenshot or in an area. The rule "as many results as fit, then call again with more room" is hidden inside |
-| `auto_contour` | The contouring with `CONTOUR_PARAMETERS`, the one parameter set of Alyvix 4; only the scaling factor changes |
+| `auto_contour` | The contouring with `CONTOUR_PARAMETERS`, the one parameter set of Alyvix 3; only the scaling factor changes |
 | `OcrEngine`, `Language` | An engine is closed when it is dropped. It can move to another thread (`Send`) but is not shared (`Sync`): every reading takes `&mut self`. The language data is bytes in an `Arc<[u8]>`, so the threads share one copy until each engine makes its own |
-| `find_object` | The search of an object, `EngineManager.worker` of Alyvix 4: see below |
+| `find_object` | The search of an object, `EngineManager.worker` of Alyvix 3: see below |
 | `Error` | One error type. A kernel failure keeps the name of the kernel, its status and its English text, for the technical log |
 
 ```mermaid
@@ -250,22 +250,22 @@ flowchart TB
 ```
 
 *How `find_object` looks for an object in one screenshot. Every place of every main is
-kept, and for each one every sub is searched: the result is the one of Alyvix 4, which keeps
+kept, and for each one every sub is searched: the result is the one of Alyvix 3, which keeps
 them all as well.*
 
-- **Any number of groups and of subs.** Groups and subs are lists. Alyvix 4 has three groups
+- **Any number of groups and of subs.** Groups and subs are lists. Alyvix 3 has three groups
   of a main and up to four subs; for those the result is the same, and the golden corpus checks
-  it. An empty group of Alyvix 4 is simply not given.
+  it. An empty group of Alyvix 3 is simply not given.
 - **A text is never a main.** `MainComponent` has only images and rectangles, as the worker of
-  Alyvix 4 and its editor allow.
-- **Results near an earlier one are dropped inside the kernels**, because in Alyvix 4 that
+  Alyvix 3 and its editor allow.
+- **Results near an earlier one are dropped inside the kernels**, because in Alyvix 3 that
   step is woven into the search; the crate does not do it again.
-- **What a text means is decided by the caller.** Alyvix 4 decides with Python patterns
+- **What a text means is decided by the caller.** Alyvix 3 decides with Python patterns
   (regular expressions, numbers, dates, maps), and that code stays in Python. For every
   reading of a text sub, `find_object` calls the function `read_text` of the caller with the
-  words, the region before the cut (the `roi` of Alyvix 4) and the area that was read; the
+  words, the region before the cut (the `roi` of Alyvix 3) and the area that was read; the
   function answers with the place of the sub or "not found", and may return an error that
-  stops the search. Alyvix 4 counts a reading without a pattern as found even without words,
+  stops the search. Alyvix 3 counts a reading without a pattern as found even without words,
   at the place `(0, 0, 0, 0)`: that answer is the caller's too.
 - **One engine for each thread.** A text sub is read with an engine that belongs to the thread
   (a thread-local list, one engine for each language name): it is opened at the first
@@ -273,7 +273,7 @@ them all as well.*
   for the same language name replaces the engine. So several threads can search objects at
   the same time, each with its own Tesseract.
 - **An object appears** when every group has a main with all its subs; `appeared` gives the
-  first such main of each group, the one Alyvix 4 acts on. An object without groups never
+  first such main of each group, the one Alyvix 3 acts on. An object without groups never
   appears.
 - **The best score of each image component** is in `scores`, found or not: for a main, the
   best of its search on the whole screenshot; for a sub, the best of its searches around every

@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Port of alyvix/core/contouring.py of Alyvix 4 (`ContouringManager.auto_contouring` and its
+// Port of alyvix/core/contouring.py of Alyvix 3 (`ContouringManager.auto_contouring` and its
 // readers `getImageBoxes`, `getRectBoxes`, `getTextBoxes`). The calls of OpenCV, their
 // arguments and their order are the ones of that file: a change here changes the boxes that
 // users are offered and the text that is read.
 //
-// Left out, because no caller of Alyvix 4 reads them: the debug pictures, the masks that
+// Left out, because no caller of Alyvix 3 reads them: the debug pictures, the masks that
 // `auto_contouring` returns, and the boxes it also paints on `edges` (that matrix is not read
 // after the Hough lines). The readers multiply by a scaling factor that every caller leaves
 // at 1, so they give the boxes as they are.
@@ -26,7 +26,7 @@ namespace {
 
 using Contours = std::vector<std::vector<cv::Point>>;
 
-// The boxes of `ContouringManager`, each kind in the order of Alyvix 4.
+// The boxes of `ContouringManager`, each kind in the order of Alyvix 3.
 struct contour_boxes {
     std::vector<cv::Rect> image;
     std::vector<cv::Rect> rect;
@@ -96,7 +96,7 @@ contour_boxes auto_contour(const cv::Mat &bgr, double scaling_factor,
     cv::Mat edges;
     cv::Canny(img, edges, p.canny_threshold1, p.canny_threshold2, p.canny_aperture_size, true);
 
-    // `edges_ori` of Alyvix 4 is `edges` itself here: nothing below changes `edges`.
+    // `edges_ori` of Alyvix 3 is `edges` itself here: nothing below changes `edges`.
     cv::Mat bw = edges.clone();
 
     std::vector<cv::Vec4i> lines;

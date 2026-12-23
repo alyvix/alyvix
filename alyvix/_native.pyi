@@ -20,7 +20,7 @@ type SyntaxNode = tuple[str, str | None, bool, int, int, int, list[SyntaxNode]]
 def parse_script(source: str, tsx: bool) -> SyntaxNode: ...
 
 type ArchiveErrorKind = Literal[
-    "alyvix4_file",
+    "alyvix3_file",
     "not_an_archive",
     "unsupported",
     "limit_exceeded",

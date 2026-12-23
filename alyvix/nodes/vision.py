@@ -297,7 +297,7 @@ def _appear_and_disappear(
     from_start: bool,
 ) -> cv.MainFound:
     """Watch the page with `appeared` until the object appears and then with `still_there`
-    until it is gone, as Alyvix 4 does; both waits share the time of the node. The measure
+    until it is gone, as Alyvix 3 does; both waits share the time of the node. The measure
     ends when the object is gone, and starts at the start of the node (`from_start`, the
     detection appear_disappear) or when the object appeared (the detection disappear).
     Gives the object as it appeared."""

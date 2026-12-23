@@ -152,13 +152,13 @@ def test_a_saved_test_case_says_what_a_machine_needs_to_run_it(tmp_path: Path) -
 @pytest.mark.parametrize(
     ("data", "kind"),
     [
-        (b'{"name": "an Alyvix 4 test case"}', "alyvix4_file"),
+        (b'{"name": "an Alyvix 3 test case"}', "alyvix3_file"),
         (b"not an archive at all", "not_an_archive"),
         (archive_with(1, {"../outside.txt": b"x"}), "path_not_allowed"),
         # The format is read before the unknown entry, so the message names the version.
         (archive_with(2, {"added_in_format_2.json": b"{}"}), "newer_format"),
     ],
-    ids=["alyvix4", "unknown", "path_traversal", "newer_format"],
+    ids=["alyvix3", "unknown", "path_traversal", "newer_format"],
 )
 def test_a_refused_file_gives_its_kind(data: bytes, kind: str, tmp_path: Path) -> None:
     path = tmp_path / "refused.alyvix"

@@ -23,7 +23,7 @@ create_exception!(
 
 fn archive_error(py: Python<'_>, error: Error) -> PyErr {
     let kind = match &error {
-        Error::Alyvix4File => "alyvix4_file",
+        Error::Alyvix3File => "alyvix3_file",
         Error::NotAnArchive(_) => "not_an_archive",
         Error::Unsupported(_) => "unsupported",
         Error::LimitExceeded(_) => "limit_exceeded",

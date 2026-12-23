@@ -1,17 +1,17 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Ask the Alyvix 4 engine what it finds, and write that down.
+"""Ask the Alyvix 3 engine what it finds, and write that down.
 
 For every definition of a corpus and every screenshot, the tool calls the function of
-Alyvix 4 that looks for an object in one picture (`EngineManager.worker`) and stores the
+Alyvix 3 that looks for an object in one picture (`EngineManager.worker`) and stores the
 answer in `expected.json`. Nothing of the result is computed here, except the score of an image
-match, which Alyvix 4 does not keep: it is read again with the same OpenCV call.
+match, which Alyvix 3 does not keep: it is read again with the same OpenCV call.
 
-The tool must run with a Python that has the dependencies of Alyvix 4 (OpenCV, the Tesseract
-binding). Alyvix 4 is used from its source folder, which is only read: no bytecode is written.
+The tool must run with a Python that has the dependencies of Alyvix 3 (OpenCV, the Tesseract
+binding). Alyvix 3 is used from its source folder, which is only read: no bytecode is written.
 
-Usage: python -B tools/golden/alyvix4_golden.py <Alyvix 4 source folder> tools/golden/corpus
+Usage: python -B tools/golden/alyvix3_golden.py <Alyvix 3 source folder> tools/golden/corpus
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ sys.dont_write_bytecode = True
 
 
 def number(value: Any) -> int:
-    return int(value)  # results of Alyvix 4 are NumPy integers
+    return int(value)  # results of Alyvix 3 are NumPy integers
 
 
 def score_at(gray_screen: Any, gray_template: Any, x: int, y: int, cv2: Any) -> float | None:
@@ -55,8 +55,8 @@ def component(found: Any) -> dict[str, Any]:
     return result
 
 
-def run(alyvix4: Path, corpus: Path) -> None:
-    sys.path.insert(0, str(alyvix4))
+def run(alyvix3: Path, corpus: Path) -> None:
+    sys.path.insert(0, str(alyvix3))
     import cv2
     import numpy
     from alyvix.core.engine import EngineManager
@@ -67,7 +67,7 @@ def run(alyvix4: Path, corpus: Path) -> None:
     size, _, scaling = resolution.partition("@")
     width, _, height = size.partition("*")
 
-    # Alyvix 4 picks the component of an object by the screen of the machine. The corpus says
+    # Alyvix 3 picks the component of an object by the screen of the machine. The corpus says
     # which screen it was made for, on any machine.
     ScreenManager.get_resolution = lambda self: (int(width), int(height))
     ScreenManager.get_scaling_factor = lambda self: int(scaling) / 100
@@ -95,7 +95,7 @@ def run(alyvix4: Path, corpus: Path) -> None:
                 engine = EngineManager({definition["id"]: alyvix_object})
                 engine.worker(decoded[screen_name], int(scaling) / 100)
             except Exception as error:
-                # Kept as a result: the new engine has to know where Alyvix 4 fails.
+                # Kept as a result: the new engine has to know where Alyvix 3 fails.
                 result["error"] = type(error).__name__
                 results.append(result)
                 continue
@@ -135,7 +135,7 @@ def run(alyvix4: Path, corpus: Path) -> None:
 
     expected = {
         "written_by": {
-            "engine": "Alyvix 4, EngineManager.worker",
+            "engine": "Alyvix 3, EngineManager.worker",
             "opencv": cv2.__version__,
             "tesseract": _tesseract_version(),
         },
@@ -156,5 +156,5 @@ def _tesseract_version() -> str:
 
 
 if __name__ == "__main__":
-    # Alyvix 4 changes the working folder when it is imported.
+    # Alyvix 3 changes the working folder when it is imported.
     run(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())

@@ -8,9 +8,9 @@ use thiserror::Error;
 #[non_exhaustive]
 pub enum Error {
     #[error(
-        "this file is a test case of Alyvix 4, which this version of Alyvix cannot open: the file still runs with Alyvix 4"
+        "this file is a test case of Alyvix 3, which this version of Alyvix cannot open: the file still runs with Alyvix 3"
     )]
-    Alyvix4File,
+    Alyvix3File,
 
     #[error("this file is not an Alyvix archive: {0}")]
     NotAnArchive(&'static str),

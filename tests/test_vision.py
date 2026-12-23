@@ -59,7 +59,7 @@ def _line(text: str) -> list[Word]:
     return cast("list[Word]", words)
 
 
-def test_the_contouring_gives_the_boxes_of_alyvix_4() -> None:
+def test_the_contouring_gives_the_boxes_of_alyvix_3() -> None:
     expected = json.loads((CORPUS / "expected_contours.json").read_text(encoding="utf-8"))
     screens = {
         path.name: screenshot(path.read_bytes()) for path in (CORPUS / "screens").glob("*.png")
@@ -87,7 +87,7 @@ def test_the_contouring_gives_the_boxes_of_alyvix_4() -> None:
         ("extract", None, "number", "Order 4521 ready", True, "4521"),
         ("extract", None, "number", "no number", False, None),
         ("extract", None, "date", "Last run 08/12/2026 11:40", True, "20261208114000"),
-        # Alyvix 4 stops on a date that does not exist: here it is no date.
+        # Alyvix 3 stops on a date that does not exist: here it is no date.
         ("extract", None, "date", "on 99/99/2026", False, None),
         ("extract", None, "time", "Last run at 11:40:05", True, "114005"),
         ("extract", None, "time", "no time", False, None),
@@ -210,7 +210,7 @@ def test_a_text_of_a_picture_is_read_in_its_region_with_each_language(name: str)
     ("times", "shown_from", "first", "wanted"),
     [
         # No frame: the middle between the two pictures, more or less half of the time
-        # between them, as Alyvix 4 has it.
+        # between them, as Alyvix 3 has it.
         ((), 0, False, (150.0, 50.0)),
         # The newest frame does not show the change, as when a frame differs from a picture.
         ((110, 120), 9, False, (150.0, 50.0)),

@@ -4,15 +4,15 @@
 """The vision of `alyvix.cv` and the text logic of `alyvix.ocr` against the golden corpus.
 
 The corpus (`tools/golden/corpus`) holds screenshots, definitions in the object format of
-Alyvix 4 and what Alyvix 4 found for every definition on every screenshot (`expected.json`).
+Alyvix 3 and what Alyvix 3 found for every definition on every screenshot (`expected.json`).
 Here every definition is searched on every screenshot through `alyvix.cv.search.find_object`,
-with the text subs decided by `alyvix.ocr`, and compared with all that Alyvix 4 kept: whether
+with the text subs decided by `alyvix.ocr`, and compared with all that Alyvix 3 kept: whether
 the object appeared, every place of the main of each group, the place of each sub by its
 `index_in_group`, for a text sub the text it read, the extracted text and `check`, and the
 records `text` and `extract` of an object that appeared.
 
 The definitions are turned into the searches of `alyvix.cv` here, as the Rust golden test of
-`alyvix-vision` does it: Alyvix 4 cuts a template out of the screenshot its object was drawn
+`alyvix-vision` does it: Alyvix 3 cuts a template out of the screenshot its object was drawn
 on, at the place of the selection.
 """
 
@@ -46,7 +46,7 @@ FROZEN_NOW = datetime(2026, 12, 8, 12, 0, 0)
 
 @dataclass(frozen=True)
 class _Definition:
-    """A group of a definition as the comparison needs it: its number in Alyvix 4 (empty
+    """A group of a definition as the comparison needs it: its number in Alyvix 3 (empty
     groups count too) and each sub with its `index_in_group` (the drawn subs, from 1)."""
 
     number: int
@@ -84,7 +84,7 @@ def _search(detection: dict[str, Any], drawn: Rect, drawn_on: Screenshot) -> Sea
 
 
 def _rule(features: dict[str, Any]) -> TextRule:
-    """The text sub of Alyvix 4 as `EngineManager.worker` decides it, with `alyvix.ocr`."""
+    """The text sub of Alyvix 3 as `EngineManager.worker` decides it, with `alyvix.ocr`."""
     if features["type"] == "map":
         # A map other than None needs the maps of the test case: no corpus has one yet.
         assert features["map"] == "None", "the corpus has a map: convert it here"
@@ -181,7 +181,7 @@ def _compare_reading(
     found = (reading.scraped_text, reading.extract_text, reading.check)
     wanted = (kept["scraped_text"], kept["extract_text"], kept["check"])
     if found != wanted:
-        counts.differences.append(f"{where}: read {found}, Alyvix 4 kept {wanted}")
+        counts.differences.append(f"{where}: read {found}, Alyvix 3 kept {wanted}")
 
 
 def _check(corpus: Path) -> _Counts:
@@ -212,7 +212,7 @@ def _check(corpus: Path) -> _Counts:
             wanted_places = [_place(match["main"]) for match in wanted]
             if places != wanted_places:
                 counts.differences.append(
-                    f"{where}, group {about.number}: mains {places}, Alyvix 4 {wanted_places}"
+                    f"{where}, group {about.number}: mains {places}, Alyvix 3 {wanted_places}"
                 )
                 continue
             for main, match in zip(mains, wanted, strict=True):
@@ -224,7 +224,7 @@ def _check(corpus: Path) -> _Counts:
                     at = f"{where}, group {about.number}, sub {index_in_group} of {main.place}"
                     counts.subs += 1
                     if place != wanted_place:
-                        counts.differences.append(f"{at}: {place}, Alyvix 4 {wanted_place}")
+                        counts.differences.append(f"{at}: {place}, Alyvix 3 {wanted_place}")
                     if kept is not None and sub["detection"]["type"] == "text":
                         _compare_reading(main.readings[index], kept, at, counts)
 
@@ -238,30 +238,30 @@ def _check(corpus: Path) -> _Counts:
         appeared = found.appeared is not None
         if appeared != result["appeared"]:
             counts.differences.append(
-                f"{where}: appeared {appeared}, Alyvix 4 {result['appeared']}"
+                f"{where}: appeared {appeared}, Alyvix 3 {result['appeared']}"
             )
         elif appeared:
             counts.records += 1
             records = _records(found, described)
             if records != (result["text"], result["extract"]):
                 counts.differences.append(
-                    f"{where}: records {records}, Alyvix 4 {(result['text'], result['extract'])}"
+                    f"{where}: records {records}, Alyvix 3 {(result['text'], result['extract'])}"
                 )
     return counts
 
 
 def _assert_same(counts: _Counts) -> None:
     assert not counts.differences, (
-        f"{len(counts.differences)} differences from Alyvix 4:\n" + "\n".join(counts.differences)
+        f"{len(counts.differences)} differences from Alyvix 3:\n" + "\n".join(counts.differences)
     )
 
 
-def test_the_public_corpus_is_found_and_read_as_alyvix_4_does() -> None:
+def test_the_public_corpus_is_found_and_read_as_alyvix_3_does() -> None:
     counts = _check(PUBLIC_CORPUS)
 
     _assert_same(counts)
     # 68 definitions on 6 screenshots: the mains of 71 groups and the places around them of
-    # 107 subs, 47 of them text subs that Alyvix 4 kept a reading of.
+    # 107 subs, 47 of them text subs that Alyvix 3 kept a reading of.
     assert counts.mains >= 426, counts
     assert counts.subs >= 107, counts
     assert counts.readings >= 47, counts
@@ -272,7 +272,7 @@ def test_the_public_corpus_is_found_and_read_as_alyvix_4_does() -> None:
     assert counts.records >= 132, counts
 
 
-def test_the_local_corpus_is_found_and_read_as_alyvix_4_does() -> None:
+def test_the_local_corpus_is_found_and_read_as_alyvix_3_does() -> None:
     folder = os.environ.get("ALYVIX_GOLDEN_LOCAL_CORPUS")
     if not folder:
         pytest.skip("ALYVIX_GOLDEN_LOCAL_CORPUS is not set: the local corpus is not compared")

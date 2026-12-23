@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Port of alyvix/core/engine/image.py of Alyvix 4 (`ImageManager.set_template` and
+// Port of alyvix/core/engine/image.py of Alyvix 3 (`ImageManager.set_template` and
 // `ImageManager.find`), and of the gray conversion of `EngineManager.worker`. The calls of
 // OpenCV, their arguments and their order are the ones of that file: a change here changes
 // what users find.
@@ -86,7 +86,7 @@ int ax_match_template(const ax_screen *screen, const ax_rectangle *area,
                                     const_cast<uint8_t *>(screen->bgr));
         const cv::Mat gray_screen(screen->height, screen->width, CV_8UC1,
                                   const_cast<uint8_t *>(screen->gray));
-        // Alyvix 4 also gives up when the area is exactly as large as the template.
+        // Alyvix 3 also gives up when the area is exactly as large as the template.
         if (searched.height <= wanted->height || searched.width <= wanted->width) {
             return AX_OK;
         }

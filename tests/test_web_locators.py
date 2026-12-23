@@ -64,7 +64,7 @@ def texts(session: WebSession, locator: dict[str, Any]) -> list[str]:
         ({"strategy": "role", "role": "button", "name": "Rifiuta"}, ["Rifiuta"]),
         # Without exact, the name is a part of the accessible name, in any case.
         ({"strategy": "role", "role": "button", "name": "nome*"}, ["Nome*", "Nome* esteso"]),
-        # From Alyvix 4: exact is given to the library as it is written.
+        # From Alyvix 3: exact is given to the library as it is written.
         ({"strategy": "role", "role": "button", "name": "Nome*", "exact": True}, ["Nome*"]),
         (
             {"strategy": "role", "role": "button", "name": {"pattern": "^nome\\*$", "flags": "i"}},
@@ -83,7 +83,7 @@ def texts(session: WebSession, locator: dict[str, Any]) -> list[str]:
         ({"strategy": "role", "role": "heading", "level": 2}, ["Fruits"]),
         ({"strategy": "text", "name": "Card"}, ["Card"]),
         ({"strategy": "label", "name": "Email"}, ["ada@example.com"]),
-        # From Alyvix 4: a placeholder is not exact unless the locator says so.
+        # From Alyvix 3: a placeholder is not exact unless the locator says so.
         ({"strategy": "placeholder", "name": "Search"}, ["query"]),
         ({"strategy": "placeholder", "name": "Search", "exact": True}, []),
         ({"strategy": "alt", "name": "Company logo"}, [""]),

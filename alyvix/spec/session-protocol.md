@@ -296,7 +296,7 @@ test case.
   `not_found` when the report has no such step or the step has no picture in that role, and
   `picture_too_large` for a picture of more than 33 177 600 pixels (7680 by 4320).
 - `vision.suggest` gives the boxes that a picture proposes for components, as the designer of
-  Alyvix 4 found them: images first, then rectangles, then texts. The editor shows them, and the
+  Alyvix 3 found them: images first, then rectangles, then texts. The editor shows them, and the
   user takes one in the place of drawing it.
 - `vision.test` looks once for the object of a `config` on a picture: `image_path`, or the
   current page when it is missing. `definition_path` is the picture the components were drawn

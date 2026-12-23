@@ -3,7 +3,7 @@
 
 //! The search of an object: groups of a main component and its sub components.
 //!
-//! Port of `EngineManager.worker` (Alyvix 4, `alyvix/core/engine/__init__.py`) for one
+//! Port of `EngineManager.worker` (Alyvix 3, `alyvix/core/engine/__init__.py`) for one
 //! screenshot, with any number of groups and of subs. For every group, every place of its
 //! main is taken; around each place every sub is searched in its region and its first result
 //! is kept. A group is found when one of its mains has all its subs, and the object has
@@ -39,7 +39,7 @@ impl Region {
     }
 
     /// The `Roi` handling at the top of `ImageManager.find`, `RectangleManager.find` and
-    /// `TextManager._find_sub` (Alyvix 4): the moved region, without limit on the sides that
+    /// `TextManager._find_sub` (Alyvix 3): the moved region, without limit on the sides that
     /// say so, cut to the screenshot. None when no pixel is left.
     fn cut(&self, moved: Rectangle, screen: &Screenshot) -> Option<Rectangle> {
         let (width, height) = (i64::from(screen.width), i64::from(screen.height));
@@ -64,7 +64,7 @@ impl Region {
     }
 }
 
-/// What a main component looks for. A text is never a main, as in Alyvix 4.
+/// What a main component looks for. A text is never a main, as in Alyvix 3.
 pub enum MainComponent {
     Image(ImageSearch),
     Rectangle(RectangleSearch),
@@ -122,7 +122,7 @@ impl MainFound {
 }
 
 /// What [`find_object`] found: for each group, every place of its main with its subs, in
-/// the order of the search (`_components_found` of Alyvix 4); and for each group the best
+/// the order of the search (`_components_found` of Alyvix 3); and for each group the best
 /// score of each component, the main first and then its subs: the highest of all the
 /// searches of that image component (a sub is searched around every place of the main), None
 /// for a rectangle, a text, and an image that was never searched or had no score.
@@ -134,7 +134,7 @@ pub struct ObjectFound {
 
 impl ObjectFound {
     /// When every group is found, the first main of each group that has all its subs, the one
-    /// Alyvix 4 acts on; otherwise None. An object without groups never appears.
+    /// Alyvix 3 acts on; otherwise None. An object without groups never appears.
     pub fn appeared(&self) -> Option<Vec<&MainFound>> {
         if self.groups.is_empty() {
             return None;
@@ -151,7 +151,7 @@ impl ObjectFound {
 ///
 /// A text sub is read with the engine of this thread for its language (opened by the first
 /// reading of the thread), and `read_text` gets the words: it answers with the place of the
-/// sub, or None when the sub is not found. Alyvix 4 decides this with Python patterns, and
+/// sub, or None when the sub is not found. Alyvix 3 decides this with Python patterns, and
 /// counts a plain reading as found even without words, at the place `(0, 0, 0, 0)`. An error
 /// of `read_text` stops the search and is given back as it is.
 pub fn find_object<E: From<Error>>(

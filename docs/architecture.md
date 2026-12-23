@@ -23,7 +23,7 @@ flowchart TB
         REPORT["alyvix.report: write and read report files"]
         WEB["alyvix.web: browser session, actions, locators, browser binaries, functions for code"]
         CV["alyvix.cv: searches on page pictures, objects, coordinates, functions for code"]
-        OCR["alyvix.ocr: the text logic of Alyvix 4, language data"]
+        OCR["alyvix.ocr: the text logic of Alyvix 3, language data"]
         NATIVE["alyvix._native: extension module"]
     end
     subgraph rust ["Cargo workspace: native/"]
@@ -74,7 +74,7 @@ encoding, vision and text reading) is Rust, reached through the single extension
 Python dependency because the server uses them too. `alyvix-vision` is the safe interface over the
 kernels of `alyvix-vision-sys`, and the bindings of `alyvix-py` (`vision.rs`) give it to Python;
 [docs/native-build.md](native-build.md) says how they are built. What a text means
-(patterns, numbers, dates, maps) stays Python, in `alyvix.ocr`, as it is in Alyvix 4.*
+(patterns, numbers, dates, maps) stays Python, in `alyvix.ocr`, as it is in Alyvix 3.*
 
 ## Test case files
 

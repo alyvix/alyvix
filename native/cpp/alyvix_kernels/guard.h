@@ -40,7 +40,7 @@ template <typename Body> int guarded(ax_error *error, Body &&body) noexcept {
     }
 }
 
-// Alyvix 4 drops a result that is close to an earlier one. `overlapping_factor` of its
+// Alyvix 3 drops a result that is close to an earlier one. `overlapping_factor` of its
 // managers is 20 pixels at a scaling of 100 %.
 constexpr double OVERLAPPING_FACTOR = 20.0;
 

@@ -1,6 +1,6 @@
 {
  "written_by": {
-  "engine": "Alyvix 4, EngineManager.worker",
+  "engine": "Alyvix 3, EngineManager.worker",
   "opencv": "4.13.0",
   "tesseract": "tesseract 5.5.2"
  },

@@ -197,7 +197,7 @@ fn only_the_search_area_is_read_and_places_are_those_of_the_whole_picture() {
 }
 
 #[test]
-fn an_area_as_large_as_the_template_finds_nothing_as_in_alyvix_4() {
+fn an_area_as_large_as_the_template_finds_nothing_as_in_alyvix_3() {
     let (left, top) = PLACES[0];
     let exact = AxRectangle {
         x: left as c_int,
@@ -343,7 +343,7 @@ fn a_rectangle_search_without_a_screenshot_or_with_an_empty_area_is_refused() {
     );
 }
 
-/// The values every caller of Alyvix 4 gives to `ContouringManager`.
+/// The values every caller of Alyvix 3 gives to `ContouringManager`.
 const CONTOUR_PARAMETERS: AxContourParameters = AxContourParameters {
     canny_threshold1: 50.0,
     canny_threshold2: 75.0,

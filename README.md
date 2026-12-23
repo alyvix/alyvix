@@ -6,7 +6,7 @@ control, custom Python code). This repository holds the runtime that executes te
 native code, and the specification of the file formats.
 
 The Python distribution is called `alyvix-alpha` and is imported as `alyvix`. It is a new product
-line: it does not replace Alyvix 4 and must be installed in its own environment.
+line: it does not replace Alyvix 3 and must be installed in its own environment.
 
 > **Status:** early development. No version of this product line has been released yet.
 
@@ -28,7 +28,7 @@ flowchart TB
         REPORT["report: report files"]
         WEB["web: the browser"]
         CV["cv: searches on page pictures"]
-        OCR["ocr: the text logic of Alyvix 4"]
+        OCR["ocr: the text logic of Alyvix 3"]
         SPEC["spec: descriptors and schemas"]
         NATIVE["_native: extension module"]
     end
@@ -239,9 +239,9 @@ alyvix/                    Python package
                            editor; protocol.py, server.py: the protocol of a host program
   cv/                      search.py: searches, objects, text rules on page pictures; page.py:
                            watch the page; errors.py; facade.py: alyvix.cv for the code
-  ocr/                     the text logic of Alyvix 4 (patterns, numbers, dates, maps);
+  ocr/                     the text logic of Alyvix 3 (patterns, numbers, dates, maps);
                            tessdata/: the language data of Tesseract for English, German,
-                           French and Italian, the files of Alyvix 4
+                           French and Italian, the files of Alyvix 3
   spec/                    the file formats, see alyvix/spec/README.md; inside the package
                            because the descriptors and the schemas are needed at run time
     __init__.py            descriptors, schemas, validator_for: reading them
@@ -272,8 +272,8 @@ tests/                     Python tests
   installation/            the installation test: run.py, make_case.py, and the test case it
                            runs (testcase.json, logo.png, page.html)
 tools/golden/              the golden corpus of the vision: pages, screenshots, definitions and
-                           the answers of Alyvix 4, with the tools that write them;
-                           text_cases.json: answers of the text logic of Alyvix 4
+                           the answers of Alyvix 3, with the tools that write them;
+                           text_cases.json: answers of the text logic of Alyvix 3
 .github/workflows/ci.yml   checks on Windows, Linux and macOS
 .github/workflows/test-repeat.yml  the Python tests five times on each system, for a push to
                            a branch repeat/...: finds a test that fails only sometimes

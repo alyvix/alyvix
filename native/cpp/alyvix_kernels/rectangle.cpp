@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Port of alyvix/core/engine/rectangle.py of Alyvix 4 (`RectangleManager.find`). The calls of
+// Port of alyvix/core/engine/rectangle.py of Alyvix 3 (`RectangleManager.find`). The calls of
 // OpenCV, their arguments and their order are the ones of that file: a change here changes
 // what users find.
 

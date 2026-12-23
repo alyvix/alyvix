@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """The web nodes that work on pages, each in a small test case that runs in one headless
-browser against the server of `conftest.py`. The cases taken from the tests of Alyvix 4 say
+browser against the server of `conftest.py`. The cases taken from the tests of Alyvix 3 say
 so. The nodes that start, set or close the browser are in `test_web_nodes_browser.py`."""
 
 import logging
@@ -224,7 +224,7 @@ def test_expect_url_ignores_the_hash_and_a_final_slash(browser: WebSession, site
 
 
 def test_expect_url_on_the_current_page_does_not_wait(browser: WebSession, site: str) -> None:
-    # From Alyvix 4: the URL the page is already at.
+    # From Alyvix 3: the URL the page is already at.
     browser.page.goto(site + "/")
     started = time.monotonic()
     actions.expect_url(browser, browser.page.url, timeout_ms=5000)
@@ -283,7 +283,7 @@ def test_the_pointer_nodes_use_button_modifiers_and_position(
 def test_hovering_an_overlay_larger_than_the_viewport_does_not_time_out(
     browser: WebSession, site: str
 ) -> None:
-    # From Alyvix 4: a background overlay taller than the window, as page builders make.
+    # From Alyvix 3: a background overlay taller than the window, as page builders make.
     browser.page.set_viewport_size({"width": 400, "height": 300})
     browser.page.goto(site + "/overlay")
     started = time.monotonic()
@@ -297,7 +297,7 @@ def test_hovering_an_overlay_larger_than_the_viewport_does_not_time_out(
 def test_a_click_on_a_missing_element_stays_inside_one_timeout(
     browser: WebSession, site: str
 ) -> None:
-    # From Alyvix 4: the probes before an action do not add their own waits.
+    # From Alyvix 3: the probes before an action do not add their own waits.
     started = time.monotonic()
     done = run(
         browser,
@@ -620,7 +620,7 @@ def test_wait_and_assert_nodes_wait_until_the_page_says_so(browser: WebSession, 
         browser,
         [
             goto(site, "/assert"),
-            # From Alyvix 4: wait for a button, then assert it and its text.
+            # From Alyvix 3: wait for a button, then assert it and its text.
             step("wait", "web.wait_for", locator=start),
             step("visible", "web.assert_visible", locator=start),
             step("text", "web.assert_text", locator=start, expected="Start"),

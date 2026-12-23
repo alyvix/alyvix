@@ -50,7 +50,7 @@ int ax_get_versions(ax_versions *versions, ax_error *error);
 
 // A screenshot in the two forms the searches need, both `width` x `height` pixels, row after
 // row without padding. `bgr` has three bytes for each pixel: blue, green, red, the order of
-// Alyvix 4. `gray` has one byte for each pixel and is written by `ax_to_gray` from `bgr`.
+// Alyvix 3. `gray` has one byte for each pixel and is written by `ax_to_gray` from `bgr`.
 typedef struct ax_screen {
     const uint8_t *bgr;
     const uint8_t *gray;
@@ -84,10 +84,10 @@ typedef struct ax_match {
 } ax_match;
 
 // Writes into `gray` (`width` x `height` bytes) the gray form of `bgr` (three bytes for each
-// pixel), as Alyvix 4 makes it for every screenshot.
+// pixel), as Alyvix 3 makes it for every screenshot.
 int ax_to_gray(const uint8_t *bgr, int width, int height, uint8_t *gray, ax_error *error);
 
-// The searches below write their results in the order of Alyvix 4. They write at most
+// The searches below write their results in the order of Alyvix 3. They write at most
 // `capacity` results and always set `count` to the number they found: when `count` is larger
 // than `capacity`, the caller repeats the call with more room.
 //
@@ -95,7 +95,7 @@ int ax_to_gray(const uint8_t *bgr, int width, int height, uint8_t *gray, ax_erro
 // whole screenshot. `scaling_factor` is the scaling of the screen (1 for 100 %): results
 // closer to an earlier one than a distance that grows with it are dropped.
 
-// Port of `ImageManager.find` (Alyvix 4, alyvix/core/engine/image.py): the places where the
+// Port of `ImageManager.find` (Alyvix 3, alyvix/core/engine/image.py): the places where the
 // template matches with at least `likelihood`, and, when `match_colors` is not zero, also has
 // about the same colours. `best` gets the highest value of the comparison in the area, before
 // the likelihood and the colours are checked, also when no place reaches the likelihood; a
@@ -106,15 +106,15 @@ int ax_match_template(const ax_screen *screen, const ax_rectangle *area,
                       double scaling_factor, ax_match *matches, size_t capacity, size_t *count,
                       double *best, ax_error *error);
 
-// Port of `RectangleManager.find` (Alyvix 4, alyvix/core/engine/rectangle.py): the closed
+// Port of `RectangleManager.find` (Alyvix 3, alyvix/core/engine/rectangle.py): the closed
 // outlines whose bounding rectangle has a width and a height inside the limits. It reads only
 // `bgr` of the screenshot.
 int ax_find_rectangles(const ax_screen *screen, const ax_rectangle *area, int min_width,
                        int max_width, int min_height, int max_height, double scaling_factor,
                        ax_rectangle *found, size_t capacity, size_t *count, ax_error *error);
 
-// The settings of the contouring: the arguments of `ContouringManager` of Alyvix 4, with the
-// same names. Every caller of Alyvix 4 gives the same values (the editor in
+// The settings of the contouring: the arguments of `ContouringManager` of Alyvix 3, with the
+// same names. Every caller of Alyvix 3 gives the same values (the editor in
 // alyvix/ide/server/views, the text search in alyvix/core/engine/text.py).
 typedef struct ax_contour_parameters {
     double canny_threshold1;
@@ -157,12 +157,12 @@ typedef struct ax_rectangle_list {
     size_t count;
 } ax_rectangle_list;
 
-// Port of `ContouringManager.auto_contouring` (Alyvix 4, alyvix/core/contouring.py) with its
+// Port of `ContouringManager.auto_contouring` (Alyvix 3, alyvix/core/contouring.py) with its
 // readers `getImageBoxes`, `getRectBoxes` and `getTextBoxes`: the boxes of pictures, of
 // rectangles and of text that the contouring sees in the whole screenshot, each kind in the
-// order of Alyvix 4. It reads only `bgr` of the screenshot. The screenshot is first made
+// order of Alyvix 3. It reads only `bgr` of the screenshot. The screenshot is first made
 // smaller by `scaling_factor` (1 for 100 %), and the boxes are in the pixels of that smaller
-// picture, as the readers give them to every caller of Alyvix 4.
+// picture, as the readers give them to every caller of Alyvix 3.
 int ax_auto_contour(const ax_screen *screen, double scaling_factor,
                     const ax_contour_parameters *parameters, ax_rectangle_list *image_boxes,
                     ax_rectangle_list *rect_boxes, ax_rectangle_list *text_boxes,
@@ -174,7 +174,7 @@ int ax_auto_contour(const ax_screen *screen, double scaling_factor,
 typedef struct ax_ocr ax_ocr;
 
 // A word that an engine read. Its rectangle goes from (`left`, `top`) to (`right`, `bottom`)
-// in the pixels of the area that was read, as Alyvix 4 has it before it adds the place of the
+// in the pixels of the area that was read, as Alyvix 3 has it before it adds the place of the
 // area. `confidence` goes from 0 to 100. Its text is `text_size` bytes of UTF-8, without a
 // closing zero, that start at `text_offset` in the text of all the words.
 typedef struct ax_word {
@@ -197,7 +197,7 @@ int ax_ocr_open(const uint8_t *language_data, size_t size, const char *language,
 // Closes an engine and frees what it holds. NULL is accepted.
 void ax_ocr_close(ax_ocr *ocr);
 
-// Port of the reading of `TextManager._find_sub` (Alyvix 4, alyvix/core/engine/text.py): the
+// Port of the reading of `TextManager._find_sub` (Alyvix 3, alyvix/core/engine/text.py): the
 // words of the area, in the order Tesseract gives them. The area is made two times larger
 // with cubic interpolation and read as one page; the rectangles are divided by two again.
 // It reads only `bgr` of the screenshot. An area without pixels has no words.

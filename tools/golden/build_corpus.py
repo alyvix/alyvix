@@ -7,11 +7,11 @@ It opens the pages of `pages/` in the headless browser of the development enviro
 1280 x 800 with a scaling of 100 %, and writes into the corpus folder:
 
 - `screens/`: one screenshot for each page and for each changed state of a page;
-- `definitions.json`: what to look for, in the object format of Alyvix 4, each definition with
+- `definitions.json`: what to look for, in the object format of Alyvix 3, each definition with
   the name of the screenshot it was drawn on. The boxes are the places of the page elements
   that carry a `data-g` attribute.
 
-The expected results are not written here: `alyvix4_golden.py` asks the Alyvix 4 engine.
+The expected results are not written here: `alyvix3_golden.py` asks the Alyvix 3 engine.
 
 A screenshot depends on the fonts and on the browser of the machine that takes it. The
 screenshots in the repository are the corpus: build it again only to change it, and then write
@@ -198,7 +198,7 @@ def group(main_component: dict[str, Any], *subs: dict[str, Any]) -> dict[str, An
 
 
 def groups(*filled: dict[str, Any]) -> Groups:
-    """The three groups of an Alyvix 4 object; the ones not given stay empty."""
+    """The three groups of an Alyvix 3 object; the ones not given stay empty."""
     empty: dict[str, Any] = {"main": {}, "subs": [{}, {}, {}, {}]}
     return [*filled, empty, empty, empty][:3]
 

@@ -1,6 +1,6 @@
 {
  "written_by": {
-  "engine": "Alyvix 4, ContouringManager.auto_contouring",
+  "engine": "Alyvix 3, ContouringManager.auto_contouring",
   "opencv": "4.13.0",
   "numpy": "2.5.1"
  },

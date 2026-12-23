@@ -10,7 +10,7 @@ only say when: a frame comes when the picture of the page changes, with the time
 change, so the first frame that shows the change gives its time within one frame period. A
 frame is a JPEG picture and can differ from a lossless one at sharp edges: when no frame shows
 the change, or the browser gives no frames of the size of a picture, the time is the one of
-Alyvix 4 for pictures taken one after the other, the middle between the last picture without
+Alyvix 3 for pictures taken one after the other, the middle between the last picture without
 the change and the first with it.
 """
 
@@ -197,7 +197,7 @@ def _changed_at(
     # when such a page is measured.
     seen = cache(lambda index: shows(candidates[index]))
     if not candidates or not seen(len(candidates) - 1):
-        # As Alyvix 4 for pictures taken one after the other: the middle between the last
+        # As Alyvix 3 for pictures taken one after the other: the middle between the last
         # one without the change and the first one with it.
         return (since_ms + until_ms) / 2, (until_ms - since_ms) / 2
     # The first frame that shows the change: a change stays, once it is there.

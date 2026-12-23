@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """Computer vision on pictures of the page: templates, rectangles, the text of a region and
-objects of one main with its subs, found as Alyvix 4 finds them; the mouse and the keyboard on
+objects of one main with its subs, found as Alyvix 3 finds them; the mouse and the keyboard on
 the pixels of a page picture.
 
 The functions of the code of a code node (`find_image`, `read_text`, `click_at`, ...) are the

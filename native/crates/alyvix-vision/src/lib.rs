@@ -10,10 +10,10 @@
 //! - [`OcrEngine`] reads the words of an area with Tesseract; [`read_on_this_thread`] reads
 //!   with the engine that the thread keeps for a language.
 //! - [`find_object`] looks for an object: the main component of each group, and around each
-//!   place of a main its sub components, as `EngineManager.worker` of Alyvix 4 does. What a
+//!   place of a main its sub components, as `EngineManager.worker` of Alyvix 3 does. What a
 //!   text sub means (patterns, numbers, dates) is decided by the caller.
 //!
-//! Every function gives the results of Alyvix 4; the golden corpus (`tools/golden`) checks it.
+//! Every function gives the results of Alyvix 3; the golden corpus (`tools/golden`) checks it.
 
 mod object;
 mod ocr;
@@ -102,7 +102,7 @@ impl From<AxRectangle> for Rectangle {
     }
 }
 
-/// A picture to search: blue, green, red bytes (the order of Alyvix 4), row after row, and
+/// A picture to search: blue, green, red bytes (the order of Alyvix 3), row after row, and
 /// its gray form.
 pub struct Screenshot {
     bgr: Vec<u8>,
@@ -113,7 +113,7 @@ pub struct Screenshot {
 
 impl Screenshot {
     /// Takes `width` x `height` pixels of three bytes each, and makes the gray form as
-    /// Alyvix 4 makes it for every screenshot.
+    /// Alyvix 3 makes it for every screenshot.
     pub fn new(bgr: Vec<u8>, width: usize, height: usize) -> Result<Self, Error> {
         let (Ok(kernel_width), Ok(kernel_height)) =
             (c_int::try_from(width), c_int::try_from(height))
@@ -153,7 +153,7 @@ impl Screenshot {
         })
     }
 
-    /// The pixels of `area` as a template, as Alyvix 4 cuts a component out of the
+    /// The pixels of `area` as a template, as Alyvix 3 cuts a component out of the
     /// screenshot it was drawn on.
     pub fn crop(&self, area: Rectangle) -> Result<Template, Error> {
         let inside = area.x >= 0

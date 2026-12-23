@@ -281,10 +281,10 @@ fn the_first_entry_must_be_the_stored_mimetype() {
 }
 
 #[test]
-fn an_alyvix_4_file_is_named_as_such() {
+fn an_alyvix_3_file_is_named_as_such() {
     let old = b"\xEF\xBB\xBF \r\n{\"maps\": {}, \"objects\": {}, \"script\": {}}";
-    assert_eq!(detect(old), Detected::Alyvix4);
-    assert!(matches!(read(old), Err(Error::Alyvix4File)));
+    assert_eq!(detect(old), Detected::Alyvix3);
+    assert!(matches!(read(old), Err(Error::Alyvix3File)));
 }
 
 #[test]

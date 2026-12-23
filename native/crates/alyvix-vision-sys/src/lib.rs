@@ -78,7 +78,7 @@ pub struct AxMatch {
     pub score: c_double,
 }
 
-/// The settings of the contouring: the arguments of `ContouringManager` of Alyvix 4, with
+/// The settings of the contouring: the arguments of `ContouringManager` of Alyvix 3, with
 /// the same names.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -164,7 +164,7 @@ unsafe extern "C" {
     ) -> c_int;
 
     /// The places where `wanted` matches with at least `likelihood`, in the order of
-    /// Alyvix 4. `area` is null for the whole screenshot. At most `capacity` results are
+    /// Alyvix 3. `area` is null for the whole screenshot. At most `capacity` results are
     /// written to `matches`, and `count` always gets the number that was found. `best` gets
     /// the highest value of the comparison in the area, also under `likelihood`, or NaN when
     /// there is none.
@@ -183,7 +183,7 @@ unsafe extern "C" {
     ) -> c_int;
 
     /// The closed outlines whose bounding rectangle is inside the limits, in the order of
-    /// Alyvix 4. It reads only `bgr` of the screenshot. `area` is null for the whole
+    /// Alyvix 3. It reads only `bgr` of the screenshot. `area` is null for the whole
     /// screenshot. At most `capacity` results are written to `found`, and `count` always
     /// gets the number that was found.
     pub fn ax_find_rectangles(
@@ -200,8 +200,8 @@ unsafe extern "C" {
         error: *mut AxError,
     ) -> c_int;
 
-    /// The boxes of pictures, of rectangles and of text that the contouring of Alyvix 4 sees
-    /// in the whole screenshot, each kind in the order of Alyvix 4. It reads only `bgr` of
+    /// The boxes of pictures, of rectangles and of text that the contouring of Alyvix 3 sees
+    /// in the whole screenshot, each kind in the order of Alyvix 3. It reads only `bgr` of
     /// the screenshot, made smaller by `scaling_factor` first; the boxes are in the pixels of
     /// that smaller picture.
     pub fn ax_auto_contour(
@@ -229,7 +229,7 @@ unsafe extern "C" {
     /// accepted.
     pub fn ax_ocr_close(ocr: *mut AxOcr);
 
-    /// Reads the words of an area of the screenshot (null for the whole of it) as Alyvix 4
+    /// Reads the words of an area of the screenshot (null for the whole of it) as Alyvix 3
     /// does. It reads only `bgr` of the screenshot. The words stay in the engine;
     /// `word_count` gets their number and `text_size` the bytes of all their texts. An
     /// engine must not be used by two threads at the same time.

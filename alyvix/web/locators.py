@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """From the locator of a test case (`common.schema.json#/$defs/locator`) to a locator of the
-browser library. The rules are the ones of Alyvix 4, with one field name per meaning: `name`
+browser library. The rules are the ones of Alyvix 3, with one field name per meaning: `name`
 for the role and text strategies, `value` for `css`, `xpath`, `frame` and `test_id`.
 
 `candidates` are for the editor: a run uses the locator itself.
@@ -87,7 +87,7 @@ def _base(scope: Scope, strategy: str, locator: Mapping[str, Any]) -> Locator:
             for key in ("name", "description"):
                 if key in locator:
                     options[key] = _text(locator[key])
-            # The library refuses `exact` next to a regular expression, as Alyvix 4 knew.
+            # The library refuses `exact` next to a regular expression, as Alyvix 3 knew.
             if exact and not any(
                 isinstance(options.get(key), re.Pattern) for key in ("name", "description")
             ):

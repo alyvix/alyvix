@@ -83,7 +83,7 @@ impl OcrEngine {
         Ok(Self { engine })
     }
 
-    /// Port of the reading of `TextManager._find_sub` (Alyvix 4): the words of `area` (the
+    /// Port of the reading of `TextManager._find_sub` (Alyvix 3): the words of `area` (the
     /// whole screenshot without one), in the order Tesseract gives them.
     pub fn read(
         &mut self,

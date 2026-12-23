@@ -12,7 +12,7 @@ from one of them and do not open archives themselves.
 
 | First bytes of the file | What it is |
 | --- | --- |
-| `{`, after optional white space or a UTF-8 byte order mark | A test case of Alyvix 4 (one JSON document). It is refused with a message that names it |
+| `{`, after optional white space or a UTF-8 byte order mark | A test case of Alyvix 3 (one JSON document). It is refused with a message that names it |
 | `PK\x03\x04`, then a first entry `mimetype` that is not compressed | An Alyvix archive. The content of the entry says which kind |
 | Anything else | Not an Alyvix file |
 

@@ -4,7 +4,7 @@
 """The searches on one picture: a template, rectangles, the text of a region, and an object of
 one main and its subs.
 
-The native module finds the places, as Alyvix 4 finds them; `alyvix.ocr` decides what the
+The native module finds the places, as Alyvix 3 finds them; `alyvix.ocr` decides what the
 words of a text mean. A rectangle is `(x, y, width, height)` in the pixels of the picture.
 """
 
@@ -83,7 +83,7 @@ class MainFound:
 
 @dataclass(frozen=True)
 class ObjectFound:
-    """Every place of the main of each group, in the order of Alyvix 4. When the object
+    """Every place of the main of each group, in the order of Alyvix 3. When the object
     appeared, `appeared` has the main of each group it appeared with: the first one that has
     all its subs. `scores` has, for each group, the best score of its main and of each sub:
     the highest over every place where an image component was searched, also under its
@@ -137,7 +137,7 @@ def template(image: bytes) -> Template:
 
 def cut(region: Rect, width: int, height: int) -> Rect | None:
     """The part of `region` inside a picture of this size, as `TextManager._find_sub` of
-    Alyvix 4 cuts it; None when nothing of it is inside."""
+    Alyvix 3 cuts it; None when nothing of it is inside."""
     x, y, region_width, region_height = region
     x1, x2 = min(max(x, 0), width), min(max(x + region_width, 0), width)
     y1, y2 = min(max(y, 0), height), min(max(y + region_height, 0), height)
@@ -167,7 +167,7 @@ def find_image(
     region: Rect | None = None,
     scaling_factor: float = 1.0,
 ) -> tuple[list[tuple[Rect, float]], float | None]:
-    """The places where the template matches, with their scores, in the order of Alyvix 4;
+    """The places where the template matches, with their scores, in the order of Alyvix 3;
     and the best score of the region, also under the threshold (None: nothing to compare)."""
     inside, area = _area(screen, region)
     if not inside:
@@ -182,7 +182,7 @@ def find_rectangles(
     region: Rect | None = None,
     scaling_factor: float = 1.0,
 ) -> list[Rect]:
-    """The rectangles of the size range, in the order of Alyvix 4."""
+    """The rectangles of the size range, in the order of Alyvix 3."""
     inside, area = _area(screen, region)
     if not inside:
         return []
@@ -190,7 +190,7 @@ def find_rectangles(
 
 
 def proposals(screen: Screenshot, scaling_factor: float = 1.0) -> list[Rect]:
-    """The boxes that Alyvix 4 proposes on a picture for the components of an object, as its
+    """The boxes that Alyvix 3 proposes on a picture for the components of an object, as its
     designer lists them: the images, then the rectangles, then the texts."""
     images, rectangles, texts = _native(lambda: auto_contour(screen, scaling_factor))
     return [*images, *rectangles, *texts]
@@ -229,10 +229,10 @@ def text_rule(mode: str, pattern: str | None = None, extract: str | None = None)
     """The rule of the text settings of a vision node.
 
     - `read`: the text and the rectangle around its words; always found.
-    - `check`: the first word where `pattern` matches, as Alyvix 4 finds a regular
+    - `check`: the first word where `pattern` matches, as Alyvix 3 finds a regular
       expression; the extracted text is what the pattern matched.
     - `extract`: the rectangle around the words, found when the value is there: the first
-      whole number, the date (`YYYYmmddHHMMSS`, as the date logics of Alyvix 4 read it, a date
+      whole number, the date (`YYYYmmddHHMMSS`, as the date logics of Alyvix 3 read it, a date
       alone at midnight, a time alone today), the time (`HHMMSS`); `pattern_group` is found
       as `check` and gives the first group of the pattern (all it matched, without a group).
     """
@@ -280,7 +280,7 @@ def _date(text: str) -> str | None:
     try:
         found = ocr.date_of(text)
     except ValueError:
-        # Alyvix 4 stops on a date that does not exist; here it is a text without a date.
+        # Alyvix 3 stops on a date that does not exist; here it is a text without a date.
         return None
     return None if found is None else found.strftime(_DATE_FORMAT)
 
@@ -297,10 +297,10 @@ def _time(text: str) -> str | None:
 def find_object(
     screen: Screenshot, groups: Sequence[Group], scaling_factor: float = 1.0
 ) -> ObjectFound:
-    """Look for an object as `EngineManager.worker` of Alyvix 4 does on one screenshot: every
+    """Look for an object as `EngineManager.worker` of Alyvix 3 does on one screenshot: every
     place of the main of each group on the whole picture; around each, every sub in its
     region with its first result. `scaling_factor` is the scale of the screen the object was
-    drawn on (for a page, its device scale factor): Alyvix 4 uses it for the distance at which
+    drawn on (for a page, its device scale factor): Alyvix 3 uses it for the distance at which
     two places of a template are the same."""
     readings: dict[tuple[int, int], list[Reading]] = {}
 

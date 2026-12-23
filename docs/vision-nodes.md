@@ -49,7 +49,7 @@ whose template is not in the archive. A `save` of a session cuts the template of
 component from the definition screenshot of its node (`pictures.cut_templates`), so an editor
 sends boxes and no pictures. The meaning of a text (`read`, `check` against a pattern,
 `extract` of a number, a date, a time or the first group of a pattern) is the Python code of
-Alyvix 4, moved to `alyvix.ocr` with its oddities and a comment on each. No message for the user
+Alyvix 3, moved to `alyvix.ocr` with its oddities and a comment on each. No message for the user
 names OpenCV, Tesseract or the native code: a failure of the kernels is a `vision_failed` with a
 plain message, and its details go to the technical log.*
 
@@ -58,7 +58,7 @@ plain message, and its details go to the technical log.*
   Every rectangle and point of a vision node is in the pixels of the picture. The mouse of the
   browser works in CSS pixels, so `vision.click_at`, `move_to` and `drag` divide a point by the
   device scale factor before they move the mouse. The searches get the same factor as their
-  scaling factor, which widens the distance under which Alyvix 4 drops a result near an earlier
+  scaling factor, which widens the distance under which Alyvix 3 drops a result near an earlier
   one.
 - **vision.object.** The `components` of its config are the main (an image or a rectangle,
   never a text) and its subs, each with a `region` around the main. The rectangles of the
@@ -134,7 +134,7 @@ and the first with it.*
   colours (`colors`): a template with a score at or over its threshold is still not found
   when its colours are different. A rectangle, a text and `vision.read_text` have no score: they are
   found or not, without a degree.
-- **Without a usable frame** the time is the one of Alyvix 4 for pictures taken one after
+- **Without a usable frame** the time is the one of Alyvix 3 for pictures taken one after
   the other: the middle between the last picture without the change and the first with it,
   more or less half of the time between them. This happens when no frame shows the change
   (a frame is a JPEG picture and differs from a lossless one at sharp edges), when the device

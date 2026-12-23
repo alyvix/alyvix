@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The text of a vision search, decided as Alyvix 4 decides it.
+"""The text of a vision search, decided as Alyvix 3 decides it.
 
 The native engine reads the words of an area; what they mean is decided here, with Python
-`re` as in Alyvix 4. The functions are moved from `TextManager` of Alyvix 4
+`re` as in Alyvix 3. The functions are moved from `TextManager` of Alyvix 3
 (`alyvix/core/engine/text.py`): the same patterns, in the same order, on the same words.
-Where Alyvix 4 does something odd, the code keeps it and a comment names the function of
-Alyvix 4 it comes from: users expect a text to be found as Alyvix 4 finds it.
+Where Alyvix 3 does something odd, the code keeps it and a comment names the function of
+Alyvix 3 it comes from: users expect a text to be found as Alyvix 3 finds it.
 
 Not moved: the encrypted texts and the arguments inside a pattern
 (`ArgsManager.get_string`). A pattern is used as it is written.
@@ -55,7 +55,7 @@ type Clock = Callable[[], datetime.datetime]
 
 DEFAULT_LANGUAGE: Final = "eng"
 # The languages the package has data for, by their Tesseract names: English, German, French
-# and Italian, the ones of Alyvix 4.
+# and Italian, the ones of Alyvix 3.
 LANGUAGES: Final = ("eng", "deu", "fra", "ita")
 # The text settings of the vision nodes: what a text component does with its words, and the
 # value that the mode `extract` takes.
@@ -67,7 +67,7 @@ _FLAGS: Final = re.DOTALL | re.IGNORECASE
 _NOWHERE: Final[Rect] = (0, 0, 0, 0)
 
 # The months of `TextManager.__init__`, in its order: English and Italian, full and short.
-# Alyvix 4 writes "(7|f|t)eb.", "(m|n|nn)ar." and "apr." twice with the same number; a dict
+# Alyvix 3 writes "(7|f|t)eb.", "(m|n|nn)ar." and "apr." twice with the same number; a dict
 # keeps the first place of a key, so leaving the second ones out changes nothing.
 _MONTHS: Final = {
     "ja(m|n|nn)uar(y|v)": "1",
@@ -120,7 +120,7 @@ _MONTHS: Final = {
 
 @dataclass(frozen=True)
 class Reading:
-    """What Alyvix 4 gives for a text component (its `Result`): the place, the text that was
+    """What Alyvix 3 gives for a text component (its `Result`): the place, the text that was
     read, the extracted text, and whether a logic or a map accepted the text."""
 
     place: Rect
@@ -170,7 +170,7 @@ def find(pattern: str, area: Rect | None, words: Sequence[Word]) -> Reading:
 
     Raises `re.error` for a pattern that is not valid."""
     if area is None:
-        # Alyvix 4 cannot enlarge an empty area and gives an empty reading.
+        # Alyvix 3 cannot enlarge an empty area and gives an empty reading.
         return Reading(_NOWHERE, "")
     offset_x, offset_y = area[0], area[1]
     found: list[tuple[Rect, str]] = []
@@ -197,7 +197,7 @@ def find(pattern: str, area: Rect | None, words: Sequence[Word]) -> Reading:
                 width, height = box.right - box.left, box.bottom - box.top
                 found.append(((left, top, width, height), result.group(0)))
                 break
-    # Alyvix 4 goes on after the first match, but keeps only the first one.
+    # Alyvix 3 goes on after the first match, but keeps only the first one.
     if found:
         return Reading(found[0][0], text.strip(), found[0][1])
     return Reading(_NOWHERE, text.strip())
@@ -207,7 +207,7 @@ def read(region: Rect, area: Rect | None, words: Sequence[Word]) -> Reading:
     """`TextManager._find_sub` without a pattern: the text of the words and the rectangle
     around them, not yet accepted by anything."""
     if area is None:
-        # Alyvix 4 cannot enlarge an empty area and gives an empty reading.
+        # Alyvix 3 cannot enlarge an empty area and gives an empty reading.
         return Reading(_NOWHERE, "")
     text = scraped_text(words)
     if not words:
@@ -231,7 +231,7 @@ def read(region: Rect, area: Rect | None, words: Sequence[Word]) -> Reading:
         y1 = min(y1, word.top)
         x2 = max(x2, word.right)
         y2 = max(y2, word.bottom)
-    # When every word is left out, Alyvix 4 gives this odd place with a negative size.
+    # When every word is left out, Alyvix 3 gives this odd place with a negative size.
     return Reading((area[0] + x1, area[1] + y1, x2 - x1, y2 - y1), text)
 
 
@@ -250,7 +250,7 @@ def scrape(
     logics.
 
     Raises `re.error` when a map key or the text makes a pattern that is not valid,
-    `ValueError` for a date that does not exist and for a logic that is not known: Alyvix 4
+    `ValueError` for a date that does not exist and for a logic that is not known: Alyvix 3
     stops on them too."""
     reading = read(region, area, words)
     text = reading.scraped_text
@@ -318,7 +318,7 @@ def scrape(
         ):
             return replace(reading, extract_text=number, check=True)
         return reading
-    # Alyvix 4 stops on a logic it does not know.
+    # Alyvix 3 stops on a logic it does not know.
     raise ValueError(f"unknown logic: {logic}")
 
 
@@ -334,7 +334,7 @@ def date_of(text: str, now: Clock = datetime.datetime.now) -> datetime.datetime 
     the text in lower case with single spaces; a date without a time is at midnight, a time
     without a date is today (the microseconds of now stay). None: neither was found.
 
-    Raises `ValueError` for a date or a time that does not exist, as Alyvix 4 does."""
+    Raises `ValueError` for a date or a time that does not exist, as Alyvix 3 does."""
     one_space = re.sub(r"\s+", " ", text.lower()).strip()
     date = get_date_str(one_space)
     hour = get_hour_str(one_space)
@@ -401,7 +401,7 @@ def build_regexp(string: str) -> str:
         elif char in ["s", "5"]:
             regexp += "[s5]"
         elif char in ["z", "2", "k"]:
-            # Alyvix 4 also accepts l and 1 here, though it does not map them to this class.
+            # Alyvix 3 also accepts l and 1 here, though it does not map them to this class.
             regexp += "[z2l1k]"
         else:
             regexp += char
@@ -450,7 +450,7 @@ def get_hour_str(hour_str: str) -> tuple[str, str]:
     if hour is not None:
         return (_char_to_number(hour.group(0).replace(" ", "")), "%I:%M:%S%p")
 
-    # Alyvix 4 takes a dot before the seconds here, but its format wants a colon.
+    # Alyvix 3 takes a dot before the seconds here, but its format wants a colon.
     hour = re.search(
         "(" + reg_number + "{2}:" + reg_number + "{2}\\." + reg_number + "{2}.*(pm|am))",
         hour_str,
@@ -470,7 +470,7 @@ def get_hour_str(hour_str: str) -> tuple[str, str]:
     if hour is not None:
         return (_char_to_number(hour.group(0)), "%H:%M")
 
-    # Never reached in Alyvix 4: the pattern above already takes its first five characters.
+    # Never reached in Alyvix 3: the pattern above already takes its first five characters.
     hour = re.search(
         "(" + reg_number + "{2}:" + reg_number + "{2}." + reg_number + "{2})", hour_str
     )
@@ -485,7 +485,7 @@ def get_hour_str(hour_str: str) -> tuple[str, str]:
 
 
 def _month_number(month: str) -> str:
-    """The number of the first month of the table whose pattern is found in `month`. Alyvix 4
+    """The number of the first month of the table whose pattern is found in `month`. Alyvix 3
     calls this only for a text that the month pattern took, so one is always found."""
     for month_reg, number in _MONTHS.items():
         if re.search(month_reg, month) is not None:

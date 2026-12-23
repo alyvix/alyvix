@@ -1,17 +1,17 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Ask the contouring of Alyvix 4 which boxes it sees, and write that down.
+"""Ask the contouring of Alyvix 3 which boxes it sees, and write that down.
 
 For every screenshot of a corpus and every parameter set, the tool runs
-`ContouringManager.auto_contouring` of Alyvix 4 and stores what its three readers give
+`ContouringManager.auto_contouring` of Alyvix 3 and stores what its three readers give
 (`getImageBoxes`, `getRectBoxes`, `getTextBoxes`) in `expected_contours.json`, in their order.
 Nothing of the result is computed here.
 
-The tool must run with a Python that has the dependencies of Alyvix 4 (OpenCV, NumPy). Alyvix 4
+The tool must run with a Python that has the dependencies of Alyvix 3 (OpenCV, NumPy). Alyvix 3
 is used from its source folder, which is only read: no bytecode is written.
 
-Usage: python -B tools/golden/alyvix4_contours.py <Alyvix 4 source folder> tools/golden/corpus
+Usage: python -B tools/golden/alyvix3_contours.py <Alyvix 3 source folder> tools/golden/corpus
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from typing import Any
 
 sys.dont_write_bytecode = True
 
-# The arguments of `ContouringManager` in Alyvix 4. The editor (alyvix/ide/server/views) and the
+# The arguments of `ContouringManager` in Alyvix 3. The editor (alyvix/ide/server/views) and the
 # text search (`TextManager._find_main`, alyvix/core/engine/text.py) give the same values.
 PARAMETERS: dict[str, float | int] = {
     "canny_threshold1": 250 * 0.2,
@@ -63,8 +63,8 @@ def boxes(found: list[Any]) -> list[list[int]]:
     return [[int(value) for value in box] for box in found]
 
 
-def run(alyvix4: Path, corpus: Path) -> None:
-    sys.path.insert(0, str(alyvix4))
+def run(alyvix3: Path, corpus: Path) -> None:
+    sys.path.insert(0, str(alyvix3))
     import cv2
     import numpy
     from alyvix.core.contouring import ContouringManager
@@ -85,7 +85,7 @@ def run(alyvix4: Path, corpus: Path) -> None:
         for name, parameter_set in parameter_sets.items():
             manager = ContouringManager(**parameter_set["parameters"])
             manager.auto_contouring(picture, parameter_set["scaling_factor"])
-            # The callers of Alyvix 4 call the readers without a scaling factor.
+            # The callers of Alyvix 3 call the readers without a scaling factor.
             results.append(
                 {
                     "screen": path.name,
@@ -98,7 +98,7 @@ def run(alyvix4: Path, corpus: Path) -> None:
 
     expected = {
         "written_by": {
-            "engine": "Alyvix 4, ContouringManager.auto_contouring",
+            "engine": "Alyvix 3, ContouringManager.auto_contouring",
             "opencv": cv2.__version__,
             "numpy": numpy.__version__,
         },
@@ -115,5 +115,5 @@ def run(alyvix4: Path, corpus: Path) -> None:
 
 
 if __name__ == "__main__":
-    # Alyvix 4 changes the working folder when it is imported.
+    # Alyvix 3 changes the working folder when it is imported.
     run(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())

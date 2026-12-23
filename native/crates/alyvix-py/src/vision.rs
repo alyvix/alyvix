@@ -63,7 +63,7 @@ pub struct Screenshot {
 
 #[pymethods]
 impl Screenshot {
-    /// The red, green, blue pixels of `picture` become the blue, green, red bytes that Alyvix 4
+    /// The red, green, blue pixels of `picture` become the blue, green, red bytes that Alyvix 3
     /// searches, and the gray form is made.
     #[new]
     fn new(py: Python<'_>, picture: &Bound<'_, Picture>) -> PyResult<Self> {
@@ -155,7 +155,7 @@ impl ImageSearch {
     }
 
     /// The places in `area` (the whole screenshot without one) with their scores, in the
-    /// order of Alyvix 4, and the best score of the area, also under `likelihood` (None when
+    /// order of Alyvix 3, and the best score of the area, also under `likelihood` (None when
     /// the area has none).
     fn find(
         &self,
@@ -194,7 +194,7 @@ impl RectangleSearch {
         })
     }
 
-    /// The rectangles in `area` (the whole screenshot without one), in the order of Alyvix 4.
+    /// The rectangles in `area` (the whole screenshot without one), in the order of Alyvix 3.
     fn find(
         &self,
         py: Python<'_>,
@@ -287,7 +287,7 @@ pub fn read_words(
         .map_err(|error| vision_error(py, &error))
 }
 
-/// The boxes of pictures, of rectangles and of text that the contouring of Alyvix 4 sees, in
+/// The boxes of pictures, of rectangles and of text that the contouring of Alyvix 3 sees, in
 /// the pixels of the screenshot made smaller by `scaling_factor`.
 #[pyfunction]
 pub fn auto_contour(
@@ -363,7 +363,7 @@ fn decide(read_text: &Py<PyAny>, reading: &TextReading<'_>) -> Result<Option<Rec
     .map_err(Stopped::Python)
 }
 
-/// Looks for an object, as `EngineManager.worker` of Alyvix 4 does for one screenshot.
+/// Looks for an object, as `EngineManager.worker` of Alyvix 3 does for one screenshot.
 /// `groups` are `(main, [(region, sub), ...])`; a main is an `ImageSearch` or a
 /// `RectangleSearch`, a sub one of those or a `Language` (a text). For every reading of a text
 /// sub, `read_text(group, sub, region, area, words)` answers with the place of the sub, or

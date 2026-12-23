@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The text logic of `alyvix.ocr` against the answers of Alyvix 4 for a table of words
-(`tools/golden/text_cases.json`, written by `tools/golden/alyvix4_text.py`): the tolerant
+"""The text logic of `alyvix.ocr` against the answers of Alyvix 3 for a table of words
+(`tools/golden/text_cases.json`, written by `tools/golden/alyvix3_text.py`): the tolerant
 patterns of the maps, the dates and times, the maps, the numbers, the patterns, and the
 rectangle around the words. The date logics run on the clock that the tool froze in Alyvix
-4: here it is given to `alyvix.ocr` as `now`."""
+3: here it is given to `alyvix.ocr` as `now`."""
 
 import json
 import re
@@ -65,7 +65,7 @@ def _answer(case: dict[str, Any], screen: tuple[int, int], now: datetime) -> dic
     }
 
 
-def test_the_readings_are_decided_as_alyvix_4_decides_them() -> None:
+def test_the_readings_are_decided_as_alyvix_3_decides_them() -> None:
     cases = _cases()
     now = datetime.fromisoformat(cases["now"])
     screen = (cases["screen"][0], cases["screen"][1])
@@ -77,13 +77,13 @@ def test_the_readings_are_decided_as_alyvix_4_decides_them() -> None:
             differences.append(f"{case}: {found}")
 
     assert not differences, "\n".join(differences)
-    # Dates with four logics, numbers, maps, patterns and rectangles; nine stop Alyvix 4.
+    # Dates with four logics, numbers, maps, patterns and rectangles; nine stop Alyvix 3.
     assert len(cases["readings"]) >= 135
     assert sum("error" in case for case in cases["readings"]) >= 9
     assert sum(case.get("result", {}).get("check") is True for case in cases["readings"]) >= 40
 
 
-def test_the_tolerant_patterns_and_the_dates_are_those_of_alyvix_4() -> None:
+def test_the_tolerant_patterns_and_the_dates_are_those_of_alyvix_3() -> None:
     cases = _cases()
 
     for case in cases["regexps"]:

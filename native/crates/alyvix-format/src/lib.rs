@@ -56,8 +56,8 @@ impl Kind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Detected {
     Archive(Kind),
-    /// A test case of Alyvix 4: one JSON document.
-    Alyvix4,
+    /// A test case of Alyvix 3: one JSON document.
+    Alyvix3,
     Unknown,
 }
 
@@ -67,7 +67,7 @@ pub enum Detected {
 pub fn detect(head: &[u8]) -> Detected {
     let text = head.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(head);
     if text.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'{') {
-        return Detected::Alyvix4;
+        return Detected::Alyvix3;
     }
     // The first local header of the ZIP file: stored, named "mimetype". The name is at byte 30
     // and the content follows the name and the extra field, whose size is at byte 28.
@@ -141,7 +141,7 @@ impl Archive {
             "the first entry must be \"mimetype\", not compressed, with an Alyvix media type";
         let kind = match detect(bytes) {
             Detected::Archive(kind) => kind,
-            Detected::Alyvix4 => return Err(Error::Alyvix4File),
+            Detected::Alyvix3 => return Err(Error::Alyvix3File),
             Detected::Unknown => return Err(Error::NotAnArchive(FIRST_ENTRY)),
         };
         let mut unpacked = container::read(bytes, limits)?.into_iter();

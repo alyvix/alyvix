@@ -4,7 +4,7 @@
 """A recording: what a user does in the browser becomes nodes of a test case, one
 `record.action` event for each. `alyvix.session.live` makes the recording in a browser.
 
-The rules are the ones of Alyvix 4. More text in the same field is one `web.fill` node. An
+The rules are the ones of Alyvix 3. More text in the same field is one `web.fill` node. An
 address that the user opens is a `web.goto`, and every page that arrives at an address is a
 `web.expect_url`: the click that leads there stays before it, and a chain of redirects is one
 node with the last address. A text typed into a field that hides it is never recorded: the

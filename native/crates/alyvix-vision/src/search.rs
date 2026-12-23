@@ -19,7 +19,7 @@ pub use alyvix_vision_sys::AxContourParameters as ContourParameters;
 /// again with the room it asked for.
 const FIRST_ROOM: usize = 16;
 
-/// The values every caller of Alyvix 4 gives to `ContouringManager` (the editor in
+/// The values every caller of Alyvix 3 gives to `ContouringManager` (the editor in
 /// `alyvix/ide/server/views`, the text search in `alyvix/core/engine/text.py`). Only the
 /// scaling factor changes from one call to another.
 pub const CONTOUR_PARAMETERS: ContourParameters = ContourParameters {
@@ -82,8 +82,8 @@ pub struct ImageSearch {
 }
 
 impl ImageSearch {
-    /// Port of `ImageManager.find` (Alyvix 4): the places in `area` (the whole screenshot
-    /// without one), in the order of Alyvix 4, with the best score of the area.
+    /// Port of `ImageManager.find` (Alyvix 3): the places in `area` (the whole screenshot
+    /// without one), in the order of Alyvix 3, with the best score of the area.
     /// `scaling_factor` is the scaling of the screen (1 for 100 %).
     pub fn find(
         &self,
@@ -152,8 +152,8 @@ pub struct RectangleSearch {
 }
 
 impl RectangleSearch {
-    /// Port of `RectangleManager.find` (Alyvix 4): the rectangles in `area` (the whole
-    /// screenshot without one), in the order of Alyvix 4.
+    /// Port of `RectangleManager.find` (Alyvix 3): the rectangles in `area` (the whole
+    /// screenshot without one), in the order of Alyvix 3.
     pub fn find(
         &self,
         screen: &Screenshot,
@@ -189,7 +189,7 @@ impl RectangleSearch {
     }
 }
 
-/// The boxes that the contouring sees in a screenshot, each kind in the order of Alyvix 4.
+/// The boxes that the contouring sees in a screenshot, each kind in the order of Alyvix 3.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Contours {
     pub images: Vec<Rectangle>,
@@ -197,10 +197,10 @@ pub struct Contours {
     pub texts: Vec<Rectangle>,
 }
 
-/// Port of `ContouringManager.auto_contouring` (Alyvix 4) with [`CONTOUR_PARAMETERS`]: the
+/// Port of `ContouringManager.auto_contouring` (Alyvix 3) with [`CONTOUR_PARAMETERS`]: the
 /// boxes of pictures, of rectangles and of text in the whole screenshot. The screenshot is
 /// first made smaller by `scaling_factor`, and the boxes are in the pixels of that smaller
-/// picture, as Alyvix 4 gives them to the editor.
+/// picture, as Alyvix 3 gives them to the editor.
 pub fn auto_contour(screen: &Screenshot, scaling_factor: f64) -> Result<Contours, Error> {
     let kernel_screen = screen.as_kernel();
     let mut room = [FIRST_ROOM; 3];

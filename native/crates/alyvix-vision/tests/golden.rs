@@ -4,17 +4,17 @@
 //! The vision against the golden corpus.
 //!
 //! The corpus (`tools/golden/corpus`) holds screenshots, definitions in the object format of
-//! Alyvix 4, and what the Alyvix 4 engine found for every definition on every screenshot.
+//! Alyvix 3, and what the Alyvix 3 engine found for every definition on every screenshot.
 //!
-//! - The main component of every group is searched on the whole screenshot, as Alyvix 4
+//! - The main component of every group is searched on the whole screenshot, as Alyvix 3
 //!   does: the places must be the same, in the same order, with the same scores.
 //! - The whole object is searched with [`find_object`]: for every group the same mains, for
-//!   each main the same subs that Alyvix 4 kept (by `index_in_group`), and the same
+//!   each main the same subs that Alyvix 3 kept (by `index_in_group`), and the same
 //!   decision "appeared".
-//! - For every text sub the words that were read must be the text Alyvix 4 read, and the
-//!   place Alyvix 4 kept must come from their rectangles.
+//! - For every text sub the words that were read must be the text Alyvix 3 read, and the
+//!   place Alyvix 3 kept must come from their rectangles.
 //!
-//! The corpus also holds the boxes that the contouring of Alyvix 4 sees on every screenshot
+//! The corpus also holds the boxes that the contouring of Alyvix 3 sees on every screenshot
 //! with each parameter set (`expected_contours.json`): the contouring must give the same
 //! boxes, in the same order.
 
@@ -32,7 +32,7 @@ use alyvix_vision::{
 };
 use serde_json::Value;
 
-/// Scores are equal within this distance: Alyvix 4 itself does not give the same last
+/// Scores are equal within this distance: Alyvix 3 itself does not give the same last
 /// digits on two machines.
 const SCORE_TOLERANCE: f64 = 0.0001;
 
@@ -139,7 +139,7 @@ fn search_of(detection: &Value, drawn: Rectangle, drawn_on: &Screenshot) -> Sear
 }
 
 /// A group of a definition as the search takes it, with what the comparison needs to know of
-/// it: the number of the group in Alyvix 4 (empty groups count too), and each sub with its
+/// it: the number of the group in Alyvix 3 (empty groups count too), and each sub with its
 /// `index_in_group` (only the subs that are drawn count, from 1).
 struct Definition<'a> {
     number: usize,
@@ -234,7 +234,7 @@ fn text_of(words: &[Word]) -> String {
 /// The place of a reading without a pattern (and of a number): the rectangle around the
 /// words, by the rule of `TextManager._find_sub` that leaves out a word reaching the corner
 /// of the region. The words start at the corner of the area that was read, the region is
-/// on the screenshot: Alyvix 4 compares the two as they are.
+/// on the screenshot: Alyvix 3 compares the two as they are.
 fn around(reading: &TextReading<'_>) -> Rectangle {
     let Some(area) = reading.area.filter(|_| !reading.words.is_empty()) else {
         return Rectangle::default();
@@ -267,14 +267,14 @@ fn around(reading: &TextReading<'_>) -> Rectangle {
 struct Counts {
     /// Mains on the whole screenshot, and image and rectangle subs in their region.
     searches: usize,
-    /// Text subs that Alyvix 4 kept a reading of.
+    /// Text subs that Alyvix 3 kept a reading of.
     readings: usize,
     /// Objects whose "appeared" was compared, without and with a text sub.
     objects: usize,
     objects_with_text: usize,
 }
 
-/// Compares a corpus with what Alyvix 4 found, and gives what was compared.
+/// Compares a corpus with what Alyvix 3 found, and gives what was compared.
 fn check(corpus: &Path) -> Counts {
     let language = english();
     let definitions = read_json(&corpus.join("definitions.json"));
@@ -344,7 +344,7 @@ fn check(corpus: &Path) -> Counts {
             if !same {
                 let mains: Vec<&Value> = wanted.iter().map(|found| &found["main"]).collect();
                 differ(format!(
-                    "{name}, group {}, on {screen_name}: found {found:?}, Alyvix 4 found {mains:?}",
+                    "{name}, group {}, on {screen_name}: found {found:?}, Alyvix 3 found {mains:?}",
                     about.number
                 ));
             }
@@ -352,9 +352,9 @@ fn check(corpus: &Path) -> Counts {
 
         // The whole object. A text sub is decided by what can be checked here without the
         // Python patterns: a reading without a pattern is found at the rectangle around its
-        // words, as in Alyvix 4. For a regular expression and a number, whether the sub is
+        // words, as in Alyvix 3. For a regular expression and a number, whether the sub is
         // found and, for an expression, which word it is, come from Python `re`: they
-        // are taken from what Alyvix 4 kept, after the words and the place were checked.
+        // are taken from what Alyvix 3 kept, after the words and the place were checked.
         let mut readings = 0;
         let decide = |reading: &TextReading<'_>| -> Result<Option<Rectangle>, Error> {
             let about = &described[reading.group];
@@ -386,14 +386,14 @@ fn check(corpus: &Path) -> Counts {
             );
             let Some(kept) = kept else {
                 if is_plain {
-                    differ(format!("{where_}: Alyvix 4 kept no reading"));
+                    differ(format!("{where_}: Alyvix 3 kept no reading"));
                 }
                 return Ok(None);
             };
             readings += 1;
             let text = text_of(reading.words);
             if kept["scraped_text"].as_str() != Some(text.as_str()) {
-                differ(format!("{where_}: read {text:?}, Alyvix 4 kept {kept}"));
+                differ(format!("{where_}: read {text:?}, Alyvix 3 kept {kept}"));
             }
             let place = place_of(kept);
             if is_pattern {
@@ -428,7 +428,7 @@ fn check(corpus: &Path) -> Counts {
                 .collect();
             if mains != wanted_places {
                 differ(format!(
-                    "{name}, group {}, on {screen_name}: the object search found the mains {mains:?}, Alyvix 4 {wanted_places:?}",
+                    "{name}, group {}, on {screen_name}: the object search found the mains {mains:?}, Alyvix 3 {wanted_places:?}",
                     about.number
                 ));
                 continue;
@@ -445,7 +445,7 @@ fn check(corpus: &Path) -> Counts {
                         .map(place_of);
                     if *place != wanted_place {
                         differ(format!(
-                            "{name}, group {}, sub {index_in_group} of the main at {:?}, on {screen_name}: found {place:?}, Alyvix 4 kept {wanted_place:?}",
+                            "{name}, group {}, sub {index_in_group} of the main at {:?}, on {screen_name}: found {place:?}, Alyvix 3 kept {wanted_place:?}",
                             about.number, main.place
                         ));
                     }
@@ -465,7 +465,7 @@ fn check(corpus: &Path) -> Counts {
         }
         if result["appeared"].as_bool() != Some(appeared) {
             differ(format!(
-                "{name} on {screen_name}: appeared is {appeared}, Alyvix 4 said {}",
+                "{name} on {screen_name}: appeared is {appeared}, Alyvix 3 said {}",
                 result["appeared"]
             ));
         }
@@ -473,7 +473,7 @@ fn check(corpus: &Path) -> Counts {
     let differences = differences.into_inner();
     assert!(
         differences.is_empty(),
-        "{} differences from Alyvix 4 in {} searches, {} readings and {} objects:\n{}",
+        "{} differences from Alyvix 3 in {} searches, {} readings and {} objects:\n{}",
         differences.len(),
         counts.searches,
         counts.readings,
@@ -484,7 +484,7 @@ fn check(corpus: &Path) -> Counts {
 }
 
 #[test]
-fn the_public_corpus_is_found_as_alyvix_4_finds_it() {
+fn the_public_corpus_is_found_as_alyvix_3_finds_it() {
     let counts = check(&repository().join("tools/golden/corpus"));
 
     eprintln!(
@@ -497,7 +497,7 @@ fn the_public_corpus_is_found_as_alyvix_4_finds_it() {
         "only {} searches were compared",
         counts.searches
     );
-    // The text subs that Alyvix 4 kept a reading of.
+    // The text subs that Alyvix 3 kept a reading of.
     assert!(
         counts.readings >= 47,
         "only {} readings were compared",
@@ -519,7 +519,7 @@ fn the_public_corpus_is_found_as_alyvix_4_finds_it() {
 /// The corpus of desktop screenshots that is not published. It runs where the variable
 /// `ALYVIX_GOLDEN_LOCAL_CORPUS` names its folder.
 #[test]
-fn the_local_corpus_is_found_as_alyvix_4_finds_it() {
+fn the_local_corpus_is_found_as_alyvix_3_finds_it() {
     let Some(corpus) = std::env::var_os("ALYVIX_GOLDEN_LOCAL_CORPUS") else {
         eprintln!("ALYVIX_GOLDEN_LOCAL_CORPUS is not set: the local corpus is not compared");
         return;
@@ -633,7 +633,7 @@ fn check_parameters(name: &str, values: &Value) {
     }
 }
 
-/// Compares the boxes of the contouring on every screenshot of a corpus with what Alyvix 4
+/// Compares the boxes of the contouring on every screenshot of a corpus with what Alyvix 3
 /// saw, and gives the number of runs that were compared; `None` when the corpus has no
 /// expected boxes.
 fn check_contours(corpus: &Path) -> Option<usize> {
@@ -676,14 +676,14 @@ fn check_contours(corpus: &Path) -> Option<usize> {
                 .collect();
             if found != wanted {
                 differences.push(format!(
-                    "{kind} of {screen_name} with {set_name}: found {found:?}, Alyvix 4 saw {wanted:?}"
+                    "{kind} of {screen_name} with {set_name}: found {found:?}, Alyvix 3 saw {wanted:?}"
                 ));
             }
         }
     }
     assert!(
         differences.is_empty(),
-        "{} lists of boxes differ from Alyvix 4:\n{}",
+        "{} lists of boxes differ from Alyvix 3:\n{}",
         differences.len(),
         differences.join("\n")
     );
@@ -691,7 +691,7 @@ fn check_contours(corpus: &Path) -> Option<usize> {
 }
 
 #[test]
-fn the_contouring_of_the_public_corpus_gives_the_boxes_of_alyvix_4() {
+fn the_contouring_of_the_public_corpus_gives_the_boxes_of_alyvix_3() {
     let compared = check_contours(&repository().join("tools/golden/corpus"))
         .expect("the public corpus has expected boxes");
 
@@ -702,7 +702,7 @@ fn the_contouring_of_the_public_corpus_gives_the_boxes_of_alyvix_4() {
 /// The local corpus, where `ALYVIX_GOLDEN_LOCAL_CORPUS` names its folder and the folder has
 /// expected boxes.
 #[test]
-fn the_contouring_of_the_local_corpus_gives_the_boxes_of_alyvix_4() {
+fn the_contouring_of_the_local_corpus_gives_the_boxes_of_alyvix_3() {
     let Some(corpus) = std::env::var_os("ALYVIX_GOLDEN_LOCAL_CORPUS") else {
         eprintln!("ALYVIX_GOLDEN_LOCAL_CORPUS is not set: the local contouring is not compared");
         return;

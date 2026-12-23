@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Port of the reading of text in alyvix/core/engine/text.py of Alyvix 4 (`TextManager._find_sub`
+// Port of the reading of text in alyvix/core/engine/text.py of Alyvix 3 (`TextManager._find_sub`
 // up to the loop on the words). The calls of OpenCV and Tesseract, their arguments and their
 // order are the ones of that file and of the `tesserocr` wrapper it uses: a change here
-// changes the text that users read. What Alyvix 4 does with the words (patterns, dates,
+// changes the text that users read. What Alyvix 3 does with the words (patterns, dates,
 // numbers) is not here.
 //
 // Not ported: `TextManager._find_main`, which reads text inside the text boxes of the
-// contouring. Alyvix 4 never reaches it, because a text is never a main component.
+// contouring. Alyvix 3 never reaches it, because a text is never a main component.
 
 #include <climits>
 #include <cstddef>
@@ -36,10 +36,10 @@ struct ax_ocr {
 
 namespace {
 
-// `_scale_for_tesseract`: Alyvix 4 reads a picture made two times larger.
+// `_scale_for_tesseract`: Alyvix 3 reads a picture made two times larger.
 constexpr int SCALE_FOR_TESSERACT = 2;
 
-// The wrapper of Alyvix 4 gives the picture to Tesseract as a BMP file made by Pillow, which
+// The wrapper of Alyvix 3 gives the picture to Tesseract as a BMP file made by Pillow, which
 // says 96 dots per inch. Without a resolution Tesseract guesses one, and reads other words.
 constexpr int SOURCE_RESOLUTION = 96;
 
@@ -77,7 +77,7 @@ int ax_ocr_open(const uint8_t *language_data, size_t size, const char *language,
         }
         drop_messages();
         auto opened = std::make_unique<ax_ocr>();
-        // The wrapper of Alyvix 4 opens Tesseract with the default engine mode and nothing
+        // The wrapper of Alyvix 3 opens Tesseract with the default engine mode and nothing
         // else. Tesseract copies the data. With data it cannot use it would look for a
         // language file in the working folder: the reader refuses every file.
         if (opened->api.Init(reinterpret_cast<const char *>(language_data),
@@ -121,7 +121,7 @@ int ax_ocr_words(ax_ocr *ocr, const ax_screen *screen, const ax_rectangle *area,
             return alyvix::fail(error, AX_INVALID_ARGUMENT,
                                 "the search area is not inside the screenshot");
         }
-        // Alyvix 4 cannot resize a picture without pixels and then has no word.
+        // Alyvix 3 cannot resize a picture without pixels and then has no word.
         if (read.empty()) {
             return AX_OK;
         }
@@ -155,7 +155,7 @@ int ax_ocr_words(ax_ocr *ocr, const ax_screen *screen, const ax_rectangle *area,
             do {
                 // Tesseract gives a new text that must be freed with `delete[]`.
                 const std::unique_ptr<char[]> symbol(words->GetUTF8Text(level));
-                // The wrapper raises an error for a word without text, and Alyvix 4 goes on.
+                // The wrapper raises an error for a word without text, and Alyvix 3 goes on.
                 if (!symbol) {
                     continue;
                 }

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The search of an object with more subs than Alyvix 4 allowed, on a picture made here.
+//! The search of an object with more subs than Alyvix 3 allowed, on a picture made here.
 
 use alyvix_vision::{
     Error, Group, ImageSearch, MainComponent, Rectangle, RectangleSearch, Region, Screenshot, Sub,
