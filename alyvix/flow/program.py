@@ -7,6 +7,7 @@
 the full validation of a graph (pin types, required inputs, config) is a separate step.
 """
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -18,6 +19,9 @@ from alyvix.testcase.migrations import JsonObject
 EVENT_GRAPHS = ("main", "fail", "exit")
 _ENTRY_OF_EVENT = "flow.start"
 _ENTRY_OF_FUNCTION = "flow.function_entry"
+_CALL = "flow.call_function"
+# The id that an editor gives a new node: its number is enough to tell the node apart.
+_NUMBERED_ID = re.compile(r"n(\d+)")
 # The two node types that only tidy the drawing: an edge goes through them unchanged.
 _REROUTE_DATA = "flow.reroute"
 _REROUTE_EXEC = "flow.reroute_exec"
@@ -101,6 +105,22 @@ class Program:
     measures: Mapping[str, Any] = field(default_factory=dict)
     # `settings.screenshots` of the test case: which run screenshots the nodes take.
     screenshots: Mapping[str, bool] = field(default_factory=dict)
+
+
+def node_name(program: Program, descriptors: Mapping[str, Mapping[str, Any]], node: Node) -> str:
+    """The name of a node, as a person reads it: its title. A node without a title gets the
+    name of the function it calls, or the title of its type, with the number of its id (`n7`
+    gives 7; another id is taken whole), so that two nodes of one type are told apart. The
+    editor shows a node by the same rule."""
+    if node.title:
+        return node.title
+    function = program.functions.get(str(node.config.get("function")))
+    if node.type == _CALL and function is not None:
+        base = function.name
+    else:
+        base = str(descriptors.get(node.type, {}).get("title", node.type))
+    numbered = _NUMBERED_ID.fullmatch(node.id)
+    return f"{base} {numbered[1] if numbered else node.id}"
 
 
 def compile_testcase(logic: JsonObject) -> Program:

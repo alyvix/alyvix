@@ -183,7 +183,10 @@ def test_pure_nodes_that_need_each_other_are_a_failure() -> None:
         [START, node("a", "test.add_one"), node("b", "test.add_one"), node("r", "test.record")],
         ["start.then -> r", "a.result => b.value", "b.result => a.value", "a.result => r.value"],
     )
-    assert run(document(main)).result.error_code == "data_cycle"
+    result = run(document(main)).result
+    assert result.error_code == "data_cycle"
+    # The sentence names a node as the editor shows it, not by its id alone.
+    assert result.error_message is not None and "'test.add_one " in result.error_message
 
 
 def test_an_output_of_a_node_that_did_not_run_is_a_failure() -> None:

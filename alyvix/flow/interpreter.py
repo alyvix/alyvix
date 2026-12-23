@@ -36,7 +36,16 @@ from alyvix.flow.errors import (
     UnhandledFailure,
 )
 from alyvix.flow.postdominators import LOOP_EXIT, postdominators
-from alyvix.flow.program import EVENT_GRAPHS, Graph, Group, Named, Node, PinReference, Program
+from alyvix.flow.program import (
+    EVENT_GRAPHS,
+    Graph,
+    Group,
+    Named,
+    Node,
+    PinReference,
+    Program,
+    node_name,
+)
 from alyvix.flow.values import TypeMismatch, convert, render
 from alyvix.testcase.migrations import JsonObject
 
@@ -604,14 +613,16 @@ class Interpreter:
             else:
                 outputs = reader.cache[node_id]
                 if outputs is None:
+                    name = node_name(self._program, self._descriptors, node)
                     raise NodeFailure(
-                        "data_cycle", f"The node '{node_id}' needs its own result to compute it."
+                        "data_cycle", f"The node '{name}' needs its own result to compute it."
                     )
         else:
             outputs = frame.outputs.get(node_id)
         if outputs is None or pin not in outputs:
+            name = node_name(self._program, self._descriptors, node)
             raise NodeFailure(
-                "output_not_set", f"The output '{pin}' of the node '{node_id}' has no value yet."
+                "output_not_set", f"The output '{pin}' of the node '{name}' has no value yet."
             )
         return outputs[pin]
 
