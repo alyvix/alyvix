@@ -52,8 +52,8 @@ REQUIRED_ENTRIES = (
 # What `alyvix run` prints for the test case: a line for each measure, the line its log
 # node writes with the number that the vision node read, and the exit of the run.
 EXPECTED_LINES = (
-    r"ok +\d+ ms +Go to",
-    r"ok +\d+ ms +Vision object",
+    r"ok +\d+ ms +Go to open",
+    r"ok +\d+ ms +Vision object find",
     r"info +4521",
     r"installation: ok",
 )
