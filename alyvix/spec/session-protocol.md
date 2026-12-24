@@ -102,7 +102,11 @@ whenever a browser is open: in `Paused` and in `Recording`._
   With `until_before` as well, the run waits before that node instead, with the same event, and
   the node never starts: what is wrong with that node does not refuse the run, and when the
   host lets the run go on, the run ends as a stopped one. This is how an editor takes the
-  picture of the page for a vision node that has no components yet.
+  picture of the page for a vision node that has no components yet. Such a run is not refused
+  for the problems of other nodes either, because it may never come to them: a node with a
+  problem fails when the flow reaches it, with the code `node_invalid` and a sentence that
+  names the node and says its problem. A problem of a graph or of the test case as a whole
+  (one that belongs to no node) still refuses the run.
 - A recording ends with the event `record.finished`: after `record.stop`, when the user ends it
   in the page or closes the browser, or when the browser cannot start. `record.stop` is
   answered at once, as `stop` is.

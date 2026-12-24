@@ -144,7 +144,7 @@
           "$ref": "#/$defs/nodeReference"
         },
         "until_before": {
-          "description": "With `until`: the run waits before that node instead, and the node never starts. What is wrong with that node does not refuse the run. When the host lets the run go on, the run ends as a stopped one. Used to take the picture of a vision node that has no components yet.",
+          "description": "With `until`: the run waits before that node instead, and the node never starts. What is wrong with that node does not refuse the run. When the host lets the run go on, the run ends as a stopped one. Used to take the picture of a vision node that has no components yet. A problem of another node does not refuse the run either: that node fails with `node_invalid` if the flow reaches it.",
           "type": "boolean"
         },
         "trigger": { "enum": ["manual", "schedule", "editor"] },

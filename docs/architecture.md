@@ -390,7 +390,9 @@ with a breakpoint (a `debug` run only), before the next node after `pause`, wher
 (`_reached`), or after the node of `until`. With `until_before` it waits before that node
 and never starts it: the problems of that node do not refuse the run, and a run that goes on
 from there ends as stopped. This is how an editor takes the picture of a vision node that
-has nothing to look for yet. While it waits, the thread of the run does what
+has nothing to look for yet. The problems of the other nodes do not refuse such a run either:
+`Run` gives them to the interpreter (`Interpreter(unfit=...)`), and a node with a problem
+fails with `node_invalid` when the flow reaches it. While it waits, the thread of the run does what
 the other threads ask through a queue: it reads and sets variables and reads pins on the
 `Scene`, records, and gives the inspector its turns. The wait is off every clock: the recorder
 of the measures stands still (`SpanRecorder.off_the_clock`) and so does the clock of the

@@ -302,6 +302,7 @@ class Interpreter:
         observer: Observer | None = None,
         services: Mapping[type, object] | None = None,
         watch: Callable[[Scene], None] | None = None,
+        unfit: Mapping[tuple[str, str], str] | None = None,
     ) -> None:
         """`arguments` and `secrets` are the values of the parameters as JSON gives them.
         `files` are the paths of the files of the file parameters: the test case reads each
@@ -310,6 +311,8 @@ class Interpreter:
         session), by their class: `NodeContext.service` gives them to a node.
         `watch` is called before each node and after it; the run waits until it returns, and
         that time is in no budget and in no timeout.
+        `unfit` are the nodes that have a problem, as (graph, node), each with the sentence
+        of its problem: such a node fails with it when the flow reaches the node.
         Raises `ProgramError` when the arguments do not fit the parameters of the test case."""
         self._program = program
         self._descriptors = descriptors
@@ -317,6 +320,7 @@ class Interpreter:
         self._observer = observer if observer is not None else Observer()
         self._services = dict(services or {})
         self._watch = watch
+        self._unfit = unfit or {}
         # The time the run spent off its clock, in seconds: it waited for the watcher.
         self._watched_s = 0.0
         self._parameters = _parameter_values(program, arguments or {}, secrets or {}, files or {})
@@ -475,7 +479,21 @@ class Interpreter:
                 else self._clock() + group.budget_ms / 1000
             )
 
+    def _check_fit(self, graph_id: str, node: Node) -> None:
+        """Fail for a node that has a problem, before anything of it is used."""
+        problem = self._unfit.get((graph_id, node.id))
+        if problem is None:
+            return
+        # Not every node has a span of its own in the report: the sentence names the node.
+        name = node_name(self._program, self._descriptors, node)
+        unfit = NodeFailure(
+            "node_invalid", f"The node '{name}' has a problem and cannot run. {problem}"
+        )
+        unfit.origin = (graph_id, node.id)
+        raise unfit
+
     def _execute(self, frame: _Frame, node: Node, position: Position) -> str | None:
+        self._check_fit(frame.graph.id, node)
         node_type = self._type_of(node.type)
         now = self._clock()
         budget = _earliest(frame.deadline, frame.group_deadline)
@@ -605,6 +623,7 @@ class Interpreter:
         """The value of an output pin, for the node that `reader` runs."""
         node_id, pin = source
         node = frame.graph.nodes[node_id]
+        self._check_fit(frame.graph.id, node)
         node_type = self._type_of(node.type)
         outputs: dict[str, object] | None
         if node_type.pure:

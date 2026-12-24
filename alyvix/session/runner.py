@@ -138,7 +138,8 @@ class RunOptions:
     # end. Only a run that sends its events to a host waits.
     until: tuple[str, str] | None = None
     # True: the run waits before the node of `until` instead, and that node never starts, so
-    # what is wrong with it does not refuse the run. When the wait ends, the run ends.
+    # what is wrong with it does not refuse the run. Nor does a problem of another node: that
+    # node fails if the flow reaches it. When the wait ends, the run ends.
     until_before: bool = False
     # A debug run waits before each node of `breakpoints`, given as (graph, node), and with
     # `stop_on_entry` before its first node. Only a run of a session can wait.
@@ -186,9 +187,20 @@ class Run:
         requirements = case.requirements
         if problems is None:
             problems = flow.check(case.logic, code, case.templates, requirements)
+        # The nodes that have a problem and may still be in a run, each with its first problem.
+        unfit: dict[tuple[str, str], str] = {}
         if options.until_before:
-            # The node of `until` never starts: its problems do not matter to this run.
-            problems = [issue for issue in problems if (issue.graph, issue.node) != options.until]
+            # The node of `until` never starts: its problems do not matter to this run. A
+            # problem of another node does not refuse the run either: the run may never come
+            # to that node, and it fails there if it does.
+            for issue in problems:
+                if issue.graph is None or issue.node is None:
+                    continue
+                place = (issue.graph, issue.node)
+                if place != options.until:
+                    unfit.setdefault(place, issue.message)
+            # What is wrong with a graph or with the test case as a whole still refuses it.
+            problems = [issue for issue in problems if issue.graph is None or issue.node is None]
         if problems:
             raise RunRefused(
                 "testcase_invalid", "The test case has problems and cannot run.", problems
@@ -320,6 +332,7 @@ class Run:
                     CodeFiles: self._code,
                 },
                 watch=None if emit is None else self._watch,
+                unfit=unfit,
             )
         except (flow.ProgramError, RunRefused) as error:
             # The copies of the files go away with the working folder of the session.

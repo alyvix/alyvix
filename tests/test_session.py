@@ -8,6 +8,7 @@ events on another. Every message of the server is checked against the schemas of
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -1442,10 +1443,92 @@ def test_a_run_waits_before_a_node_with_problems_and_never_starts_it(
     looked = [span for span in spans if span["ref"].get("node") == "look"]
     assert all(span.get("status") == "not_executed" for span in looked)
 
-    # What is wrong with another node still refuses the run.
-    logic["graphs"]["main"]["nodes"].append(node("other", "util.log"))
-    host.call("load", {"path": str(saved(tmp_path, logic, "other.alyvix"))})
-    code, name, _ = host.refused("run", {**up_to, "until_before": True})
+
+# Nodes with a problem: a log without its message, a node of a type that nobody knows, a call of
+# a function that is not there, and a log whose message comes from a sum without one of its
+# numbers. Each with the other nodes and the data edges that it needs.
+WRONG_NODES = [
+    (node("wrong", "util.log"), [], []),
+    (node("wrong", "no.such_type"), [], []),
+    (node("wrong", "flow.call_function", config={"function": "gone"}), [], []),
+    (
+        node("wrong", "util.log"),
+        [node("sum", "math.add", inputs={"b": 2})],
+        ["sum.result => wrong.message"],
+    ),
+]
+
+
+@pytest.mark.parametrize(("wrong", "more", "data"), WRONG_NODES)
+def test_a_run_up_to_a_node_starts_with_problems_of_nodes_it_does_not_reach(
+    host: Host, tmp_path: Path, wrong: Message, more: list[Message], data: list[str]
+) -> None:
+    logic = document(
+        graph(
+            [
+                START,
+                node("say", "util.log", inputs={"message": "before"}),
+                node("look", "vision.object", config={"components": []}),
+                wrong,
+                *more,
+            ],
+            ["start.then -> say", "say.then -> look", "look.then -> wrong", *data],
+        )
+    )
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, logic))})
+    up_to = {**RUN, "until": {"graph": "main", "node": "look"}, "until_before": True}
+    host.call("run", up_to)
+    assert host.until("paused")["node"] == "look"
+    host.call("resume")
+    assert host.until("run.finished")["error_code"] == "stop_requested"
+
+
+@pytest.mark.parametrize(("wrong", "more", "data"), WRONG_NODES)
+def test_a_run_up_to_a_node_fails_at_a_node_with_a_problem_that_it_reaches(
+    host: Host, tmp_path: Path, wrong: Message, more: list[Message], data: list[str]
+) -> None:
+    logic = document(
+        graph(
+            [
+                START,
+                node("say", "util.log", inputs={"message": "before"}),
+                wrong,
+                *more,
+                node("look", "vision.object", config={"components": []}),
+            ],
+            ["start.then -> say", "say.then -> wrong", "wrong.then -> look", *data],
+        )
+    )
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, logic))})
+    up_to = {**RUN, "until": {"graph": "main", "node": "look"}, "until_before": True}
+    host.call("run", up_to)
+    finished = host.until("run.finished")
+    assert (finished["exit"], finished["error_code"]) == ("failed", "node_invalid")
+    # The sentence names the node with the problem, by the name that an editor shows.
+    assert re.match(
+        r"The node '[^']*(wrong|sum)' has a problem and cannot run\. \S", finished["error_message"]
+    )
+    assert "paused" not in names(host.events)
+    assert user_logs(host.events) == ["before"]
+
+
+def test_a_run_up_to_a_node_is_refused_for_a_problem_of_the_test_case_itself(
+    host: Host, tmp_path: Path
+) -> None:
+    logic = document(
+        graph(
+            [START, node("look", "vision.object", config={"components": []})],
+            ["start.then -> look"],
+        )
+    )
+    # Two parameters with one name: no node has this problem.
+    logic["parameters"] = [{"name": "user", "type": "string"}, {"name": "user", "type": "string"}]
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, logic))})
+    up_to = {**RUN, "until": {"graph": "main", "node": "look"}, "until_before": True}
+    code, name, _ = host.refused("run", up_to)
     assert (code, name) == (-32000, "testcase_invalid")
 
 
