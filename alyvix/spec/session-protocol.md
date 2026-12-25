@@ -477,10 +477,17 @@ _A debug run. Every wait of a run is announced by `paused` and ended by `resumed
   4. when the IDE lets the code go on (continue or a step), it sends `resumed`.
 
   The session stays `Running` meanwhile: the run is busy in the IDE and takes no command of a
-  run that waits. The time on the marked line is in no measure; what the user does in the IDE
-  after the first step is the time of the node. An IDE that stays attached is used again by
+  run that waits. The time that the code stands in the IDE is in no measure, no budget and no
+  timeout. That holds for every stop of the code of a node there, and each one sends `paused`
+  and then `resumed` as in steps 3 and 4: the marked line, the line after a step, a breakpoint
+  that the user set in the IDE itself. An IDE that stays attached is used again by
   the next stop and by the next run, without `debug.attach`. `stop` does not take the code out
   of the IDE: the run ends when the user lets the code go on.
+
+  Only such a run stops in the IDE. A run started with `run`, or a `debug` run without a
+  `workspace`, has its code only in memory: the threads that run it are taken away from a
+  debugger that stayed attached, so a breakpoint that the user set in the IDE itself does not
+  stop it.
 
   The workspace folder belongs to the host. Code that the user changes there, in the IDE, is
   the business of the host: it watches the folder and puts the changes into the test case that

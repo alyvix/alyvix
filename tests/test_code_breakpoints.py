@@ -215,7 +215,11 @@ def test_a_marked_line_stops_the_run_for_the_ide(session: Session, tmp_path: Pat
         ide.done(ide.send("next", {"threadId": thread}))
         session.event("resumed")
         assert ide.stopped()[1]["line"] == MARKED_LINE + 1
+        # The line after a step is a stop like the first: told to the host, and in no measure.
+        assert session.event("paused")["reason"] == "code_breakpoint"
+        time.sleep(0.5)
         ide.done(ide.send("continue", {"threadId": thread}))
+        session.event("resumed")
         spans = []
         while (span := session.event("span.finished"))["kind"] != "run":
             spans.append(span)
@@ -234,6 +238,44 @@ def test_a_marked_line_stops_the_run_for_the_ide(session: Session, tmp_path: Pat
         # Without the mark the code runs through; a plain run never stops on a line.
         session.call("set_breakpoints", {"nodes": [], "code": []})
         session.call("debug", {"options": RUN, "workspace": str(workspace)})
+        assert session.event("run.finished")["exit"] == "ok"
+    finally:
+        ide.close()
+    assert session.call("shutdown") == {}
+
+
+def test_a_plain_run_never_stops_in_an_ide_that_stayed_attached(
+    session: Session, tmp_path: Path
+) -> None:
+    workspace = started(session, tmp_path)
+    file = workspace / "code" / "n1.py"
+    debug = {"options": RUN, "workspace": str(workspace)}
+    session.call("debug", debug)
+    ide = Ide(session.event("debug.attach")["port"])
+    try:
+        thread, _ = ide.stopped()
+        # A breakpoint that the user sets in the IDE itself, on the next line.
+        own = {"source": {"path": str(file)}, "breakpoints": [{"line": MARKED_LINE + 1}]}
+        ide.done(ide.send("setBreakpoints", own))
+        ide.done(ide.send("continue", {"threadId": thread}))
+        thread, frame = ide.stopped()
+        assert frame["line"] == MARKED_LINE + 1
+        # The host knows that the run stands in the IDE there, as on a marked line.
+        session.event("resumed")
+        assert session.event("paused")["node"] == "n1"
+        ide.done(ide.send("continue", {"threadId": thread}))
+        assert session.event("run.finished")["exit"] == "ok"
+
+        # A plain run is no debug run: it ends without anybody in the IDE letting it go on.
+        session.call("run", RUN)
+        assert session.event("run.finished")["exit"] == "ok"
+
+        # The next debug run stops in the IDE again, on both lines and in the file.
+        session.call("debug", debug)
+        for line in (MARKED_LINE, MARKED_LINE + 1):
+            thread, frame = ide.stopped()
+            assert (Path(frame["source"]["path"]), frame["line"]) == (file, line)
+            ide.done(ide.send("continue", {"threadId": thread}))
         assert session.event("run.finished")["exit"] == "ok"
     finally:
         ide.close()

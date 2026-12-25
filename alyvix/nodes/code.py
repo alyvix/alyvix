@@ -284,6 +284,8 @@ def _run(ctx: NodeContext, loaded: _Loaded, arguments: Mapping[str, object]) -> 
     files = ctx.service(CodeFiles)
 
     def act() -> object:
+        if files.folder is None:
+            _leave_the_debugger()
         if loaded.tests:
             _tests(ctx, files)
             return None
@@ -308,6 +310,16 @@ def _run(ctx: NodeContext, loaded: _Loaded, arguments: Mapping[str, object]) -> 
     except BaseException:
         recorder.not_reached(ctx.position, loaded.declared)
         raise
+
+
+def _leave_the_debugger() -> None:
+    """Take this thread away from a debugger that stayed attached to the process after a debug
+    run. The code of this run is only in memory: the breakpoints of the IDE are those of the
+    files of a debug run, and the debugger would take this code for the same code and stop in
+    it, on a line that the IDE cannot show."""
+    debugger = sys.modules.get("debugpy")
+    if debugger is not None and debugger.is_client_connected():
+        debugger.trace_this_thread(False)
 
 
 def _tests(ctx: NodeContext, files: CodeFiles) -> None:
