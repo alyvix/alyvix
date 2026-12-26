@@ -375,7 +375,8 @@ sequenceDiagram
 `code/lib/`. The run carries no debugger: the line monitor asks to be called no more for every
 line that is not marked, so the other lines cost nothing after their first run. The debug
 server listens on the loopback address only, on a port that the operating system chooses, from
-the first marked line that is reached until the process ends; an IDE that stays attached is
+the first marked line that is reached until the process ends (or until the debugger closes
+it: see below); an IDE that stays attached is
 used again without a new `debug.attach`. The wait for the IDE and every time that the code of
 a node stands in the IDE are in no measure, no budget and no timeout (`Run._off_the_clocks`),
 and the host gets `paused` and `resumed` for each of them: the marked line, the line after a
@@ -389,8 +390,21 @@ itself (`alyvix.flow.code.run_apart`), which is also the thread of the tests of 
 pytest runs the test file of the workspace, so a marked line of a test stops there. Other
 threads that the code starts are not stopped.*
 
+The session is the program of the host: the IDE only visits it, and however the IDE leaves,
+the session lives on and the next debug run stops in an IDE again.
+
+| What the IDE does | What the session does |
+| --- | --- |
+| It disconnects, or its connection closes | The code goes on. The next marked line sends a new `debug.attach`, with the same port. |
+| It asks to end the program that it debugs (the "Stop" of an IDE: `terminate`, or `disconnect` with `terminateDebuggee`) | The same: the request is changed into "let the code go on and leave" (`_leave_when_told_to_end`). The session is never ended from an IDE. |
+| The debugger closed its debug server (it does so when its link to the IDE breaks) | The next marked line starts a new debug server (`_listening`), and `debug.attach` carries its new port. |
+
+The programs that the code of a test case starts are not debugged: the debugger is told not
+to follow child processes.
+
 The public call of the debugger for "break here" stops one line late and in the calling
 function, so `code_debug._suspend` uses two functions of the debugger that are not public.
-The version of `debugpy` is pinned exactly in `pyproject.toml`, and
+The change of the request to end the program, and the second start of the debug server, use
+two more. The version of `debugpy` is pinned exactly in `pyproject.toml`, and
 `tests/test_code_breakpoints.py` plays the IDE against a real session process: it fails when
-an upgrade changes those functions.
+an upgrade changes those parts.

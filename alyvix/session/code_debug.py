@@ -13,8 +13,14 @@ the IDE, on the line after a step), the clocks of the run stand still and the ho
 
 `debugpy.breakpoint()` stops one line late and in the calling function, so the thread is
 suspended with two functions of the debugger that are not public, and the wait of the
-debugger for the user is wrapped. The version of `debugpy` is pinned exactly, and a test
-fails when these functions change.
+debugger for the user is wrapped.
+
+The session is the program of the host, and the IDE only visits it. An IDE that is told to
+stop can ask the debugger to end the program that it debugs: that request is changed into
+"let the code go on and leave" (`_leave_when_told_to_end`). And when the debugger closed its
+debug server, the next marked line starts a new one, on a new port (`_listening`). Both use
+parts of the debugger that are not public, as the suspension does. The version of `debugpy`
+is pinned exactly, and a test fails when these parts change.
 """
 
 import os
@@ -145,7 +151,7 @@ class CodeBreakpoints:
         import debugpy
         from debugpy.server import api
 
-        port = _listening(debugpy.listen)
+        port = _listening()
         _watch_the_stops()
         if not debugpy.is_client_connected():
             self._tell("attach", file, line, port)
@@ -160,14 +166,37 @@ class CodeBreakpoints:
         _suspend(frame)
 
 
-def _listening(listen: Callable[[tuple[str, int]], tuple[str, int]]) -> int:
-    """The port of the debug server of this process, started when it is first needed. The
-    operating system chooses a free port, and only this machine can reach it."""
+def _listening() -> int:
+    """The port of the debug server of this process. The server starts when it is first
+    needed, and again when the debugger closed it (it does so when its link to the IDE
+    breaks). The operating system chooses a free port, and only this machine can reach it."""
     global _server_port
     with _server_lock:
-        if _server_port is None:
-            _server_port = listen((_LOOPBACK, 0))[1]
+        if _server_port is None or _debugger() is None:
+            import debugpy
+            from debugpy.server import api
+
+            _leave_when_told_to_end()
+            # The programs that the code of a test case starts are not debugged. The debugger
+            # would start each of them, its own server too, with a link to the IDE.
+            debugpy.configure(subProcess=False)
+            # The debugger refuses a second start in a process, also when its server is gone.
+            api.listen.called = False
+            _server_port = debugpy.listen((_LOOPBACK, 0))[1]
         return _server_port
+
+
+def _leave_when_told_to_end() -> None:
+    """An IDE can tell the debugger to end the program that it debugs: the "Stop" of an IDE
+    does it. Here that program is the session of the host, which the IDE did not start, so
+    the debugger only lets the code go on and leaves, as when the IDE disconnects."""
+    # An internal module of the debugger: see the docstring of this module.
+    from _pydevd_bundle.pydevd_api import PyDevdAPI  # type: ignore[import-not-found]
+
+    def leave(api: Any, debugger: Any) -> None:
+        api.request_disconnect(debugger, resume_threads=True)
+
+    PyDevdAPI.request_terminate_process = leave
 
 
 def _debugger() -> Any:

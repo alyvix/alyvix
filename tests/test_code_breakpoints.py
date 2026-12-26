@@ -5,7 +5,7 @@
 debugger stays in the process that loaded it, and the test plays the part of the IDE: it
 attaches to the debug server with the Debug Adapter Protocol.
 
-These tests also guard the two functions of the debugger that are not public
+These tests also guard the parts of the debugger that are not public
 (`alyvix.session.code_debug`): they fail when a new version of `debugpy` changes them.
 """
 
@@ -166,6 +166,8 @@ class Ide:
         return {item["name"]: item["value"] for item in found["body"]["variables"]}
 
     def close(self) -> None:
+        # The socket stays open as long as its stream is.
+        self._stream.close()
         self._socket.close()
 
 
@@ -176,11 +178,15 @@ def session() -> Iterator[Session]:
     made.close()
 
 
-def started(session: Session, tmp_path: Path) -> Path:
+def started(session: Session, tmp_path: Path, then: str | None = None) -> Path:
     """A session with a test case of one code node loaded and its line marked; the workspace
-    folder."""
+    folder. `then` is the code of a second node, which runs after the first."""
     path = tmp_path / "example.alyvix"
-    testcase.save(code_case([python("n1")], {"code/n1.py": CODE}), path)
+    steps, code = [python("n1")], {"code/n1.py": CODE}
+    if then is not None:
+        steps.append(python("n2"))
+        code["code/n2.py"] = then
+    testcase.save(code_case(steps, code), path)
     session.call("initialize", {"protocol_version": 1, "host": {"name": "test", "version": "1"}})
     assert session.call("load", {"path": str(path)})["problems"] == []
     marked = [{"file": "code/n1.py", "line": MARKED_LINE}]
@@ -276,6 +282,84 @@ def test_a_plain_run_never_stops_in_an_ide_that_stayed_attached(
             thread, frame = ide.stopped()
             assert (Path(frame["source"]["path"]), frame["line"]) == (file, line)
             ide.done(ide.send("continue", {"threadId": thread}))
+        assert session.event("run.finished")["exit"] == "ok"
+    finally:
+        ide.close()
+    assert session.call("shutdown") == {}
+
+
+# What an IDE sends when its user ends the debug session; None when it only closes the
+# connection. The last two ask to end the program that is debugged.
+LEAVES: dict[str, tuple[str, Message] | None] = {
+    "closes": None,
+    "disconnects": ("disconnect", {}),
+    "disconnects_and_ends": ("disconnect", {"terminateDebuggee": True}),
+    "terminates": ("terminate", {}),
+}
+
+
+@pytest.mark.parametrize("leave", list(LEAVES))
+def test_an_ide_that_leaves_on_a_marked_line_lets_the_run_go_on(
+    leave: str, session: Session, tmp_path: Path
+) -> None:
+    workspace = started(session, tmp_path)
+    debug = {"options": RUN, "workspace": str(workspace)}
+    session.call("debug", debug)
+    ide = Ide(session.event("debug.attach")["port"])
+    ide.stopped()
+    said = LEAVES[leave]
+    if said is not None:
+        ide.send(*said)
+    ide.close()
+    # The session is the program of the host and not of the IDE: it lives on, and the code
+    # goes on to its end.
+    assert session.event("run.finished")["exit"] == "ok"
+
+    # The next debug run asks for the IDE again, and stops in it.
+    session.call("debug", debug)
+    ide = Ide(session.event("debug.attach")["port"])
+    try:
+        thread, frame = ide.stopped()
+        assert frame["line"] == MARKED_LINE
+        ide.done(ide.send("continue", {"threadId": thread}))
+        assert session.event("run.finished")["exit"] == "ok"
+    finally:
+        ide.close()
+    assert session.call("shutdown") == {}
+
+
+# The debugger closes its debug server by itself when its link to the IDE breaks.
+GONE = """from alyvix import node
+
+
+@node
+def run(ctx):
+    from _pydevd_bundle.pydevd_constants import get_global_debugger
+
+    get_global_debugger().dispose_and_kill_all_pydevd_threads()
+"""
+
+
+def test_a_debug_server_that_is_gone_starts_again(session: Session, tmp_path: Path) -> None:
+    workspace = started(session, tmp_path, then=GONE)
+    debug = {"options": RUN, "workspace": str(workspace)}
+    session.call("debug", debug)
+    first = session.event("debug.attach")["port"]
+    ide = Ide(first)
+    thread, _ = ide.stopped()
+    ide.done(ide.send("continue", {"threadId": thread}))
+    assert session.event("run.finished")["exit"] == "ok"
+    ide.close()
+
+    # The host is told the port of the new debug server, and the IDE stops there.
+    session.call("debug", debug)
+    again = session.event("debug.attach")["port"]
+    assert again != first
+    ide = Ide(again)
+    try:
+        thread, frame = ide.stopped()
+        assert frame["line"] == MARKED_LINE
+        ide.done(ide.send("continue", {"threadId": thread}))
         assert session.event("run.finished")["exit"] == "ok"
     finally:
         ide.close()
