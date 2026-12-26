@@ -468,8 +468,9 @@ _A debug run. Every wait of a run is announced by `paused` and ended by `resumed
   written or removed. No
   debugger is loaded until a marked line is reached. Then:
 
-  1. the runtime starts a debug server on a loopback port that the operating system chooses,
-     once for the life of the process;
+  1. the runtime starts a debug server on a loopback port that the operating system chooses.
+     The server stays while an IDE is attached to it; after the IDE left, the next marked
+     line starts a new one, on a new port;
   2. when no IDE is attached, it sends `debug.attach` (`file`, `line`, `port`) and waits for
      one to attach with the Debug Adapter Protocol; `stop` and `break` end this wait;
   3. it stops the code on the marked line, in the IDE, and sends `paused` with the reason

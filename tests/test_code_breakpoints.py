@@ -288,18 +288,6 @@ def test_a_plain_run_never_stops_in_an_ide_that_stayed_attached(
     assert session.call("shutdown") == {}
 
 
-def attached(session: Session) -> Ide:
-    """The IDE, attached where the session says. An IDE that left a moment ago can take the
-    debug server down: the session may tell its port once more before it tells the port of
-    the new one."""
-    while True:
-        port = session.event("debug.attach")["port"]
-        try:
-            return Ide(port)
-        except ConnectionRefusedError:
-            continue
-
-
 # What an IDE sends when its user ends the debug session; None when it only closes the
 # connection. The last two ask to end the program that is debugged.
 LEAVES: dict[str, tuple[str, Message] | None] = {
@@ -317,7 +305,8 @@ def test_an_ide_that_leaves_on_a_marked_line_lets_the_run_go_on(
     workspace = started(session, tmp_path)
     debug = {"options": RUN, "workspace": str(workspace)}
     session.call("debug", debug)
-    ide = Ide(session.event("debug.attach")["port"])
+    first = session.event("debug.attach")["port"]
+    ide = Ide(first)
     ide.stopped()
     said = LEAVES[leave]
     if said is not None:
@@ -327,9 +316,12 @@ def test_an_ide_that_leaves_on_a_marked_line_lets_the_run_go_on(
     # goes on to its end.
     assert session.event("run.finished")["exit"] == "ok"
 
-    # The next debug run asks for the IDE again, and stops in it.
+    # The next debug run asks for the IDE again, and stops in it. The debug server that the
+    # IDE left may not take an IDE any more, or not for long: the session tells a new one.
     session.call("debug", debug)
-    ide = attached(session)
+    again = session.event("debug.attach")["port"]
+    assert again != first
+    ide = Ide(again)
     try:
         thread, frame = ide.stopped()
         assert frame["line"] == MARKED_LINE
@@ -415,13 +407,14 @@ def test_a_debug_server_that_closes_while_the_ide_is_awaited_starts_again(
     assert session.event("run.finished")["exit"] == "ok"
     ide.close()
 
-    # The run waits for the IDE at the debug server that it has, and that server closes.
+    # The run waits for the IDE at a new debug server, and that server closes.
     session.call("debug", debug)
-    assert session.event("debug.attach")["port"] == first
+    awaited = session.event("debug.attach")["port"]
+    assert awaited != first
     (workspace / "code" / "gone").touch()
-    # The host is told again, with the port of the new debug server.
+    # The host is told again, with the port of the next debug server.
     again = session.event("debug.attach")["port"]
-    assert again != first
+    assert again not in (first, awaited)
     ide = Ide(again)
     try:
         thread, frame = ide.stopped()
