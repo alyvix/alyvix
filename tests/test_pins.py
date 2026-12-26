@@ -66,6 +66,41 @@ def test_a_pin_with_a_bad_id_or_a_repeated_id_is_left_out() -> None:
     ]
 
 
+def test_a_rule_gives_pins_only_for_the_items_that_hold_its_values() -> None:
+    descriptor = {
+        "data_inputs": [],
+        "data_outputs": [],
+        "dynamic_pins": [
+            {
+                "as": "data_outputs",
+                "from": "config_items",
+                "config": "parts",
+                "where": {"type": "text", "shown": True, "text": {"mode": "extract"}},
+                "id": "{id}_{index}",
+                "type": "string",
+            }
+        ],
+    }
+    wanted = {"type": "text", "shown": True, "text": {"mode": "extract", "language": "eng"}}
+    parts = [
+        {"id": "a", **wanted},
+        {"id": "b", **wanted, "type": "image"},
+        {"id": "c", **wanted, "text": {"mode": "read"}},
+        {"id": "d", "type": "text", "shown": True},
+        # True is not 1, and a text is not an object.
+        {"id": "e", **wanted, "shown": 1},
+        {"id": "f", **wanted, "text": "extract"},
+        "text",
+        {"id": "g", **wanted},
+    ]
+    node = {"id": "n", "type": "x", "config": {"parts": parts}}
+    # The index is the place in the whole list, also when items before give no pin.
+    assert pins_of(node, descriptor) == [
+        NodePin("data_output", "a_0", "string"),
+        NodePin("data_output", "g_7", "string"),
+    ]
+
+
 @pytest.mark.parametrize(
     ("text", "parsed"),
     [

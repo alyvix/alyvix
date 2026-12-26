@@ -25,6 +25,7 @@ from alyvix.nodes import builtin
 _MINIMAL = load_json(FIXTURES / "testcases" / "minimal" / "testcase.json")
 _SCHEMA = validator_for("testcase.schema.json")
 _EXEC = {"inputs": ["in"], "outputs": ["then", "on_failure"]}
+_VERSIONS = {kind: descriptor["version"] for kind, descriptor in node_descriptors().items()}
 
 # Node types that exist only here: they show what the interpreter did.
 TEST_DESCRIPTORS: dict[str, dict[str, Any]] = {
@@ -68,6 +69,9 @@ def node(node_id: str, kind: str, **fields: Any) -> dict[str, Any]:
     """A node. `inputs` may give plain values: each becomes a literal."""
     inputs = fields.pop("inputs", None)
     made: dict[str, Any] = {"id": node_id, "type": kind, **fields}
+    # A node is of the newest version of its type; version 1 is not written.
+    if _VERSIONS.get(kind, 1) != 1:
+        made.setdefault("version", _VERSIONS[kind])
     if inputs is not None:
         made["inputs"] = {
             pin: value if isinstance(value, dict) else {"value": value}

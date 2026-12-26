@@ -42,6 +42,7 @@ from alyvix.session.runner import (
     new_run_id,
 )
 from alyvix.testcase import pictures
+from alyvix.testcase.migrations import migrate
 from alyvix.web.user_actions import FONT_RENDERING
 
 _LOG: Final = logging.getLogger(__name__)
@@ -1091,17 +1092,17 @@ def _content(
 def _report_content(found: report.Report) -> _Json:
     """A report gives the test case that ran and what the run did, to look at and to replay:
     the loaded test case stays the one that `save` and `run` work on."""
-    # shortcut: the copy is given as it was stored, a report of an older format is not brought
-    # to the current one; do it when a second format exists.
     archive = found.archive
-    layout = archive.get(_IN_REPORT + "layout.json")
-    result = _content(
-        "report",
-        archive,
-        _document(archive, _IN_REPORT + "testcase.json"),
-        None if layout is None else _document(archive, _IN_REPORT + "layout.json"),
-        _IN_REPORT,
-    )
+    logic = _document(archive, _IN_REPORT + "testcase.json")
+    stored = archive.get(_IN_REPORT + "layout.json")
+    layout = None if stored is None else _document(archive, _IN_REPORT + "layout.json")
+    # The copy is brought to the format and the node versions of today, in memory only, so
+    # that a host can show a report of an older Alyvix: its pins have the names of today.
+    # The lines of the run keep the names the run wrote.
+    written = logic.get("format")
+    if type(written) is int and written >= 1:
+        migrate(logic, layout, written)
+    result = _content("report", archive, logic, layout, _IN_REPORT)
     # Added after the check of the answer: the reader of the report checked every line.
     result["report"] = {
         "run": found.run,

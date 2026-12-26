@@ -25,6 +25,7 @@
         {
           "id": "find",
           "type": "vision.object",
+          "version": 2,
           "config": {
             "components": [
               {
@@ -52,7 +53,7 @@
         { "kind": "exec", "from": ["start", "then"], "to": ["open", "in"] },
         { "kind": "exec", "from": ["open", "then"], "to": ["find", "in"] },
         { "kind": "exec", "from": ["find", "then"], "to": ["say", "in"] },
-        { "kind": "data", "from": ["find", "number_text"], "to": ["say", "message"] }
+        { "kind": "data", "from": ["find", "number_extracted"], "to": ["say", "message"] }
       ]
     },
     "fail": { "nodes": [{ "id": "f1", "type": "flow.start" }], "edges": [] },

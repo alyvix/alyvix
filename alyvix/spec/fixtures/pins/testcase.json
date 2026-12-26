@@ -37,11 +37,23 @@
         {
           "id": "vision",
           "type": "vision.object",
+          "version": 2,
           "config": {
             "components": [
               { "id": "panel", "type": "rectangle", "rect": { "x": 10, "y": 10, "width": 300, "height": 200 } },
               { "id": "logo", "type": "image", "rect": { "x": 20, "y": 20, "width": 64, "height": 32 } },
-              { "id": "price", "type": "text", "rect": { "x": 200, "y": 150, "width": 80, "height": 20 } }
+              {
+                "id": "price",
+                "type": "text",
+                "rect": { "x": 200, "y": 150, "width": 80, "height": 20 },
+                "text": { "mode": "read", "language": "eng" }
+              },
+              {
+                "id": "total",
+                "type": "text",
+                "rect": { "x": 200, "y": 180, "width": 80, "height": 20 },
+                "text": { "mode": "extract", "language": "eng", "extract": "number" }
+              }
             ]
           }
         },

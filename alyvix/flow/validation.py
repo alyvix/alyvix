@@ -748,11 +748,21 @@ def _indexed(node: Mapping[str, Any], descriptor: Mapping[str, Any]) -> Mapping[
     """The node with the names of its config lists replaced by names that are valid and
     differ, so that every rule of dynamic pins gives all its pins."""
     config = dict(node.get("config", {}))
-    for rule in descriptor.get("dynamic_pins", []):
+    rules = descriptor.get("dynamic_pins", [])
+    for rule in rules:
         items = config.get(rule.get("config", ""))
         if rule["from"] == "config_items" and isinstance(items, list):
+            # What a rule asks of an item (`where`) stays as it is: the rule keeps its items.
+            asked = {
+                name
+                for other in rules
+                if other.get("config") == rule["config"]
+                for name in other.get("where", {})
+            }
             config[rule["config"]] = [
-                dict.fromkeys(item, f"n{index}") if isinstance(item, dict) else f"n{index}"
+                {name: value if name in asked else f"n{index}" for name, value in item.items()}
+                if isinstance(item, dict)
+                else f"n{index}"
                 for index, item in enumerate(items)
             ]
         elif rule["from"] == "config_pins" and isinstance(items, list):

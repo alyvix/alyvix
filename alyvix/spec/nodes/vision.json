@@ -3,7 +3,7 @@
   "nodes": [
     {
       "id": "vision.object",
-      "version": 1,
+      "version": 2,
       "title": "Vision object",
       "description": "Finds a group drawn on a screenshot: one main and any number of subs, each an image, a rectangle or a text. It measures the time until the group appears, disappears, or both.",
       "capabilities": [
@@ -43,24 +43,29 @@
           "type": "boolean"
         },
         {
-          "id": "main_rect",
-          "type": "rect"
+          "id": "main_area",
+          "type": "rect",
+          "description": "The area of the picture where the main was found, whatever its type is."
         },
         {
           "id": "main_point",
-          "type": "point"
+          "type": "point",
+          "description": "The interaction point of the main."
         },
         {
-          "id": "sub_rects",
-          "type": "list<rect>"
+          "id": "sub_areas",
+          "type": "list<rect>",
+          "description": "The area where each sub was found, in the order of the subs."
         },
         {
           "id": "sub_points",
-          "type": "list<point>"
+          "type": "list<point>",
+          "description": "The interaction point of each sub, in the order of the subs."
         },
         {
-          "id": "sub_texts",
-          "type": "list<string>"
+          "id": "sub_scraped",
+          "type": "list<string>",
+          "description": "The text read in each sub, in the order of the subs, so that a position is the same sub in the three lists. A sub that is not a text has an empty entry."
         },
         {
           "id": "measure",
@@ -73,7 +78,7 @@
           "from": "config_items",
           "config": "components",
           "skip": 1,
-          "id": "{id}_rect",
+          "id": "{id}_area",
           "type": "rect"
         },
         {
@@ -89,7 +94,24 @@
           "from": "config_items",
           "config": "components",
           "skip": 1,
-          "id": "{id}_text",
+          "where": {
+            "type": "text"
+          },
+          "id": "{id}_scraped",
+          "type": "string"
+        },
+        {
+          "as": "data_outputs",
+          "from": "config_items",
+          "config": "components",
+          "skip": 1,
+          "where": {
+            "type": "text",
+            "text": {
+              "mode": "extract"
+            }
+          },
+          "id": "{id}_extracted",
           "type": "string"
         }
       ],
@@ -106,7 +128,7 @@
                   "type": "string",
                   "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
                   "maxLength": 48,
-                  "description": "Stable id, different for each component. A sub has the outputs <id>_rect, <id>_point and <id>_text; the text is empty when the sub is not a text."
+                  "description": "Stable id, different for each component. A sub has the outputs <id>_area and <id>_point; a text sub also has <id>_scraped, the text that was read, and in the mode extract <id>_extracted, the value taken from it."
                 },
                 "name": {
                   "type": "string"

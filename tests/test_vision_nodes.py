@@ -174,21 +174,24 @@ def test_an_object_appears_and_a_click_at_its_point_changes_the_page(
         ],
         [
             "find.found => found",
-            "find.main_rect => main",
-            "find.sub_texts => texts",
-            "find.number_text => number",
-            "find.number_rect => number_rect",
+            "find.main_area => main",
+            "find.sub_scraped => texts",
+            "find.number_scraped => scraped",
+            "find.number_extracted => number",
+            "find.number_area => number_area",
             "title.result => title",
         ],
         links=["find.main_point => click.point"],
     )
 
     assert done.result.error_code is None, done.ended()
-    found, main, texts, number, number_rect, title = done.seen
+    found, main, texts, scraped, number, number_area, title = done.seen
     assert (found, main) == (True, {"x": 100, "y": 80, "width": 32, "height": 32})
-    assert (texts, number, title) == (["4521"], "4521", "clicked")
+    # The text that was read is whole; the value taken from it has an output of its own.
+    assert isinstance(scraped, str) and "4521" in scraped and scraped != "4521"
+    assert (texts, number, title) == ([scraped], "4521", "clicked")
     # The place of a number is the rectangle around the words that were read.
-    assert isinstance(number_rect, dict) and 140 <= number_rect["x"] < 200
+    assert isinstance(number_area, dict) and 140 <= number_area["x"] < 200
     assert done.span("find")["status"] == "ok"
 
 
@@ -200,7 +203,7 @@ def test_a_component_gives_its_own_point_or_its_middle(
     done = run(
         vision_session,
         [goto(site, "/vision"), _object("find", components)],
-        ["find.main_point => main", "find.number_point => number", "find.number_rect => rect"],
+        ["find.main_point => main", "find.number_point => number", "find.number_area => rect"],
     )
 
     assert done.result.error_code is None, done.ended()
@@ -574,7 +577,7 @@ def test_a_disappearance_is_measured_from_the_appearance_or_from_the_start(
             _object("find", _order()[:1], inputs={"detection": detection}),
             script("times", "window.times"),
         ],
-        ["find.found => found", "find.main_rect => main", "times.result => times"],
+        ["find.found => found", "find.main_area => main", "times.result => times"],
     )
 
     assert done.result.error_code is None, done.ended()

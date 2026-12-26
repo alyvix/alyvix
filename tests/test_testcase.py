@@ -20,6 +20,7 @@ from alyvix.testcase.migrations import (
     FORMAT_MIGRATIONS,
     NODE_MIGRATIONS,
     FormatMigration,
+    Gave,
     JsonObject,
     NodeMigration,
     migrate,
@@ -256,6 +257,109 @@ def test_nodes_are_brought_to_the_newest_version_of_their_type() -> None:
     with pytest.raises(ArchiveError) as raised:
         migrate(logic, None, 1, node_migrations=chains)
     assert raised.value.kind == "newer_format"
+
+
+def test_the_edges_follow_the_output_pins_that_a_migration_renames() -> None:
+    def rename(node: JsonObject) -> dict[str, str | Gave]:
+        return {"old": "new", "gone": Gave("")}
+
+    def edge(start: list[str], end: list[str]) -> JsonObject:
+        return {"kind": "data", "from": [*start], "to": [*end]}
+
+    logic: JsonObject = {
+        "format": 1,
+        "graphs": {
+            "main": {
+                "nodes": [{"id": "n1", "type": "web.click"}, {"id": "n2", "type": "util.log"}],
+                "edges": [
+                    edge(["n1", "old"], ["n2", "old"]),
+                    edge(["n1", "gone"], ["n2", "message"]),
+                    edge(["n1", "kept"], ["n2", "gone"]),
+                    # Another node with a pin of the same name.
+                    edge(["n2", "old"], ["n1", "old"]),
+                ],
+            }
+        },
+        # The same node id in another graph: its edges are not those of the node.
+        "functions": {"other": {"nodes": [], "edges": [edge(["n1", "old"], ["x", "in"])]}},
+    }
+    migrate(logic, None, 1, node_migrations={"web.click": [rename]})
+    assert logic["graphs"] == {
+        "main": {
+            "nodes": [
+                {"id": "n1", "type": "web.click", "version": 2},
+                # The pin that is gone always gave this value: the input keeps it.
+                {"id": "n2", "type": "util.log", "inputs": {"message": {"value": ""}}},
+            ],
+            "edges": [
+                edge(["n1", "new"], ["n2", "old"]),
+                edge(["n1", "kept"], ["n2", "gone"]),
+                edge(["n2", "old"], ["n1", "old"]),
+            ],
+        }
+    }
+    assert logic["functions"] == {
+        "other": {"nodes": [], "edges": [edge(["n1", "old"], ["x", "in"])]}
+    }
+
+
+def test_a_vision_object_of_version_1_gets_the_outputs_of_version_2() -> None:
+    def text(component: str, mode: str) -> dict[str, Any]:
+        return {"id": component, "type": "text", "text": {"mode": mode, "language": "eng"}}
+
+    components = [
+        _image("logo", "logo.png", 0, 0),
+        _image("icon", "icon.png", 10, 0),
+        text("label", "read"),
+        text("total", "extract"),
+    ]
+    old = [
+        "main_rect",
+        "main_point",
+        "sub_rects",
+        "sub_points",
+        "sub_texts",
+        "icon_rect",
+        "icon_point",
+        # An image has no text: version 1 gave an empty one, version 2 has no such output.
+        "icon_text",
+        "label_rect",
+        "label_text",
+        # The mode extract gave the extracted value as the text.
+        "total_text",
+        "found",
+    ]
+    main: dict[str, Any] = {
+        "nodes": [
+            {"id": "look", "type": "vision.object", "config": {"components": components}},
+            # A node of version 2 is left as it is.
+            {"id": "new", "type": "vision.object", "version": 2},
+            {"id": "x", "type": "util.log"},
+        ],
+        "edges": [
+            {"kind": "data", "from": [start, pin], "to": ["x", pin]}
+            for start in ("look", "new")
+            for pin in old
+        ],
+    }
+    migrate({"format": 1, "graphs": {"main": main}}, None, 1)
+    assert [node.get("version") for node in main["nodes"]] == [2, 2, None]
+    # The text of an image was always empty: what it fed has that value now.
+    assert main["nodes"][2]["inputs"] == {"icon_text": {"value": ""}}
+    assert [edge["from"][1] for edge in main["edges"] if edge["from"][0] == "look"] == [
+        "main_area",
+        "main_point",
+        "sub_areas",
+        "sub_points",
+        "sub_scraped",
+        "icon_area",
+        "icon_point",
+        "label_area",
+        "label_scraped",
+        "total_extracted",
+        "found",
+    ]
+    assert [edge["from"][1] for edge in main["edges"] if edge["from"][0] == "new"] == old
 
 
 def test_every_descriptor_version_has_its_migration_chain() -> None:

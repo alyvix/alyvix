@@ -63,8 +63,23 @@ plain message, and its details go to the technical log.*
 - **vision.object.** The `components` of its config are the main (an image or a rectangle,
   never a text) and its subs, each with a `region` around the main. The rectangles of the
   config are in the definition picture: a region is placed where it is with respect to the
-  main. The outputs give the place and the centre of the main and of each sub, and the text of
-  each text sub (`<id>_rect`, `<id>_point`, `<id>_text`).
+  main.
+- **The outputs of vision.object.** The place where a component was found is its *area*
+  (a rectangle of the picture), whatever the type of the component is: `main_area` and
+  `main_point` for the main, `<id>_area` and `<id>_point` for each sub. Only a text has
+  something that was read, so only a text sub has `<id>_scraped`, the whole text read in its
+  region, and in the mode `extract` also `<id>_extracted`, the value taken from that text; an
+  image or a rectangle sub has neither. The lists `sub_areas`, `sub_points` and `sub_scraped`
+  have one entry for each sub, in the order of the subs, so that a position is the same sub
+  in the three of them: in `sub_scraped` a sub that is not a text has an empty entry.
+- **Version 1 of vision.object** named the areas `main_rect`, `sub_rects` and `<id>_rect`, and
+  gave every sub one output `<id>_text`: empty for a sub that is no text, and the extracted
+  value in the mode `extract`. A test case of that version is brought to this one when it is
+  loaded (`alyvix/testcase/migrations.py`): its edges follow the new names. An edge from the
+  text of a sub that is no text is taken away, and the input at its end keeps the empty text
+  as its own value: that is what the output always gave, so the test case does what it did.
+  An edge from `sub_texts` now starts at `sub_scraped`, which gives the text read also for a
+  sub in the mode `extract`.
 - **Detections.** `appear` waits until the object is on the page. `disappear` and
   `appear_disappear` wait until it is there and then until it is gone, within the same time
   limit; an object that stays fails with `vision_not_gone`, and the outputs are those of the

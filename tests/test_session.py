@@ -765,6 +765,49 @@ def test_load_gives_the_test_case_inside_a_report(host: Host) -> None:
     assert host.refused("validate")[1] == "not_found"
 
 
+def test_the_test_case_inside_a_report_has_the_node_versions_of_today(
+    host: Host, tmp_path: Path
+) -> None:
+    """A report of an older Alyvix: the copy of its test case is given with the pins of
+    today, and the file stays as it is."""
+    archive = Archive.read((ARCHIVES / "portal_login_timeout.report.alyvix").read_bytes())
+    logic = json.loads(archive.get("testcase/testcase.json") or b"")
+    box = {"x": 0, "y": 0, "width": 8, "height": 8}
+    sides = dict.fromkeys(("left", "up", "right", "down"), False)
+    components = [
+        {
+            "id": "logo",
+            "type": "image",
+            "rect": box,
+            "image": {"template": "logo.png", "threshold": 0.9, "colors": True},
+        },
+        {
+            "id": "label",
+            "type": "text",
+            "rect": box,
+            "region": {"rect": box, "unlimited": sides},
+            "text": {"mode": "read", "language": "eng"},
+        },
+    ]
+    main = logic["graphs"]["main"]
+    # A vision object as version 1 wrote it, with an edge from the text of its sub.
+    main["nodes"] += [
+        {"id": "look", "type": "vision.object", "config": {"components": components}},
+        {"id": "say", "type": "util.log"},
+    ]
+    main["edges"].append({"kind": "data", "from": ["look", "label_text"], "to": ["say", "message"]})
+    stored = json.dumps(logic).encode()
+    archive.insert("testcase/testcase.json", stored)
+    path = tmp_path / "older.report.alyvix"
+    path.write_bytes(archive.to_bytes())
+
+    host.initialize()
+    given = host.call("load", {"path": str(path)})["testcase"]["graphs"]["main"]
+    assert next(node for node in given["nodes"] if node["id"] == "look")["version"] == 2
+    assert given["edges"][-1]["from"] == ["look", "label_scraped"]
+    assert Archive.read(path.read_bytes()).get("testcase/testcase.json") == stored
+
+
 def test_the_pictures_of_a_report_are_given_as_files(host: Host) -> None:
     host.initialize()
     assert host.refused("report.picture", {"frame": 0}) == (

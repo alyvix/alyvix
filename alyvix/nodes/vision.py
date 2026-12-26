@@ -269,22 +269,29 @@ def find_object(ctx: NodeContext) -> str:
     places = [_NOWHERE] * len(subs) if main is None else [place or _NOWHERE for place in main.subs]
     readings = [None] * len(subs) if main is None else list(main.readings)
     place = _NOWHERE if main is None else main.place
-    ctx.set_output("main_rect", _rect_value(place))
+    ctx.set_output("main_area", _rect_value(place))
     ctx.set_output("main_point", _point_value(place, components[0].get("point")))
-    rects = [_rect_value(sub_place) for sub_place in places]
+    areas = [_rect_value(sub_place) for sub_place in places]
     points = [
         _point_value(sub_place, sub.get("point"))
         for sub_place, sub in zip(places, subs, strict=True)
     ]
-    texts = [cv.text_of(reading, sub) for reading, sub in zip(readings, subs, strict=True)]
+    # One entry for each sub, so that a position is the same sub in the three lists: a sub
+    # that is not a text has an empty one.
+    scraped = ["" if reading is None else reading.scraped_text for reading in readings]
     # Not found: the lists are empty, the outputs of each sub have nothing in them.
-    ctx.set_output("sub_rects", rects if main is not None else [])
+    ctx.set_output("sub_areas", areas if main is not None else [])
     ctx.set_output("sub_points", points if main is not None else [])
-    ctx.set_output("sub_texts", texts if main is not None else [])
-    for sub, rect, point, text in zip(subs, rects, points, texts, strict=True):
-        ctx.set_output(f"{sub['id']}_rect", rect)
+    ctx.set_output("sub_scraped", scraped if main is not None else [])
+    for sub, area, point, reading, text in zip(subs, areas, points, readings, scraped, strict=True):
+        ctx.set_output(f"{sub['id']}_area", area)
         ctx.set_output(f"{sub['id']}_point", point)
-        ctx.set_output(f"{sub['id']}_text", text)
+        # Only a text has something that was read: the other subs have no such outputs.
+        if sub["type"] == "text":
+            ctx.set_output(f"{sub['id']}_scraped", text)
+            if sub["text"]["mode"] == "extract":
+                extracted = "" if reading is None else reading.extract_text or ""
+                ctx.set_output(f"{sub['id']}_extracted", extracted)
     return "then"
 
 

@@ -146,8 +146,10 @@ def _pins_of_rule(
     elif source == "config_items":
         if isinstance(config, list) and "id" in rule:
             first = rule.get("skip", 0)
+            wanted = rule.get("where")
             for index, item in enumerate(config[first : first + MAX_PINS_OF_RULE], first):
-                yield _fill(rule["id"], index, item), kind
+                if wanted is None or _holds(item, wanted):
+                    yield _fill(rule["id"], index, item), kind
     elif source == "config_pins":
         if isinstance(config, list):
             for item in config[:MAX_PINS_OF_RULE]:
@@ -169,6 +171,17 @@ def _pins_of_rule(
             names = dict.fromkeys(found[1] for found in TEMPLATE_NAME.finditer(template))
             for name in list(names)[:MAX_PINS_OF_RULE]:
                 yield name, kind
+
+
+def _holds(item: object, wanted: object) -> bool:
+    """True when an item of a config list holds the values a rule asks for (`where`): every
+    property at the same value, an object compared property by property."""
+    if isinstance(wanted, dict):
+        return isinstance(item, dict) and all(
+            name in item and _holds(item[name], value) for name, value in wanted.items()
+        )
+    # True is not 1: the values of `where` are texts and booleans.
+    return type(item) is type(wanted) and item == wanted
 
 
 def _fill(text: str, index: int, item: object) -> str:

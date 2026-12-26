@@ -101,8 +101,12 @@ flowchart LR
 format of the manifest first, so a file of a newer format is refused with a message that names
 the version. `load` then checks that `testcase.json` and `layout.json` are JSON objects of the
 format of the manifest, and the migrations bring an older format and older node versions to the
-current ones, in memory. `save` writes a document again only when it changed, so a file that is
-loaded and saved keeps its bytes; the native module writes the hashes into the manifest (`seal`).
+current ones, in memory: a node migration can give its output pins other names, and the edges
+of its graph follow; for a pin that is gone it says the value the pin always gave, and the
+inputs it fed keep that value as their own. A session does the same for the copy of the test
+case inside a report that it opens, so a report of an older Alyvix shows with the pins of
+today. `save` writes a document again only when it changed, so a file that is loaded and
+saved keeps its bytes; the native module writes the hashes into the manifest (`seal`).
 A failed save leaves the old file as it was.*
 
 ## The archive and screenshot crates
