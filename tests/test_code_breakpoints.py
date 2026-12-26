@@ -288,6 +288,18 @@ def test_a_plain_run_never_stops_in_an_ide_that_stayed_attached(
     assert session.call("shutdown") == {}
 
 
+def attached(session: Session) -> Ide:
+    """The IDE, attached where the session says. An IDE that left a moment ago can take the
+    debug server down: the session may tell its port once more before it tells the port of
+    the new one."""
+    while True:
+        port = session.event("debug.attach")["port"]
+        try:
+            return Ide(port)
+        except ConnectionRefusedError:
+            continue
+
+
 # What an IDE sends when its user ends the debug session; None when it only closes the
 # connection. The last two ask to end the program that is debugged.
 LEAVES: dict[str, tuple[str, Message] | None] = {
@@ -317,7 +329,7 @@ def test_an_ide_that_leaves_on_a_marked_line_lets_the_run_go_on(
 
     # The next debug run asks for the IDE again, and stops in it.
     session.call("debug", debug)
-    ide = Ide(session.event("debug.attach")["port"])
+    ide = attached(session)
     try:
         thread, frame = ide.stopped()
         assert frame["line"] == MARKED_LINE
@@ -353,6 +365,61 @@ def test_a_debug_server_that_is_gone_starts_again(session: Session, tmp_path: Pa
 
     # The host is told the port of the new debug server, and the IDE stops there.
     session.call("debug", debug)
+    again = session.event("debug.attach")["port"]
+    assert again != first
+    ide = Ide(again)
+    try:
+        thread, frame = ide.stopped()
+        assert frame["line"] == MARKED_LINE
+        ide.done(ide.send("continue", {"threadId": thread}))
+        assert session.event("run.finished")["exit"] == "ok"
+    finally:
+        ide.close()
+    assert session.call("shutdown") == {}
+
+
+# The same, but only when a file `gone` appears beside the code: the test chooses the moment.
+GOES = """import sys
+import threading
+import time
+from pathlib import Path
+
+from alyvix import node
+
+
+def close_when_asked(asked):
+    from _pydevd_bundle.pydevd_constants import get_global_debugger
+
+    while not asked.exists():
+        time.sleep(0.05)
+    get_global_debugger().dispose_and_kill_all_pydevd_threads()
+
+
+@node
+def run(ctx):
+    asked = Path(sys._getframe().f_code.co_filename).with_name("gone")
+    threading.Thread(target=close_when_asked, args=(asked,), daemon=True).start()
+"""
+
+
+def test_a_debug_server_that_closes_while_the_ide_is_awaited_starts_again(
+    session: Session, tmp_path: Path
+) -> None:
+    workspace = started(session, tmp_path, then=GOES)
+    debug = {"options": RUN, "workspace": str(workspace)}
+    session.call("debug", debug)
+    first = session.event("debug.attach")["port"]
+    ide = Ide(first)
+    thread, _ = ide.stopped()
+    ide.done(ide.send("continue", {"threadId": thread}))
+    assert session.event("run.finished")["exit"] == "ok"
+    ide.close()
+
+    # The run waits for the IDE at the debug server that it has, and that server closes.
+    session.call("debug", debug)
+    assert session.event("debug.attach")["port"] == first
+    (workspace / "code" / "gone").touch()
+    # The host is told again, with the port of the new debug server.
     again = session.event("debug.attach")["port"]
     assert again != first
     ide = Ide(again)

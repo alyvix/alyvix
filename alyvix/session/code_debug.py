@@ -152,13 +152,18 @@ class CodeBreakpoints:
         from debugpy.server import api
 
         port = _listening()
-        _watch_the_stops()
         if not debugpy.is_client_connected():
             self._tell("attach", file, line, port)
             # Not `debugpy.wait_for_client`: it can be cancelled only once it has begun.
             while not debugpy.is_client_connected():
                 if self._cancelled.wait(_ATTACH_POLL_S):
                     return
+                if _debugger() is None:
+                    # The debug server closed while the IDE was awaited (an IDE that left a
+                    # moment ago can take it down): the IDE is asked to a new one.
+                    port = _listening()
+                    self._tell("attach", file, line, port)
+        _watch_the_stops()
         # The debugger must follow this thread, or a step after the stop would not stop again.
         api._settrace(  # type: ignore[no-untyped-call]
             suspend=False, trace_only_current_thread=True, patch_multiprocessing=False

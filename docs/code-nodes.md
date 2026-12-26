@@ -397,7 +397,7 @@ the session lives on and the next debug run stops in an IDE again.
 | --- | --- |
 | It disconnects, or its connection closes | The code goes on. The next marked line sends a new `debug.attach`, with the same port. |
 | It asks to end the program that it debugs (the "Stop" of an IDE: `terminate`, or `disconnect` with `terminateDebuggee`) | The same: the request is changed into "let the code go on and leave" (`_leave_when_told_to_end`). The session is never ended from an IDE. |
-| The debugger closed its debug server (it does so when its link to the IDE breaks) | The next marked line starts a new debug server (`_listening`), and `debug.attach` carries its new port. |
+| The debugger closed its debug server (it does so when its link to the IDE breaks: an IDE that disconnects and closes its connection without waiting for the answer is enough) | The next marked line starts a new debug server (`_listening`), and `debug.attach` carries its new port. When the server closes while a marked line waits for the IDE, a second `debug.attach` follows with the new port. |
 
 The programs that the code of a test case starts are not debugged: the debugger is told not
 to follow child processes.
