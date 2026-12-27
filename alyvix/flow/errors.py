@@ -7,6 +7,7 @@ A failure is an `Exception`: the implementation of a node raises it. A signal is
 `BaseException`, so that an `except Exception` in the code of a node cannot swallow it.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -43,6 +44,13 @@ class NodeFailure(Exception):
         # Graph id and node id of the node that raised it, also a pure node. Set by the
         # interpreter.
         self.origin: tuple[str, str] | None = None
+
+
+def component_named(component: Mapping[str, object]) -> str:
+    """How a message names a component of a vision object, so that the user finds it
+    in the list: by the name they gave it, with its id, or by its id alone."""
+    name, ident = component.get("name"), component.get("id")
+    return f"'{name}' ({ident})" if name else f"'{ident}'"
 
 
 class NodeTimeout(NodeFailure):

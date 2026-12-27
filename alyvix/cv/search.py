@@ -32,6 +32,7 @@ from alyvix._native import (
 )
 from alyvix._native import find_object as native_find_object
 from alyvix.cv.errors import VisionFailure
+from alyvix.flow.errors import component_named
 from alyvix.ocr import Reading, Rect
 
 _LOG = logging.getLogger(__name__)
@@ -369,7 +370,7 @@ def object_of(components: Sequence[Mapping[str, Any]], templates: Templates) -> 
         region = sub.get("region")
         if region is None:
             raise VisionFailure(
-                "region_missing", f"The sub '{sub['id']}' has no region of interest."
+                "region_missing", f"The sub {component_named(sub)} has no region of interest."
             )
         rect, unlimited = region["rect"], region["unlimited"]
         made.append(
@@ -390,8 +391,18 @@ def _component(component: Mapping[str, Any], templates: Templates) -> Search | T
     if settings is None:
         raise VisionFailure(
             "component_settings_missing",
-            f"The component '{component['id']}' has no {kind} settings.",
+            f"The component {component_named(component)} has no {kind} settings.",
         )
+    try:
+        return _search_of(kind, settings, templates)
+    except VisionFailure as failure:
+        # The settings of one component cannot be used: the failure says which one.
+        raise VisionFailure(
+            failure.code, f"The component {component_named(component)}: {failure.message}"
+        ) from None
+
+
+def _search_of(kind: str, settings: Mapping[str, Any], templates: Templates) -> Search | Text:
     if kind == "image":
         return ImageSearch(
             template(templates(settings["template"])), settings["threshold"], settings["colors"]

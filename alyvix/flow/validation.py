@@ -33,6 +33,7 @@ from jsonschema import Draft202012Validator
 
 from alyvix import ocr, spec
 from alyvix.flow.code import PYTHON, SCRIPT, CodeInvalid, parse, path_of, signature
+from alyvix.flow.errors import component_named
 from alyvix.flow.pins import (
     SCALAR_TYPES,
     NodePin,
@@ -207,7 +208,8 @@ def _templates(testcase: Mapping[str, Any], templates: Collection[str]) -> Itera
                 if isinstance(name, str) and name not in templates:
                     yield Issue(
                         "template_missing",
-                        f"The template '{name}' of the component '{component.get('id')}' is not "
+                        f"The template '{name}' of the component "
+                        f"{component_named(component)} is not "
                         "among the templates of the test case.",
                         graph,
                         node["id"],
@@ -226,22 +228,23 @@ def _vision_object(config: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
         if name in seen:
             yield "component_twice", f"Two components have the id '{name}'."
         seen.add(name)
+        named = component_named(component)
         kind = component["type"]
         if kind not in component:
-            yield "component_settings_missing", f"The component '{name}' has no {kind} settings."
+            yield "component_settings_missing", f"The component {named} has no {kind} settings."
         others = [other for other in _COMPONENT_TYPES if other != kind and other in component]
         if others:
             yield (
                 "component_settings_invalid",
-                f"The component '{name}' is a {kind}: it cannot have {others[0]} settings.",
+                f"The component {named} is a {kind}: it cannot have {others[0]} settings.",
             )
         if index > 0 and "region" not in component:
-            yield "region_missing", f"The sub '{name}' has no region of interest."
+            yield "region_missing", f"The sub {named} has no region of interest."
         text = component.get("text")
         if kind == "text" and text is not None:
             problem = ocr.settings_problem(text["mode"], text.get("pattern"), text.get("extract"))
             if problem is not None:
-                yield problem[0], f"The component '{name}': {problem[1]}"
+                yield problem[0], f"The component {named}: {problem[1]}"
 
 
 def _pins(items: object) -> list[dict[str, Any]]:

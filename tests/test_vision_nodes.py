@@ -25,7 +25,7 @@ from web_cases import goto, lit, run, script, step
 
 from alyvix import report, testcase
 from alyvix._native import Archive, ImageSearch, Picture, Screenshot
-from alyvix.cv import VisionNotFound
+from alyvix.cv import VisionFailure, VisionNotFound
 from alyvix.cv import page as cv_page
 from alyvix.cv import search as cv_search
 from alyvix.flow import check
@@ -846,6 +846,29 @@ def test_a_template_must_be_one_of_the_test_case() -> None:
     assert _issues(_order(), frozenset({"other.png"})) == ["template_missing"]
     # Without the archive, the templates are not looked for.
     assert _issues(_order()) == []
+
+
+def test_a_component_that_cannot_be_used_is_named_as_the_user_sees_it() -> None:
+    """The problems of a test case and the failure of a search say which component it is: by
+    its id, and by the name the user gave it when it has one."""
+    components = _order()
+    components[1]["text"].update(mode="check")
+    message = "This text needs a pattern to look for."
+
+    def problems() -> list[str]:
+        logic = document(graph([START, _object("find", components)], ["start.then -> find"]))
+        return [issue.message for issue in check(logic, None)]
+
+    def failure() -> tuple[str, str]:
+        with pytest.raises(VisionFailure) as raised:
+            cv_search.object_of(components, lambda _name: b"")
+        return raised.value.code, raised.value.message
+
+    assert problems() == [f"The component 'number': {message}"]
+    assert failure() == ("pattern_missing", f"The component 'number': {message}")
+    components[1]["name"] = "Order number"
+    assert problems() == [f"The component 'Order number' (number): {message}"]
+    assert failure() == ("pattern_missing", f"The component 'Order number' (number): {message}")
 
 
 # The functions of alyvix.cv in a code node --------------------------------------------------
