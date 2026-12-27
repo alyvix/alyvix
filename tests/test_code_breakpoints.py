@@ -318,9 +318,9 @@ def test_an_ide_that_leaves_on_a_marked_line_lets_the_run_go_on(
 
     # The next debug run asks for the IDE again, and stops in it. The debug server that the
     # IDE left may not take an IDE any more, or not for long: the session tells a new one.
+    # Its port says nothing: the system may give the number of a server that ended.
     session.call("debug", debug)
     again = session.event("debug.attach")["port"]
-    assert again != first
     ide = Ide(again)
     try:
         thread, frame = ide.stopped()
@@ -358,7 +358,6 @@ def test_a_debug_server_that_is_gone_starts_again(session: Session, tmp_path: Pa
     # The host is told the port of the new debug server, and the IDE stops there.
     session.call("debug", debug)
     again = session.event("debug.attach")["port"]
-    assert again != first
     ide = Ide(again)
     try:
         thread, frame = ide.stopped()
@@ -409,12 +408,10 @@ def test_a_debug_server_that_closes_while_the_ide_is_awaited_starts_again(
 
     # The run waits for the IDE at a new debug server, and that server closes.
     session.call("debug", debug)
-    awaited = session.event("debug.attach")["port"]
-    assert awaited != first
+    session.event("debug.attach")
     (workspace / "code" / "gone").touch()
     # The host is told again, with the port of the next debug server.
     again = session.event("debug.attach")["port"]
-    assert again not in (first, awaited)
     ide = Ide(again)
     try:
         thread, frame = ide.stopped()
