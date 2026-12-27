@@ -56,7 +56,11 @@
               "type": "string",
               "pattern": "^[a-z][a-z0-9_]*$"
             },
-            "problems": { "type": "array", "items": { "$ref": "#/$defs/problem" } }
+            "problems": { "type": "array", "items": { "$ref": "#/$defs/problem" } },
+            "component_id": {
+              "description": "The component of a vision object that a refusal of vision.test is about.",
+              "type": "string"
+            }
           },
           "required": ["code"],
           "additionalProperties": false

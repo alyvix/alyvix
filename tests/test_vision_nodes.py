@@ -862,6 +862,8 @@ def test_a_component_that_cannot_be_used_is_named_as_the_user_sees_it() -> None:
     def failure() -> tuple[str, str]:
         with pytest.raises(VisionFailure) as raised:
             cv_search.object_of(components, lambda _name: b"")
+        # The id goes with the failure too, for an editor that selects the component.
+        assert raised.value.component == "number"
         return raised.value.code, raised.value.message
 
     assert problems() == [f"The component 'number': {message}"]

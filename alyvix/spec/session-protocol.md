@@ -315,7 +315,8 @@ test case.
 - A `config` that is not one of a vision object is refused with `components_invalid`, a template
   that is nowhere with `template_missing`; the other refusals have the codes and messages of a
   vision step that fails in a run. A refusal about one component names it as the editor lists
-  it: by its id, and by its name too when it has one (`The component 'Order number' (c2): …`).
+  it: by its id, and by its name too when it has one (`The component 'Order number' (c2): …`),
+  and carries the id in `data.component_id`, so the editor can select that component.
 
 ```mermaid
 sequenceDiagram

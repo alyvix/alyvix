@@ -1940,6 +1940,18 @@ def test_a_picture_of_the_page_is_captured_and_an_object_is_tried_on_it(
     assert not partly["found"]
     assert partly["matches"] == [*tried["matches"], {"component_id": "c2", "found": False}]
 
+    # A component that cannot be used: the refusal names it, and carries its id.
+    unset = {
+        **{name: value for name, value in absent.items() if name != "rectangle"},
+        "type": "text",
+        "text": {"mode": "check", "language": "eng"},
+    }
+    refused = host.answer(
+        host.send("vision.test", {**drawn, "config": {"components": [main, unset]}})
+    )["error"]
+    assert refused["message"] == "The component 'c2': This text needs a pattern to look for."
+    assert refused["data"] == {"code": "pattern_missing", "component_id": "c2"}
+
     # Without the picture it was drawn on, a template must be one of the test case.
     alone = {"image_path": shot["path"], "config": {"components": [main]}}
     assert host.refused("vision.test", alone)[1] == "template_missing"

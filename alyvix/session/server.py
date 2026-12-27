@@ -118,6 +118,7 @@ class _Refusal(Exception):
         *,
         code: int = protocol.RUNTIME_ERROR,
         problems: Sequence[flow.Issue] = (),
+        component: str | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
@@ -125,6 +126,8 @@ class _Refusal(Exception):
         self.name = name
         self.message = message
         self.problems = problems
+        # The component of a vision object that the refusal is about.
+        self.component = component
 
 
 class Server:
@@ -935,7 +938,7 @@ class Server:
                 components, image, vision.templates(components, definition, stored), scale
             )
         except VisionFailure as failure:
-            raise _Refusal(failure.code, failure.message) from None
+            raise _Refusal(failure.code, failure.message, component=failure.component) from None
 
     def _suggest(self, params: _Json) -> _Json:
         image = self._session_picture(params["image_path"])
@@ -998,6 +1001,8 @@ class Server:
             error["data"] = {"code": refusal.name}
             if refusal.problems:
                 error["data"]["problems"] = _problems(refusal.problems)
+            if refusal.component is not None:
+                error["data"]["component_id"] = refusal.component
         self._send({"jsonrpc": "2.0", "id": request_id, "error": error})
 
     def _send(self, message: _Json) -> None:
