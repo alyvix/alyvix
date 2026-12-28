@@ -541,17 +541,33 @@ def _flash(shown: int, hidden: int) -> dict[str, Any]:
 def test_the_measure_of_an_object_is_the_time_until_the_page_showed_it(
     vision_session: WebSession, site: str
 ) -> None:
+    # The page gives its times when the frame that shows the logo was painted.
+    painted = (
+        "new Promise(done => { const look = () => window.times.shown"
+        " ? done(window.times) : requestAnimationFrame(look); look(); })"
+    )
     done = run(
         vision_session,
-        [goto(site, "/flash"), _flash(600, 0), _object("find", _order()[:1])],
-        ["find.found => found"],
+        [
+            goto(site, "/flash"),
+            _flash(600, 0),
+            _object("find", _order()[:1]),
+            script("times", painted),
+        ],
+        ["find.found => found", "times.result => times"],
     )
 
-    assert done.seen == [True]
-    span = done.span("find")
-    # The node starts a moment after the page was told to show the logo in 600 ms, and a slow
-    # machine shows it later than it was told.
-    assert 450_000 <= span["duration_us"] <= 900_000
+    found, times = done.seen
+    assert found is True
+    assert isinstance(times, dict)
+    span, told = done.span("find"), done.span("flash")
+    # What the page really did: a loaded machine runs its timers late, and starts the node late.
+    # The page was told at some moment of the step before, so the node began this long after.
+    shown_ms = times["shown"] - times["told"]
+    began_ms = (span["start_offset_us"] - told["start_offset_us"]) / 1000
+    earliest_ms = shown_ms - began_ms
+    latest_ms = earliest_ms + told["wall_us"] / 1000
+    assert earliest_ms - 150 <= span["duration_us"] / 1000 <= latest_ms + 150
     assert span["duration_us"] < span["wall_us"]
     assert span["attributes"]["accuracy_ms"] == pytest.approx(FRAME_MS, abs=0.1)
 
