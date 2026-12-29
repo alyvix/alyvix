@@ -395,6 +395,24 @@ class _Graph:
                 elif node_id in grouped:
                     yield self._issue("node_in_two_groups", "The node is in two groups.", node_id)
                 grouped.add(node_id)
+        parents = {group["id"]: group.get("parent") for group in self._body.get("groups", [])}
+        for group in self._body.get("groups", []):
+            parent = group.get("parent")
+            if parent is not None and parent not in parents:
+                yield self._issue(
+                    "group_parent_unknown",
+                    f"The group '{group['name']}' lies in a group that is not in the graph.",
+                )
+            around: set[str] = set()
+            while parent is not None and parent not in around:
+                around.add(parent)
+                parent = parents.get(parent)
+            if group["id"] in around:
+                yield self._issue(
+                    "group_in_itself",
+                    f"The group '{group['name']}' lies in itself, directly or through another "
+                    "group.",
+                )
 
     # Nodes -----------------------------------------------------------------------------------
 

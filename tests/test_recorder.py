@@ -622,6 +622,216 @@ def test_a_group_that_the_flow_did_not_reach_is_not_executed_with_its_nodes() ->
     assert "start_offset_us" not in done.span("Login")
 
 
+# Groups in groups --------------------------------------------------------------------------
+
+
+def nested(page: list[str], form: list[str], **measures: Any) -> list[dict[str, Any]]:
+    """The group "Form" with these nodes, in the group "Page" with these other nodes. Both
+    are measured; `page_measure` and `form_measure` are the measures they have instead."""
+    on = {"enabled": True}
+    return [
+        {
+            "id": "form",
+            "name": "Form",
+            "parent": "page",
+            "nodes": form,
+            "measure": measures.get("form_measure", on),
+        },
+        {
+            "id": "page",
+            "name": "Page",
+            "nodes": page,
+            "measure": measures.get("page_measure", on),
+        },
+    ]
+
+
+OFF = {"enabled": False}
+
+
+def test_a_measured_group_in_a_measured_group_is_a_span_inside_its_span() -> None:
+    steps = (step("a", 1), step("b", 2), step("c", 4), step("d", 8), step("e", 16))
+    done = record(document(chain(*steps, groups=nested(["a", "d"], ["b", "c"]))))
+    assert done.tree()[1:-1] == [
+        ("graph", "main", "ok", "case"),
+        ("group", "Page", "ok", "main"),
+        ("node", "a", "ok", "Page"),
+        ("group", "Form", "ok", "Page"),
+        ("node", "b", "ok", "Form"),
+        ("node", "c", "ok", "Form"),
+        ("node", "d", "ok", "Page"),
+        ("node", "e", "ok", "main"),
+    ]
+    for name, duration in (("page", 15.0), ("form", 6.0)):
+        measure = done.recorder.measure_of("main", group=name)
+        assert measure is not None
+        assert measure["duration_ms"] == duration
+    # The spans directly inside the page: a, the form and d.
+    groups = nested(
+        ["a", "d"], ["b", "c"], page_measure={"enabled": True, "rollup": "sum_of_children"}
+    )
+    assert record(document(chain(*steps, groups=groups))).span("Page")["duration_us"] == 15000
+
+
+def test_a_group_without_a_measure_is_passed_over_in_the_tree() -> None:
+    steps = (step("a"), step("b"), step("c"))
+    inner = record(document(chain(*steps, groups=nested(["a", "c"], ["b"], page_measure=OFF))))
+    assert inner.tree()[2:6] == [
+        ("node", "a", "ok", "main"),
+        ("group", "Form", "ok", "main"),
+        ("node", "b", "ok", "Form"),
+        ("node", "c", "ok", "main"),
+    ]
+    outer = record(document(chain(*steps, groups=nested(["a", "c"], ["b"], form_measure=OFF))))
+    assert outer.tree()[2:6] == [
+        ("group", "Page", "ok", "main"),
+        ("node", "a", "ok", "Page"),
+        ("node", "b", "ok", "Page"),
+        ("node", "c", "ok", "Page"),
+    ]
+
+
+def test_a_group_that_hides_what_is_inside_hides_the_groups_too() -> None:
+    hiding = {"enabled": True, "children": False}
+    groups = nested(["a"], ["b", "c"], page_measure=hiding)
+    done = record(document(chain(step("a", 1), step("b", 2), step("c", 4), groups=groups)))
+    assert done.tree()[2:-1] == [("group", "Page", "ok", "main")]
+    assert done.span("Page")["duration_us"] == 7000
+    assert done.recorder.measure_of("main", group="form") is None
+    # Also when the flow stops in the page, before the form or inside it.
+    for name in ("a", "b"):
+        steps = [step(item, fail="broken" if item == name else "") for item in ("a", "b", "c")]
+        broken = record(document(chain(*steps, groups=groups)))
+        assert broken.tree()[2:3] == [("group", "Page", "failed", "main")]
+        assert broken.tree()[3][0] == "graph"
+
+
+def test_a_group_ends_with_the_last_node_of_a_group_inside_it() -> None:
+    names = ("loop", "b", "after")
+    groups = nested(["loop"], ["b"])
+    testcase = document(chain(*(step(name) for name in names), groups=groups))
+    now = [0.0]
+    recorder = SpanRecorder(
+        compile_testcase(testcase), _DESCRIPTORS, name="case", clock=lambda: now[0]
+    )
+    recorder.run_started()
+    recorder.graph_started("main")
+    loop, b, after = (Position("main", name, (), ()) for name in names)
+
+    def lasted() -> dict[str, int]:
+        return {span["name"]: span["wall_us"] for span in recorder.spans if span["kind"] == "group"}
+
+    # The page ends with a node of its own, which ends after the form.
+    recorder.before_node(loop)
+    recorder.before_node(b)
+    now[0] = 0.005
+    recorder.after_node(b, None, False)
+    now[0] = 0.006
+    recorder.after_node(loop, None, False)
+    now[0] = 0.009
+    recorder.before_node(after)
+    assert lasted() == {"Form": 5000, "Page": 6000}
+    recorder.after_node(after, None, False)
+    # The page ends with a node of the form.
+    recorder.spans.clear()
+    recorder.before_node(b)
+    now[0] = 0.011
+    recorder.after_node(b, None, False)
+    now[0] = 0.020
+    recorder.before_node(after)
+    assert lasted() == {"Form": 2000, "Page": 2000}
+
+
+def test_groups_in_groups_begin_again_with_the_turns_of_the_loops_around_them() -> None:
+    loop = node("loop", "flow.for_range", inputs={"end": 2})
+    main = graph(
+        [START, loop, step("a", 1), step("b", 2)],
+        ["start.then -> loop", "loop.body -> a", "a.then -> b"],
+    )
+
+    def spans() -> list[tuple[str, list[int], int]]:
+        return [
+            (span["name"], span["iteration"], span["duration_us"])
+            for span in record(document(main)).recorder.spans
+            if span["kind"] == "group"
+        ]
+
+    # The loop is around both groups.
+    main["groups"] = nested([], ["a", "b"])
+    assert spans() == [
+        ("Page", [0], 3000),
+        ("Form", [0], 3000),
+        ("Page", [1], 3000),
+        ("Form", [1], 3000),
+    ]
+    # The loop is in the page, around the form.
+    main["groups"] = nested(["loop"], ["a", "b"])
+    assert spans() == [("Page", [], 6000), ("Form", [0], 3000), ("Form", [1], 3000)]
+    # The loop is in the form.
+    main["groups"] = nested([], ["loop", "a", "b"])
+    assert spans() == [("Page", [], 6000), ("Form", [], 6000)]
+
+
+def test_groups_in_groups_that_the_flow_did_not_reach_are_not_executed() -> None:
+    names = ("a", "b", "c", "d")
+
+    def tree(stop: str, **groups: list[str]) -> list[tuple[object, ...]]:
+        steps = [step(name, fail="broken" if name == stop else "") for name in names]
+        found = record(document(chain(*steps, groups=nested(**groups)))).tree()
+        return [line for line in found if line[0] in ("group", "node") and line[1] != stop]
+
+    # The flow was in neither.
+    assert tree("a", page=["d"], form=["b", "c"]) == [
+        ("group", "Page", "not_executed", "main"),
+        ("group", "Form", "not_executed", "Page"),
+        ("node", "b", "not_executed", "Form"),
+        ("node", "c", "not_executed", "Form"),
+        ("node", "d", "not_executed", "Page"),
+    ]
+    # The flow was in the page, not in the form.
+    assert tree("a", page=["a", "d"], form=["b", "c"]) == [
+        ("group", "Page", "failed", "main"),
+        ("group", "Form", "not_executed", "Page"),
+        ("node", "b", "not_executed", "Form"),
+        ("node", "c", "not_executed", "Form"),
+        ("node", "d", "not_executed", "Page"),
+    ]
+    # The flow was in both.
+    assert tree("a", page=["c"], form=["a", "b"]) == [
+        ("group", "Page", "failed", "main"),
+        ("group", "Form", "failed", "Page"),
+        ("node", "b", "not_executed", "Form"),
+        ("node", "c", "not_executed", "Page"),
+        ("node", "d", "not_executed", "main"),
+    ]
+
+
+def test_groups_in_groups_on_a_branch_that_was_not_taken_have_no_span() -> None:
+    main = graph(
+        [
+            START,
+            node("if", "flow.if", inputs={"condition": False}),
+            step("a"),
+            step("b"),
+            step("c"),
+        ],
+        ["start.then -> if", "if.true -> a", "a.then -> b", "if.false -> c"],
+        groups=nested(["a"], ["b"]),
+    )
+    assert record(document(main)).tree()[2:-1] == [("node", "c", "ok", "main")]
+
+
+def test_groups_in_groups_of_a_function_that_was_not_called_are_not_executed() -> None:
+    f = function([ENTRY, step("inner")], ["entry.then -> inner"], groups=nested([], ["inner"]))
+    done = record(document(chain(step("a", fail="broken"), call()), functions={"f": f}))
+    assert done.tree()[3:7] == [
+        ("function_call", "A function call", "not_executed", "main"),
+        ("group", "Page", "not_executed", "A function call"),
+        ("group", "Form", "not_executed", "Page"),
+        ("node", "inner", "not_executed", "Form"),
+    ]
+
+
 # Function calls ----------------------------------------------------------------------------
 
 
@@ -1146,6 +1356,17 @@ def test_a_log_line_of_a_node_is_a_line_of_the_user_with_the_span_around_it() ->
 
 
 # The stable set ----------------------------------------------------------------------------
+
+
+def test_in_the_stable_set_a_group_comes_before_the_groups_and_the_nodes_inside_it() -> None:
+    marked = {"enabled": True, "always_reported": True}
+    main = chain(
+        step("a", measure=marked),
+        step("b"),
+        groups=nested(["b"], ["a"], page_measure=marked, form_measure=marked),
+    )
+    stable = stable_measures(compile_testcase(document(main)), _DESCRIPTORS)
+    assert [item.name for item in stable] == ["Page", "Form", "a"]
 
 
 def test_the_stable_set_is_what_the_test_case_marks_always_reported_in_its_order() -> None:

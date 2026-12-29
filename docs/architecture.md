@@ -288,7 +288,7 @@ flowchart TB
 ```
 
 *What happens when a node fails. A timeout is a failure too (`NodeTimeout`): of the node that
-waited longer than its `timeout_ms`, or than what was left of the budget of its group
+waited longer than its `timeout_ms`, or than what was left of the budget of a group around it
 (`budget_ms`) or of the function call around it (`timeout_ms` of the call node). An error in the
 code of a node that is not a `NodeFailure` becomes the failure `internal_error`: its details go
 to the log of the program, never into the message.*

@@ -76,6 +76,18 @@ def grouped(*groups: list[str]) -> dict[str, Any]:
     return testcase
 
 
+def nested(**parents: str | None) -> dict[str, Any]:
+    """A test case with these groups, each with the group it lies in; the first holds the
+    node `a`."""
+    testcase = case(log("a", {"value": "hello"}))
+    testcase["graphs"]["main"]["groups"] = [
+        {"id": group, "name": f"Group {group}", "nodes": [] if index else ["a"]}
+        | ({} if parent is None else {"parent": parent})
+        for index, (group, parent) in enumerate(parents.items())
+    ]
+    return testcase
+
+
 def without_start() -> dict[str, Any]:
     testcase = case()
     testcase["graphs"]["main"]["nodes"] = []
@@ -153,6 +165,22 @@ CASES: list[tuple[str, dict[str, Any], list[tuple[str | None, ...]]]] = [
         [("group_node_unknown", "main", "ghost", None)],
     ),
     ("a node in two groups", grouped(["a"], ["a"]), [("node_in_two_groups", "main", "a", None)]),
+    ("groups in groups, in any order", nested(form="page", page="site", site=None), []),
+    (
+        "a group in a group that is not there",
+        nested(form="page", page="ghost"),
+        [("group_parent_unknown", "main", None, None)],
+    ),
+    (
+        "a group that names itself",
+        nested(form="form", page=None),
+        [("group_in_itself", "main", None, None)],
+    ),
+    (
+        "two groups that lie in each other, with a third in one of them",
+        nested(form="page", page="site", site="page"),
+        [("group_in_itself", "main", None, None)] * 2,
+    ),
     (
         "a node saved with another version of its type",
         case({**log("a", {"value": "hello"}), "version": 9}),
@@ -424,6 +452,19 @@ def test_the_message_names_the_types_a_limited_type_variable_may_take() -> None:
     assert [issue.message for issue in validate(testcase, DESCRIPTORS)] == [
         "A value of type string cannot go into an input of type integer or float or duration.",
         "The value of the input 'b' is not of its type, integer or float or duration.",
+    ]
+
+
+def test_the_message_about_a_group_in_a_group_names_the_group() -> None:
+    def messages(**parents: str | None) -> list[str]:
+        return [issue.message for issue in validate(nested(**parents), DESCRIPTORS)]
+
+    assert messages(form="ghost") == [
+        "The group 'Group form' lies in a group that is not in the graph."
+    ]
+    assert messages(form="page", page="form") == [
+        f"The group 'Group {name}' lies in itself, directly or through another group."
+        for name in ("form", "page")
     ]
 
 

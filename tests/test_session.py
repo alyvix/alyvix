@@ -5,6 +5,7 @@
 events on another. Every message of the server is checked against the schemas of the protocol.
 """
 
+import itertools
 import json
 import os
 import queue
@@ -1824,6 +1825,49 @@ def test_a_debug_run_waits_at_breakpoints_and_goes_on_by_steps(host: Host, tmp_p
     finished = host.until("run.finished")
     assert finished["error_code"] == "stop_requested"
     assert "last" not in user_logs(host.events)
+
+
+def test_the_steps_over_and_out_of_groups_in_groups(host: Host, tmp_path: Path) -> None:
+    order = ["first", "open", "name", "send", "check", "last"]
+    main = graph(
+        [START, *(say(name, name) for name in order)],
+        [f"{one}.then -> {two}" for one, two in itertools.pairwise(["start", *order])],
+        groups=[
+            {"id": "page", "name": "Page", "nodes": ["open", "check"]},
+            {"id": "form", "name": "Form", "parent": "page", "nodes": ["name", "send"]},
+        ],
+    )
+    host.initialize()
+    host.call("load", {"path": str(saved(tmp_path, document(main)))})
+
+    def steps(start: str, *commands: str) -> list[str]:
+        """Where the run waits after each step of a debug run that begins at a node."""
+        host.call("set_breakpoints", breakpoints(f"main:{start}"))
+        host.events.clear()
+        host.call("debug", {"options": RUN})
+        assert host.until("paused")["node"] == start
+        found = [step(host, command)[2] for command in commands]
+        host.call("stop")
+        host.until("run.finished")
+        return found
+
+    # From a node in no group: the page is one step.
+    assert steps("first", "step_over") == ["last"]
+    # From the page: the form is one step.
+    assert steps("open", "step_over", "step_over") == ["check", "last"]
+    assert steps("open", "step_out") == ["last"]
+    # From the form: its nodes, then the page around it.
+    assert steps("name", "step_over", "step_over") == ["send", "check"]
+    assert steps("name", "step_out", "step_out") == ["check", "last"]
+    # Out of the graph from a node in no group: the run goes on to its end.
+    host.call("set_breakpoints", breakpoints("main:first"))
+    host.events.clear()
+    host.call("debug", {"options": RUN})
+    host.until("paused")
+    host.events.clear()
+    host.call("step_out")
+    assert host.until("run.finished")["exit"] == "ok"
+    assert "paused" not in names(host.events)
 
 
 def test_the_values_of_a_run_that_waits_are_read_and_changed(host: Host, tmp_path: Path) -> None:

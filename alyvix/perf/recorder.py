@@ -8,6 +8,7 @@ The tree of spans:
 
 - one `run` span, with one `graph` span for each event graph that ran;
 - a `group` span for a group whose measure is enabled, each time the flow enters the group;
+  it holds the spans of its nodes and of the groups inside it;
 - a `node` span for a node whose type is measurable, unless its measure is switched off; for
   `flow.call_function` the span has the kind `function_call` and holds the spans of the
   function;
@@ -104,8 +105,8 @@ class _Frame:
     parent: _Open
     # True when a scope above measures itself and not what is inside (`children: false`).
     hidden: bool
-    group: Group | None = None
-    group_span: _Open | None = None
+    # The groups the flow is in, the outermost first, each with its span when it has one.
+    groups: list[tuple[Group, _Open | None]] = field(default_factory=list)
     # Custom measures begun by `perf.scope_begin` and not ended yet, by the id of that node.
     scopes: dict[str, _Open] = field(default_factory=dict)
 
@@ -168,7 +169,7 @@ class SpanRecorder(Observer):
         self._details: dict[tuple[_Stack, str], _Details | None] = {}
         self._measures: dict[tuple[str, str, str], Record] = {}
         # For the reports of one stop: the span and the `hidden` flag for what is inside a
-        # call that was not executed, and the span of a group that was not entered.
+        # call that was not executed, and the spans of the groups that were not entered.
         self._skipped_calls: dict[_Stack, tuple[int, bool]] = {}
         self._skipped_groups: dict[tuple[_Stack, str], int] = {}
 
@@ -238,25 +239,7 @@ class SpanRecorder(Observer):
         graph = self._graph(position)
         node = graph.nodes[position.node]
         frame = self._frame(position)
-        group = graph.groups.get(node.id)
-        open_span = frame.group_span
-        if group != frame.group or (
-            # A new turn of a loop around the group: the group begins again.
-            open_span is not None
-            and list(position.iteration[: len(open_span.record["iteration"])])
-            != open_span.record["iteration"]
-        ):
-            self._end_group(frame)
-            frame.group = group
-            if group is not None and group.measure is not None and _enabled(group.measure):
-                frame.group_span = self._start(
-                    "group",
-                    {"graph": graph.id, "group": group.id},
-                    group.measure.get("name", group.name),
-                    position.iteration,
-                    frame.parent,
-                    group.measure,
-                )
+        self._enter_groups(frame, graph, position)
         parent, hidden = self._place(frame, graph, node.id)
         settings = _settings(self._program, self._descriptors, node)
         if hidden or settings is None:
@@ -307,8 +290,9 @@ class SpanRecorder(Observer):
             left.worst = _FAILED
             self._finish(left, contained=True)
         span = self._nodes.pop((position.call_stack, node.id), None)
-        if frame.group_span is not None and graph.groups.get(node.id) == frame.group:
-            frame.group_span.last_end = self._now()
+        for _, group_span in _entered(frame, graph, node.id):
+            if group_span is not None:
+                group_span.last_end = self._now()
         if span is None:
             if failure is not None and not handled:
                 # The node has no span, but its failure is one of the scope around it.
@@ -330,33 +314,34 @@ class SpanRecorder(Observer):
         graph = self._graph(position)
         node = graph.nodes[position.node]
         stack = position.call_stack
-        group = graph.groups.get(node.id)
+        # The groups around the node that the flow was not in: they were not executed either.
+        missed = graph.groups_around(node.id)
         skipped = self._skipped_calls.get(stack)
-        frame: _Frame | None = None
         if skipped is None:
             frame = self._frame(position)
             parent, hidden = self._place(frame, graph, node.id)
             parent_id: int = parent.record["span_id"]
-            base_id: int = frame.parent.record["span_id"]
+            missed = missed[len(_entered(frame, graph, node.id)) :]
         else:
             # A node of a function whose call was not executed.
             parent_id, hidden = skipped
-            base_id = parent_id
-        if group is not None and _enabled(group.measure) and not hidden:
-            hidden = (group.measure or {}).get("children") is False
-            if frame is None or group != frame.group or frame.group_span is None:
-                # The flow was not in this group: the group was not executed either.
-                key = (stack, group.id)
-                if key not in self._skipped_groups:
-                    record = self._skip(
-                        "group",
-                        {"graph": graph.id, "group": group.id},
-                        (group.measure or {}).get("name", group.name),
-                        position.iteration,
-                        base_id,
-                    )
-                    self._skipped_groups[key] = record["span_id"]
-                parent_id = self._skipped_groups[key]
+        for group in missed:
+            if hidden:
+                break
+            if group.measure is None or not _enabled(group.measure):
+                continue
+            key = (stack, group.id)
+            if key not in self._skipped_groups:
+                record = self._skip(
+                    "group",
+                    {"graph": graph.id, "group": group.id},
+                    group.measure.get("name", group.name),
+                    position.iteration,
+                    parent_id,
+                )
+                self._skipped_groups[key] = record["span_id"]
+            parent_id = self._skipped_groups[key]
+            hidden = group.measure.get("children") is False
         settings = _settings(self._program, self._descriptors, node)
         if settings is not None and not hidden:
             record = self._skip(
@@ -654,7 +639,8 @@ class SpanRecorder(Observer):
         record = span.record
         end = self._now()
         if record["kind"] == "group" and span.last_end is not None:
-            # A group ends with its last node, not with the first node after it.
+            # A group ends with its last node, also one of a group inside it, not with the
+            # first node after it.
             end = span.last_end
         record["wall_us"] = max(0, end - record["start_offset_us"])
         summed = span.settings.get("rollup") == "sum_of_children" and span.children > 0
@@ -693,7 +679,11 @@ class SpanRecorder(Observer):
         if parent is not None:
             parent.children_us += record["duration_us"]
             parent.children_browser &= record["timing_source"] == "browser"
-            parent.last_end = record["start_offset_us"] + record["wall_us"]
+            # A group inside is over when the next node begins: something else around it may
+            # have ended later.
+            parent.last_end = max(
+                parent.last_end or 0, record["start_offset_us"] + record["wall_us"]
+            )
             rank = _STATUSES.index(status)
             if not (failure is not None and handled) and not (contained and rank >= _FAILED):
                 parent.worst = max(parent.worst, rank)
@@ -793,29 +783,55 @@ class SpanRecorder(Observer):
 
     def _place(self, frame: _Frame, graph: Graph, node_id: str) -> tuple[_Open, bool]:
         """The span a node of a running graph hangs under, and whether the node is hidden."""
-        group = graph.groups.get(node_id)
-        if group is not None and group == frame.group and frame.group_span is not None:
-            hidden = frame.hidden or frame.group_span.settings.get("children") is False
-            return frame.group_span, hidden
-        return frame.parent, frame.hidden
+        span = _innermost(_entered(frame, graph, node_id))
+        if span is None:
+            return frame.parent, frame.hidden
+        return span, frame.hidden or span.settings.get("children") is False
 
-    def _end_group(self, frame: _Frame) -> None:
-        if frame.group_span is not None:
-            group = frame.group
-            record = self._finish(frame.group_span)
-            if group is not None:
+    def _enter_groups(self, frame: _Frame, graph: Graph, position: Position) -> None:
+        """The flow goes to a node: end the groups that it leaves, begin those that it
+        enters."""
+        kept = 0
+        for _, span in _entered(frame, graph, position.node):
+            if span is not None:
+                iteration = span.record["iteration"]
+                if list(position.iteration[: len(iteration)]) != iteration:
+                    # A new turn of a loop around the group: the group begins again, and the
+                    # groups inside it.
+                    break
+            kept += 1
+        self._end_groups(frame, kept)
+        for group in graph.groups_around(position.node)[kept:]:
+            span, holder = None, _innermost(frame.groups)
+            hidden = holder is not None and holder.settings.get("children") is False
+            if group.measure is not None and _enabled(group.measure) and not hidden:
+                span = self._start(
+                    "group",
+                    {"graph": graph.id, "group": group.id},
+                    group.measure.get("name", group.name),
+                    position.iteration,
+                    holder or frame.parent,
+                    group.measure,
+                )
+            frame.groups.append((group, span))
+
+    def _end_groups(self, frame: _Frame, kept: int = 0) -> None:
+        """End the groups the flow is in, the innermost first, but not the first `kept`."""
+        while len(frame.groups) > kept:
+            group, span = frame.groups.pop()
+            if span is not None:
+                record = self._finish(span)
                 self._measures[record["ref"]["graph"], "group", group.id] = _measure(
                     record, self.started_at
                 )
-        frame.group, frame.group_span = None, None
 
     def _end_frame(self, frame: _Frame, failed: bool) -> None:
-        """A graph is over: end the custom measures that are still open, and its group."""
+        """A graph is over: end the custom measures that are still open, and its groups."""
         for scope in list(frame.scopes):
             if failed:
                 frame.scopes[scope].worst = _FAILED
             self._end_scope(frame, scope)
-        self._end_group(frame)
+        self._end_groups(frame)
 
     def _end_scope(self, frame: _Frame, scope: str) -> Record | None:
         span = frame.scopes.pop(scope, None)
@@ -866,6 +882,19 @@ def _place_of(position: Position) -> Record:
     }
 
 
+def _entered(frame: _Frame, graph: Graph, node_id: str) -> list[tuple[Group, _Open | None]]:
+    """The groups around a node that the flow is in, the outermost first."""
+    around = graph.groups_around(node_id)
+    return [
+        entered for entered, group in zip(frame.groups, around, strict=False) if entered[0] is group
+    ]
+
+
+def _innermost(groups: Sequence[tuple[Group, _Open | None]]) -> _Open | None:
+    """The span of the innermost of these groups that has one."""
+    return next((span for _, span in reversed(groups) if span is not None), None)
+
+
 def _enabled(settings: Mapping[str, Any] | None) -> bool:
     return settings is not None and settings.get("enabled") is True
 
@@ -911,8 +940,9 @@ class Stable:
 def stable_measures(program: Program, descriptors: Mapping[str, Mapping[str, Any]]) -> list[Stable]:
     """The measures that the test case marks `always_reported` and that can have a span, in
     the order of the test case: the event graphs, then the functions; in each graph the graph
-    itself, then its nodes, each group just before its first node. The settings of a function
-    are those of its calls, so a function marks each node that calls it."""
+    itself, then its nodes, each group just before its first node, and so before the groups
+    inside it. The settings of a function are those of its calls, so a function marks each
+    node that calls it."""
     found: list[Stable] = []
     for graph in (*program.events.values(), *program.functions.values()):
         if not graph.is_function and _reported(graph.measure):
@@ -920,8 +950,9 @@ def stable_measures(program: Program, descriptors: Mapping[str, Mapping[str, Any
             found.append(_stable({"graph": graph.id}, settings.get("name", graph.id), settings))
         seen: set[str] = set()
         for node in graph.nodes.values():
-            group = graph.groups.get(node.id)
-            if group is not None and group.id not in seen:
+            for group in graph.groups_around(node.id):
+                if group.id in seen:
+                    continue
                 seen.add(group.id)
                 if _enabled(group.measure) and _reported(group.measure):
                     settings = group.measure or {}

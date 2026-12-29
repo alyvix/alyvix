@@ -251,8 +251,8 @@ class Run:
         # The run was asked to end: it waits no more.
         self._ending = False
         # The step that the run makes now: its kind, and how deep in function calls and in
-        # which group the flow was when it began.
-        self._step: tuple[Step, int, str | None] | None = None
+        # which groups the flow was when it began.
+        self._step: tuple[Step, int, tuple[str, ...]] | None = None
         # Where the run waits now, and whether the wait is over. Of the thread of the run.
         self._scene: flow.Scene | None = None
         self._leave = False
@@ -711,7 +711,7 @@ class Run:
         if self._pause_asked:
             return "pause"
         step = self._step
-        if step is not None and _reached(step, len(position.call_stack), scene.group):
+        if step is not None and _reached(step, len(position.call_stack), scene.groups):
             return "step"
         return None
 
@@ -763,7 +763,7 @@ class Run:
         if scene is None or emit is None:
             return
         if step is not None:
-            self._step = (step, len(scene.position.call_stack), scene.group)
+            self._step = (step, len(scene.position.call_stack), scene.groups)
         self._leave = True
         emit("resumed", {})
 
@@ -810,21 +810,22 @@ def _check_out(code: Mapping[str, str], folder: Path) -> None:
                 path.unlink()
 
 
-def _reached(step: tuple[Step, int, str | None], depth: int, group: str | None) -> bool:
-    """Whether a step that began at this depth of function calls and in this group ends at
-    a node of the given depth and group.
+def _reached(step: tuple[Step, int, tuple[str, ...]], depth: int, groups: tuple[str, ...]) -> bool:
+    """Whether a step that began at this depth of function calls and in these groups ends at
+    a node of the given depth and groups. The groups are those around a node, the outermost
+    first.
 
     A step into stops at the next node. A step over stays out of the functions that the node
-    calls and of the groups it is not in. A step out leaves the group of the node, or the
-    function when the node is in no group."""
-    kind, began_depth, began_group = step
+    calls and of the groups it is not in. A step out leaves the innermost group of the node,
+    or the function when the node is in no group."""
+    kind, began_depth, began_groups = step
     if kind == "step_into":
         return True
     if depth != began_depth:
         return depth < began_depth
     if kind == "step_over":
-        return group is None or group == began_group
-    return began_group is not None and group != began_group
+        return began_groups[: len(groups)] == groups
+    return bool(began_groups) and began_groups[-1] not in groups
 
 
 # The parts of a diagnostic trace that tell what happened: `trace.trace`, `trace.network`,

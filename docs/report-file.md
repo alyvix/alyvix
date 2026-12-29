@@ -110,6 +110,12 @@ flowchart TB
   its measure is enabled, a node when its type is measurable and its measure is not switched
   off. A `flow.call_function` node is a `function_call` span that holds the spans of the
   function. With `children: false` a group or a call is one span without the spans inside.*
+- *A group in another group: its span is inside the span of the group around it, and a node is
+  inside the span of the innermost group around it. With a group "Form" inside "Login", the
+  tree is graph, "Login", "Form", the nodes of "Form". A group without a span is passed over:
+  what is inside it goes under the next span outwards. The span of a group lasts until the
+  last node of the group or of a group inside it. With `children: false` a group hides the
+  spans of the groups inside it too; their time budgets still count.*
 - *The name of a span is the name of its measure, when the measure has one; otherwise the
   name of what it measures. A node is named by its title. A node without a title has an
   automatic name: the name of the function it calls, or the title of its type, then the

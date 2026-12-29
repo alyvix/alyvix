@@ -90,6 +90,22 @@ def test_the_exit_code_is_the_state_of_the_run(
     assert last == ["example:", status]
 
 
+def test_a_group_in_a_group_is_a_measure_of_its_own(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    logic = measured()
+    groups = logic["graphs"]["main"]["groups"]
+    groups[0]["parent"] = "g2"
+    groups.append({"id": "g2", "name": "Page", "nodes": [], "measure": {"enabled": True}})
+    assert main(["run", saved(tmp_path, logic)]) == 0
+    # A measure is printed when it ends: the inner one first.
+    assert [line[-1] for line in lines(capsys)] == ["Login", "Page", "ok"]
+
+    groups[1]["parent"] = "g1"
+    assert main(["run", saved(tmp_path, logic)]) == 3
+    assert capsys.readouterr().out.splitlines()[-1] == "Problems found: 2."
+
+
 def test_a_failure_of_the_test_case_is_printed_with_its_code(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

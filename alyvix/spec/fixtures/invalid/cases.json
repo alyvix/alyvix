@@ -144,6 +144,26 @@
     }
   },
   {
+    "schema": "layout.schema.json",
+    "reason": "a collapsed group says that the boxes of a group around it stayed behind by nothing",
+    "document": {
+      "format": 1,
+      "graphs": {
+        "main": {
+          "orientation": "vertical",
+          "nodes": {},
+          "groups": { "g1": { "collapsed": true, "held_around": [{}, { "left": 0 }] } }
+        }
+      },
+      "functions": {}
+    }
+  },
+  {
+    "schema": "testcase.schema.json#/$defs/group",
+    "reason": "a group lies in two groups",
+    "document": { "id": "g3", "name": "Form", "parent": ["g1", "g2"], "nodes": [] }
+  },
+  {
     "schema": "node-descriptor.schema.json#/$defs/dataPin",
     "reason": "an enum pin of a descriptor has no values",
     "document": { "id": "button", "type": "string", "widget": "enum", "default": "left" }

@@ -54,6 +54,8 @@ class Group:
     budget_ms: float | None
     # The measure settings as the file has them (`measureSettings` of the schema), or None.
     measure: Mapping[str, Any] | None
+    # The groups that this one lies in, the outermost first: the last is its parent.
+    outer: tuple["Group", ...] = ()
 
 
 @dataclass(frozen=True)
@@ -85,7 +87,7 @@ class Graph:
     exec_edges: Mapping[PinReference, str]
     # (node, data input) -> the output it reads.
     data_edges: Mapping[PinReference, PinReference]
-    # Node id -> its group.
+    # Node id -> the group it lies in: the innermost one.
     groups: Mapping[str, Group]
     inputs: tuple[Pin, ...] = ()
     outputs: tuple[Pin, ...] = ()
@@ -93,6 +95,11 @@ class Graph:
     # The name of a function, and the measure settings of the graph.
     name: str | None = None
     measure: Mapping[str, Any] | None = None
+
+    def groups_around(self, node_id: str) -> tuple[Group, ...]:
+        """The groups around a node, the outermost first; empty for a node in no group."""
+        group = self.groups.get(node_id)
+        return () if group is None else (*group.outer, group)
 
 
 @dataclass(frozen=True)
@@ -127,8 +134,9 @@ def compile_testcase(logic: JsonObject) -> Program:
     """Build the program of a `testcase.json` document of the current format."""
     try:
         return _program(logic)
-    except (KeyError, TypeError, ValueError, AttributeError) as error:
-        # The document was not checked against its schema before it came here.
+    except (KeyError, TypeError, ValueError, AttributeError, RecursionError) as error:
+        # The document was not checked before it came here. A group that lies in itself is a
+        # recursion without an end.
         raise ProgramError(
             "testcase_invalid", "The test case does not follow the format of its file."
         ) from error
@@ -238,14 +246,28 @@ def _graph(graph_id: str, body: Mapping[str, Any], function: Mapping[str, Any] |
     exec_edges = {pin: reached for pin, raw in exec_raw.items() if (reached := next_node(raw))}
     data_edges = {pin: found for pin, raw in data_raw.items() if (found := source_of(raw))}
 
-    groups: dict[str, Group] = {}
-    for item in body.get("groups", []):
-        budget = item.get("budget_ms")
-        group = Group(
-            item["id"], item["name"], None if budget is None else float(budget), item.get("measure")
-        )
-        for node_id in item["nodes"]:
-            groups[node_id] = group
+    written = {item["id"]: item for item in body.get("groups", [])}
+    made: dict[str, Group] = {}
+
+    def group_of(group_id: str) -> Group:
+        if group_id not in made:
+            item = written[group_id]
+            budget, parent = item.get("budget_ms"), item.get("parent")
+            around = None if parent is None else group_of(parent)
+            made[group_id] = Group(
+                group_id,
+                item["name"],
+                None if budget is None else float(budget),
+                item.get("measure"),
+                () if around is None else (*around.outer, around),
+            )
+        return made[group_id]
+
+    groups = {
+        node_id: group_of(item["id"])
+        for item in body.get("groups", [])
+        for node_id in item["nodes"]
+    }
 
     measure = body.get("measure")
     if function is None:

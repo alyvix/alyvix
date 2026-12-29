@@ -77,6 +77,17 @@ def test_invalid_document_is_refused(case: dict[str, Any]) -> None:
     assert not validator_for(case["schema"]).is_valid(case["document"])
 
 
+def test_a_collapsed_group_keeps_what_stayed_behind_around_it_and_around_its_groups() -> None:
+    sides = {"left": 1.5, "top": 2, "right": 3, "bottom": 4}
+    groups = {
+        "g1": {"collapsed": True, "held": sides, "held_around": [{}, sides]},
+        "g2": {"collapsed": True, "held_around": []},
+    }
+    main = {"orientation": "vertical", "nodes": {}, "groups": groups}
+    document = {"format": 1, "graphs": {"main": main}, "functions": {}}
+    assert validator_for("layout.schema.json").is_valid(document)
+
+
 def test_the_validators_refuse_what_the_schema_files_refuse() -> None:
     # The validators of the package work on schemas with each reference replaced by what
     # it names; here the same documents are checked against the files as they are. Only a

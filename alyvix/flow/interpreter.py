@@ -196,9 +196,8 @@ class _Frame:
     outputs: dict[str, dict[str, object]] = field(default_factory=dict)
     # End of the time budget of the function call, on the clock of the run.
     deadline: float | None = None
-    # The group the flow is in, and the end of its budget.
-    group: Group | None = None
-    group_deadline: float | None = None
+    # The groups the flow is in, the outermost first, each with the end of its budget.
+    groups: list[tuple[Group, float | None]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -228,10 +227,10 @@ class Scene:
         self.failed = failed
 
     @property
-    def group(self) -> str | None:
-        """The id of the group of the node, when it is in one."""
-        group = self._frame.graph.groups.get(self.position.node)
-        return None if group is None else group.id
+    def groups(self) -> tuple[str, ...]:
+        """The ids of the groups around the node, the outermost first."""
+        around = self._frame.graph.groups_around(self.position.node)
+        return tuple(group.id for group in around)
 
     def variables(self) -> list[Variable]:
         """The variables of the test case, then those of the function that runs."""
@@ -425,7 +424,7 @@ class Interpreter:
             self._check_interrupt(frame)
             node = graph.nodes[node_id]
             frame.at = node_id
-            self._enter_group(frame, node_id)
+            self._enter_groups(frame, node_id)
             self._observer.before_node(position)
             failure: NodeFailure | None = None
             output: str | None = None
@@ -468,16 +467,19 @@ class Interpreter:
             frame.at = node_id
             node_id = None if output is None else graph.exec_edges.get((node_id, output))
 
-    def _enter_group(self, frame: _Frame, node_id: str) -> None:
-        group = frame.graph.groups.get(node_id)
-        if group is not frame.group:
+    def _enter_groups(self, frame: _Frame, node_id: str) -> None:
+        around = frame.graph.groups_around(node_id)
+        # The groups that are around the node before this one too: the flow is still in them.
+        frame.groups = [
+            entered
+            for entered, group in zip(frame.groups, around, strict=False)
+            if entered[0] is group
+        ]
+        now = self._clock()
+        for group in around[len(frame.groups) :]:
             # The budget of a group counts from the node that enters it, each time.
-            frame.group = group
-            frame.group_deadline = (
-                None
-                if group is None or group.budget_ms is None
-                else self._clock() + group.budget_ms / 1000
-            )
+            deadline = None if group.budget_ms is None else now + group.budget_ms / 1000
+            frame.groups.append((group, deadline))
 
     def _check_fit(self, graph_id: str, node: Node) -> None:
         """Fail for a node that has a problem, before anything of it is used."""
@@ -496,7 +498,9 @@ class Interpreter:
         self._check_fit(frame.graph.id, node)
         node_type = self._type_of(node.type)
         now = self._clock()
-        budget = _earliest(frame.deadline, frame.group_deadline)
+        budget = frame.deadline
+        for _, deadline in frame.groups:
+            budget = _earliest(budget, deadline)
         if budget is not None and now >= budget:
             raise NodeTimeout(
                 "budget_exceeded",
@@ -933,7 +937,7 @@ class NodeContext:
 
     def remaining_ms(self) -> float | None:
         """The time this node may still wait: the least of its own timeout and of the budgets
-        of its group and of the function calls around it. None: no limit."""
+        of the groups and of the function calls around it. None: no limit."""
         if self.deadline is None:
             return None
         return max(0.0, (self.deadline - self._run._clock()) * 1000)

@@ -3,8 +3,10 @@
 
 """The interpreter of `alyvix.flow` and the flow nodes, on small test cases written here."""
 
+import itertools
 import threading
 import time
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -15,6 +17,7 @@ from alyvix.flow import (
     Interpreter,
     NodeContext,
     NodeFailure,
+    Position,
     ProgramError,
     Secret,
     compile_testcase,
@@ -840,6 +843,67 @@ def test_the_nodes_of_a_group_share_its_budget() -> None:
     assert outcome.codes() == {"main:long": "timeout", "main:too_late": "budget_exceeded"}
     assert outcome.seen == ["outside"]
     assert outcome.result.ok
+
+
+def test_the_budget_of_a_group_ends_a_node_of_a_group_inside_it() -> None:
+    main = graph(
+        [
+            START,
+            node("long", "flow.delay", inputs={"duration": LONG}, on_failure="continue"),
+            record("too_late"),
+            record("outside"),
+        ],
+        ["start.then -> long", "long.then -> too_late", "too_late.on_failure -> outside"],
+        groups=[
+            # The order of the file does not matter: the inner group comes first.
+            {"id": "f", "name": "Form", "parent": "p", "nodes": ["long"], "budget_ms": LONG},
+            {"id": "p", "name": "Page", "nodes": ["too_late"], "budget_ms": 40},
+        ],
+    )
+    started = time.monotonic()
+    outcome = run(document(main))
+    assert time.monotonic() - started < 5
+    assert outcome.codes() == {"main:long": "timeout", "main:too_late": "budget_exceeded"}
+    assert outcome.seen == ["outside"]
+    assert outcome.result.ok
+
+
+def test_the_budget_of_an_inner_group_begins_again_while_the_one_around_it_goes_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    names = ["a", "b", "c", "d", "e"]
+    main = graph(
+        [START, *(record(name, on_failure="continue") for name in names)],
+        [f"{one}.then -> {two}" for one, two in itertools.pairwise(["start", *names])],
+        groups=[
+            {"id": "p", "name": "Page", "nodes": ["c", "e"], "budget_ms": 4500},
+            {"id": "f", "name": "Form", "parent": "p", "nodes": ["a", "b", "d"], "budget_ms": 1500},
+        ],
+    )
+    outcome = prepare(document(main))
+    now = [0.0]
+    clock = SimpleNamespace(monotonic=lambda: now[0])
+    monkeypatch.setattr("alyvix.flow.interpreter.time", clock)
+
+    def a_second(_position: Position) -> None:
+        now[0] += 1
+
+    # Each node takes a second between its group and its work.
+    monkeypatch.setattr(outcome, "before_node", a_second)
+    assert outcome.interpreter is not None
+    outcome.interpreter.run()
+    # The time of the form ends at `b` and begins again at `d`; the time of the page, which
+    # the flow never left, ends at `e`.
+    assert outcome.codes() == {"main:b": "budget_exceeded", "main:e": "budget_exceeded"}
+    assert outcome.seen == ["a", "c", "d"]
+
+
+@pytest.mark.parametrize("parent", ["g", "ghost"])
+def test_a_group_with_a_wrong_parent_makes_no_program(parent: str) -> None:
+    main = graph([START], groups=[{"id": "g", "name": "G", "parent": parent, "nodes": ["start"]}])
+    with pytest.raises(ProgramError) as caught:
+        compile_testcase(document(main))
+    assert caught.value.code == "testcase_invalid"
 
 
 def test_the_timeout_of_a_call_is_the_budget_of_the_whole_function() -> None:

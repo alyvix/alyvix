@@ -283,19 +283,24 @@
       "additionalProperties": false
     },
     "group": {
-      "description": "A named box around nodes of one graph. It does not change the execution. Groups are not nested in format 1.",
+      "description": "A named box around nodes and other groups of one graph. It does not change the execution.",
       "type": "object",
       "properties": {
         "id": { "$ref": "common.schema.json#/$defs/identifier" },
         "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "parent": {
+          "description": "The group of the same graph that this group lies in. Missing: the group lies in no other group.",
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
         "nodes": {
+          "description": "The nodes that lie in the group itself, not those of the groups inside it. It may be empty.",
           "type": "array",
           "items": { "$ref": "common.schema.json#/$defs/identifier" },
           "uniqueItems": true
         },
         "measure": { "$ref": "common.schema.json#/$defs/measureSettings" },
         "budget_ms": {
-          "description": "Time budget of the whole group; each node inside gets what is left of it.",
+          "description": "Time budget of the whole group; each node inside, also in a group inside it, gets what is left of it.",
           "type": "integer",
           "minimum": 0
         }

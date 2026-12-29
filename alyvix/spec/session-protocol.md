@@ -503,8 +503,12 @@ _A debug run. Every wait of a run is announced by `paused` and ended by `resumed
   | Command | The run waits again before |
   | --- | --- |
   | `step_into` | the next node, wherever it is: also the first node of a called function |
-  | `step_over` | the next node that is not inside a function called meanwhile and not inside another group: a call and a whole group count as one step |
-  | `step_out` | the first node outside the group of the node; for a node in no group, the first node after the function returns |
+  | `step_over` | the next node that is not inside a function called meanwhile and not inside a group that the node is not in, beside its group or inside it: a call and a whole group count as one step |
+  | `step_out` | the first node outside the innermost group of the node, and so also outside the groups inside that one; for a node in no group, the first node after the function returns |
+
+  An example: the group "Page" holds the node `open` and the group "Form", which holds `name`
+  and `send`; after them "Page" holds `check`. From `open`, a step over goes to `check`: "Form"
+  is one step. From `name`, a step over goes to `send`, a step out to `check`.
 
   A breakpoint that is reached first wins over the step. A step out of an event graph is a
   `resume`.

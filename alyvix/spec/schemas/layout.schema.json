@@ -30,6 +30,17 @@
       "description": "Direction of the execution flow: top to bottom, or left to right.",
       "enum": ["vertical", "horizontal"]
     },
+    "held": {
+      "description": "Pixels for each side of a group. A side without a number has none.",
+      "type": "object",
+      "properties": {
+        "left": { "type": "number", "exclusiveMinimum": 0 },
+        "top": { "type": "number", "exclusiveMinimum": 0 },
+        "right": { "type": "number", "exclusiveMinimum": 0 },
+        "bottom": { "type": "number", "exclusiveMinimum": 0 }
+      },
+      "additionalProperties": false
+    },
     "graphLayout": {
       "type": "object",
       "properties": {
@@ -78,14 +89,12 @@
               "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
               "held": {
                 "description": "Only while the group is collapsed. When it closed, the boxes on a side of it came closer; where a box that did not move was in their way, they stayed behind by this many pixels. Opening the group pushes them that much less far, so they end where they were.",
-                "type": "object",
-                "properties": {
-                  "left": { "type": "number", "exclusiveMinimum": 0 },
-                  "top": { "type": "number", "exclusiveMinimum": 0 },
-                  "right": { "type": "number", "exclusiveMinimum": 0 },
-                  "bottom": { "type": "number", "exclusiveMinimum": 0 }
-                },
-                "additionalProperties": false
+                "$ref": "#/$defs/held"
+              },
+              "held_around": {
+                "description": "Only while the group is collapsed. What held is for the group itself, each item is for one group around it, from the nearest one outwards: how far the boxes on each side of that group stayed behind when this group closed.",
+                "type": "array",
+                "items": { "$ref": "#/$defs/held" }
               }
             },
             "required": ["collapsed"],

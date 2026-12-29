@@ -91,7 +91,8 @@ erDiagram
     FUNCTION ||--o{ NODE : "contains"
     FUNCTION ||--o{ EDGE : "contains"
     FUNCTION ||--o{ GROUP : "contains"
-    GROUP }o--o{ NODE : "names the nodes inside it"
+    GROUP }o--o{ NODE : "names the nodes that lie in it"
+    GROUP |o--o{ GROUP : "parent: a group lies in a group"
     EDGE }o--|| NODE : "from: node id and output pin"
     EDGE }o--|| NODE : "to: node id and input pin"
     NODE ||--o{ INPUT_SOURCE : "inputs, by pin id"
@@ -124,14 +125,17 @@ The schemas are stricter than a general description, so every reader and writer 
   type says which names and types are allowed.
 - **A function declares its inputs and outputs** on the function object. Its entry and return nodes
   show them as pins.
-- **Groups are not nested** in format 1.
+- **A group can lie in another group** of the same graph: its `parent` names it. The `nodes` of a
+  group are those that lie in the group itself, not those of the groups inside it, so a node is in
+  the `nodes` of one group at most.
 - **No name in the archive.** The name of a test case is its file name; `run.json` stores the name
   the test case had during that run.
 - **Span ids** are whole numbers from 1, in creation order inside one run. A span that did not run
   (`not_executed`) has no times; every other span has all of them.
 
 What the schemas cannot check is checked by the graph validation of the runtime: that an edge names
-pins that exist and have compatible types, that a `screenshot_id` exists in the index, that the
+pins that exist and have compatible types, that the `parent` of a group is a group of its graph and
+no group lies in itself, that a `screenshot_id` exists in the index, that the
 manifest hashes and capabilities match the content.
 
 ## Node descriptors
