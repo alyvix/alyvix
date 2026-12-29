@@ -271,16 +271,40 @@ def test_a_file_of_the_test_runner_becomes_tests_steps_and_settings() -> None:
         "web.click",
     ]
     made = [node["id"] for node in nodes(found)]
-    # A step is a group that is measured; a test without steps is a group with its name.
+    # A test is a group with its name; a step is a group that is measured, inside that one.
+    step = {"parent": "g3", "measure": {"enabled": True}}
     assert found.testcase["graphs"]["main"]["groups"] == [
-        {"id": "g1", "name": "search", "nodes": made[1:3], "measure": {"enabled": True}},
-        {"id": "g2", "name": "buy", "nodes": made[3:5], "measure": {"enabled": True}},
-        {"id": "g3", "name": "shop > looks at the cart", "nodes": made[6:]},
+        {"id": "g1", "name": "search", "nodes": made[1:3], **step},
+        {"id": "g2", "name": "buy", "nodes": made[3:5], **step},
+        {"id": "g3", "name": "shop > buys a thing", "nodes": made[:1]},
+        {"id": "g4", "name": "shop > looks at the cart", "nodes": made[6:]},
     ]
     browser = found.testcase["settings"]["browser"]
     assert (browser["viewport"], browser["locale"]) == ({"width": 1024, "height": 700}, "de-DE")
     assert [(note.kind, note.line) for note in found.notes] == [("info", 26)]
     assert "skips the test 'pays'" in found.notes[0].message
+
+
+def test_a_step_in_a_step_is_a_group_in_its_group() -> None:
+    found = converted(
+        in_test(
+            """
+            await test.step('buy', async () => {
+              await page.reload();
+              await test.step('pay', async () => {
+                await page.goBack();
+              });
+            });
+            """
+        )
+    )
+    assert types(found) == ["web.reload", "web.back"]
+    groups = found.testcase["graphs"]["main"]["groups"]
+    assert [(group["name"], group.get("parent"), len(group["nodes"])) for group in groups] == [
+        ("pay", "g2", 1),
+        ("buy", "g3", 1),
+        ("one", None, 0),
+    ]
 
 
 def test_a_journey_becomes_measured_steps_parameters_and_the_exit_graph() -> None:
@@ -313,16 +337,19 @@ def test_a_journey_becomes_measured_steps_parameters_and_the_exit_graph() -> Non
     assert found.testcase["graphs"]["main"]["groups"] == [
         {
             "id": "g1",
+            "parent": "g3",
             "name": "launch application",
             "nodes": [made[1]["id"]],
             "measure": {"enabled": True},
         },
         {
             "id": "g2",
+            "parent": "g3",
             "name": "assert title",
             "nodes": [made[2]["id"]],
             "measure": {"enabled": True},
         },
+        {"id": "g3", "name": "My Example Journey", "nodes": [made[0]["id"]]},
     ]
     # What runs after the journey runs whatever happened.
     assert types(found, "exit") == ["util.log"]

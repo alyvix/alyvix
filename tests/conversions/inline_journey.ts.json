@@ -168,7 +168,8 @@
             ],
             "measure": {
               "enabled": true
-            }
+            },
+            "parent": "g4"
           },
           {
             "id": "g2",
@@ -180,7 +181,8 @@
             ],
             "measure": {
               "enabled": true
-            }
+            },
+            "parent": "g4"
           },
           {
             "id": "g3",
@@ -190,7 +192,13 @@
             ],
             "measure": {
               "enabled": true
-            }
+            },
+            "parent": "g4"
+          },
+          {
+            "id": "g4",
+            "name": "journey",
+            "nodes": []
           }
         ]
       },

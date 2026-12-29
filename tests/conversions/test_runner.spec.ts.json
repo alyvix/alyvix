@@ -356,7 +356,8 @@
             ],
             "measure": {
               "enabled": true
-            }
+            },
+            "parent": "g3"
           },
           {
             "id": "g2",
@@ -367,10 +368,20 @@
             ],
             "measure": {
               "enabled": true
-            }
+            },
+            "parent": "g3"
           },
           {
             "id": "g3",
+            "name": "shop > searches a lamp",
+            "nodes": [
+              "n2",
+              "n3",
+              "n8"
+            ]
+          },
+          {
+            "id": "g4",
             "name": "shop > fills the cart",
             "nodes": [
               "n10",

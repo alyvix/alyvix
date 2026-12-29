@@ -508,8 +508,9 @@ class Script:
             return None
 
     def _test(self, test: ast.FunctionDef, *, first: bool) -> None:
-        """One test of a pytest file: a group of the main graph. Each test of the plug-in of
-        the library gets a new browser context, so the browser is closed between two."""
+        """One test of a pytest file: a group of the main graph, with a group inside it for
+        each named step. Each test of the plug-in of the library gets a new browser context,
+        so the browser is closed between two."""
         if not first and self._draft.ends:
             self._draft.step("web.close_browser")
         self._open, self._current, self._opened_one = [], None, False
@@ -536,19 +537,22 @@ class Script:
             )
         before, groups = len(self._draft.nodes), len(self._draft.groups)
         self._body(test.body)
-        # Groups are not nested: a test with named steps has their groups only.
-        if len(self._draft.groups) == groups:
-            name = self._titles.get(test.name, test.name)
-            self._group(name, before, measured=False)
+        self._group(self._titles.get(test.name, test.name), before, groups, measured=False)
 
-    def _group(self, name: str, before: int, *, measured: bool) -> None:
-        """A group of the nodes that the main graph got since it had `before` of them."""
-        made = [node["id"] for node in self._draft.nodes[before:]]
-        if not made or self._draft.in_exit:
+    def _group(self, name: str, before: int, groups: int, *, measured: bool) -> None:
+        """A group of what the main graph got since it had `before` nodes and `groups`
+        groups. The groups made since then, the named steps, lie in it."""
+        if len(self._draft.nodes) == before or self._draft.in_exit:
             return
+        inside = self._draft.groups[groups:]
+        held = {node_id for group in inside for node_id in group["nodes"]}
+        made = [node["id"] for node in self._draft.nodes[before:] if node["id"] not in held]
         group: Json = {"id": f"g{len(self._draft.groups) + 1}", "name": name[:200], "nodes": made}
         if measured:
             group["measure"] = {"enabled": True}
+        for step in inside:
+            # A step of a step has its parent already.
+            step.setdefault("parent", group["id"])
         self._draft.groups.append(group)
 
     # Statements ------------------------------------------------------------------------------
@@ -750,9 +754,9 @@ class Script:
                 name == STEP
             ):
                 # A named step of the script: a group with a measure of its own.
-                before = len(self._draft.nodes)
+                before, groups = len(self._draft.nodes), len(self._draft.groups)
                 self._body(body)
-                self._group(title or "step", before, measured=True)
+                self._group(title or "step", before, groups, measured=True)
                 return
             case ast.Call(func=ast.Attribute(value=ast.Name(id=owner), attr=waited), args=[]):
                 pass

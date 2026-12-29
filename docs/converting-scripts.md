@@ -160,7 +160,7 @@ script.*
 | `const popupPromise = page.waitForEvent('popup')` ... `await popupPromise` | `web.switch_page` to the new page, as for `with page.expect_popup()` |
 | `page.evaluate(() => document.title)` | `web.evaluate` with the text of the function, which the page runs |
 | `test('name', async ({ page }) => {...})` | A group with the name of the test, after the names of its `describe`; the browser is closed between two tests |
-| `test.step('name', ...)`, `step('name', ...)` of a journey | A group with that name and its measure enabled |
+| `test.step('name', ...)`, `step('name', ...)` of a journey | A group with that name and its measure enabled, inside the group of the test (or of the step around it). The steps of a file without a `journey` are in a group named "journey" |
 | `test.use({ viewport, locale })` | The settings of the browser of the test case; `...devices['iPhone 13']` is named in a note, to be set by hand |
 | `test.beforeEach`, `test.beforeAll`, `before` | At the start of each test, or of the first one |
 | `test.afterAll`, `after`, and `test.afterEach` of a file with one test | The Exit graph, which runs whatever happened |
