@@ -803,7 +803,9 @@ class SpanRecorder(Observer):
         self._end_groups(frame, kept)
         for group in graph.groups_around(position.node)[kept:]:
             span, holder = None, _innermost(frame.groups)
-            hidden = holder is not None and holder.settings.get("children") is False
+            hidden = frame.hidden or (
+                holder is not None and holder.settings.get("children") is False
+            )
             if group.measure is not None and _enabled(group.measure) and not hidden:
                 span = self._start(
                     "group",

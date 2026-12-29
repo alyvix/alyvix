@@ -958,6 +958,18 @@ def test_a_call_that_hides_its_nodes_is_one_span() -> None:
     assert done.span("A function call")["duration_us"] == 4000
 
 
+def test_a_call_that_hides_its_nodes_hides_the_groups_of_the_function_too() -> None:
+    f = function([ENTRY, step("inner", 4)], ["entry.then -> inner"], groups=[group(["inner"])])
+    shown = record(document(chain(call()), functions={"f": f}))
+    assert shown.tree()[3] == ("group", "Login", "ok", "A function call")
+    hiding = call(measure={"enabled": True, "children": False})
+    done = record(document(chain(hiding), functions={"f": f}))
+    assert done.tree()[2:] == [
+        ("function_call", "A function call", "ok", "main"),
+        ("graph", "exit", "ok", "case"),
+    ]
+
+
 def test_a_failure_in_a_function_fails_the_call() -> None:
     f = function(
         [ENTRY, step("inner", fail="broken"), step("rest")],

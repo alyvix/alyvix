@@ -396,7 +396,11 @@ class _Graph:
                     yield self._issue("node_in_two_groups", "The node is in two groups.", node_id)
                 grouped.add(node_id)
         parents = {group["id"]: group.get("parent") for group in self._body.get("groups", [])}
+        known: set[str] = set()
         for group in self._body.get("groups", []):
+            if group["id"] in known:
+                yield self._issue("group_twice", f"Two groups have the id '{group['id']}'.")
+            known.add(group["id"])
             parent = group.get("parent")
             if parent is not None and parent not in parents:
                 yield self._issue(

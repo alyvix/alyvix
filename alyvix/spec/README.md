@@ -109,7 +109,10 @@ literal, a parameter, a variable or a string template._
 
 The schemas are stricter than a general description, so every reader and writer agrees:
 
-- **Unknown properties are refused.** A new property is a new format version.
+- **Unknown properties are refused.** A runtime never reads half of a file: one that does not
+  know a property refuses the whole file. Format 1 still gets optional properties while the
+  product is in its alpha, so a file that uses a new one needs a runtime that is as new; a
+  file without them is read by every build.
 - **One name per meaning in a locator.** `name` is the accessible name of a role and the text of
   the text strategies; `value` is the selector of `css`, `xpath` and `frame` and the id of
   `test_id`. The aliases that older files accept (`selector`, `css`, `xpath`) are not part of this

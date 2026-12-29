@@ -88,6 +88,12 @@ def nested(**parents: str | None) -> dict[str, Any]:
     return testcase
 
 
+def one_id_twice() -> dict[str, Any]:
+    testcase = grouped(["a"], [])
+    testcase["graphs"]["main"]["groups"][1]["id"] = "g0"
+    return testcase
+
+
 def without_start() -> dict[str, Any]:
     testcase = case()
     testcase["graphs"]["main"]["nodes"] = []
@@ -165,6 +171,7 @@ CASES: list[tuple[str, dict[str, Any], list[tuple[str | None, ...]]]] = [
         [("group_node_unknown", "main", "ghost", None)],
     ),
     ("a node in two groups", grouped(["a"], ["a"]), [("node_in_two_groups", "main", "a", None)]),
+    ("two groups with one id", one_id_twice(), [("group_twice", "main", None, None)]),
     ("groups in groups, in any order", nested(form="page", page="site", site=None), []),
     (
         "a group in a group that is not there",
